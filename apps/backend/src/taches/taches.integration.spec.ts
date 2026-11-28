@@ -2165,7 +2165,8 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
       expect(tacheCreee?.origine).toBe("planifiee");
       expect(tacheCreee?.statut).toBe("a_faire");
       expect(tacheCreee?.bailId).toBe(bail.id);
-      expect(tacheCreee?.periodeRecurrence).toBe("2025-03-15_2026-03-15");
+      // Commit 7 des petites suites : fin la veille de l'anniversaire (jour frontière).
+      expect(tacheCreee?.periodeRecurrence).toBe("2025-03-15_2026-03-14");
       const metadata = tacheCreee?.metadata as Record<string, unknown>;
       expect(metadata.solde).toBe("50.00");
       expect(metadata.provisionsRecues).toBe("130.00");
@@ -2206,7 +2207,7 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
     // pas) — "<anneeActuelle - 1>-02-29" n'est alors jamais une date
     // calendaire valide. Doit se replier sur le 28 pour periodeDebut, sans
     // jamais planter ni interrompre le traitement des autres baux du job.
-    it("bail avec anniversaire le 29 février : periodeDebut se replie sur le 28, ne plante jamais", async () => {
+    it("bail avec anniversaire le 29 février : periodeDebut se replie sur le 28, fin la veille, ne plante jamais", async () => {
       const bail = await creerBailActif("2024-02-29");
       await creerMouvementsFaveurProprietaire(bail.id, "2027-02-28", "2028-02-29");
 
@@ -2214,7 +2215,7 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
 
       expect(nombreCreees).toBe(1);
       const [tacheCreee] = await tachesService.findAll({ type: "regularisation_charges", bailId: bail.id });
-      expect(tacheCreee?.periodeRecurrence).toBe("2027-02-28_2028-02-29");
+      expect(tacheCreee?.periodeRecurrence).toBe("2027-02-28_2028-02-28");
     });
   });
 

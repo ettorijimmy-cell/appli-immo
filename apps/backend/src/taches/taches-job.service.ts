@@ -1,10 +1,13 @@
-import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerRevisionLoyer,
   decomposerDate,
   estEcheanceMoisNonDu,
   libelleMoisDepuisDate,
+  messageDatePeriodeInvalide,
+  periodeRegularisationAnnuelle,
+  refusPeriodeRegularisationManuelle,
   resoudreModeleCourrier
 } from "core";
 import {
@@ -23,7 +26,8 @@ import {
   tache,
   type Database
 } from "db";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { IndicesIrlService } from "../indices-irl/indices-irl.service";
 import { ModelesCourrierService } from "../modeles-courrier/modeles-courrier.service";
@@ -332,13 +336,18 @@ export class TachesJobService {
    * Régularisation des charges, Sous-commit C, docs/backlog.md) — même
    * pattern "date anniversaire" que `genererTachesRevisionLoyer`, mais sans
    * sa clause optionnelle (`trimestreReferenceRevision`) : tout bail actif
-   * est candidat. Période couverte : anniversaire précédent (il y a un an,
-   * jour pour jour) → aujourd'hui. Délègue le calcul + la création
+   * est candidat. Période couverte (commit 7 des petites suites, jour
+   * frontière) : anniversaire précédent (inclus) → veille d'aujourd'hui
+   * (incluse), reprise au lendemain du dernier bilan enregistré s'il couvre
+   * déjà une partie de l'année (periodeRegularisationAnnuelle, packages/core) ;
+   * avant, la période finissait aujourd'hui et la suivante reprenait le même
+   * jour, qui entrait dans les deux bilans. Délègue le calcul + la création
    * idempotente à `genererTacheRegularisationSiNecessaire`, partagée avec
-   * le déclenchement manuel (`RegularisationChargesController`).
+   * le déclenchement manuel (`declencherRegularisationManuelle`, appelé par
+   * `BauxRegularisationChargesController`).
    */
   async genererTachesRegularisationCharges(dateReference: string): Promise<number> {
-    const { annee: anneeActuelle, mois: moisReference, jour: jourReference } = decomposerDate(dateReference);
+    const { mois: moisReference, jour: jourReference } = decomposerDate(dateReference);
 
     const bauxActifs = await this.db.select().from(baux).where(eq(baux.statut, "actif"));
 
@@ -349,19 +358,44 @@ export class TachesJobService {
         continue;
       }
 
-      // 29 février : anneeActuelle est bissextile (sinon jourReference ne
-      // vaudrait jamais 29 pour moisReference=2), donc anneeActuelle - 1 ne
-      // l'est jamais (deux années bissextiles consécutives n'existent pas)
-      // — "anneeActuelle - 1, même jour" n'est alors jamais une date
-      // calendaire valide. Même borne que baux.jourEcheance (borné à 28
-      // pour rester valide sur tous les mois, voir packages/db/src/schema/
-      // baux.ts) : repli sur le 28 pour periodeDebut uniquement.
-      const jourPeriodeDebut = moisReference === 2 && jourReference === 29 ? 28 : jourReference;
-      const periodeDebut = `${anneeActuelle - 1}-${String(moisReference).padStart(2, "0")}-${String(jourPeriodeDebut).padStart(2, "0")}`;
-
       try {
-        const resultat = await this.genererTacheRegularisationSiNecessaire(bail.id, periodeDebut, dateReference, dateReference);
-        if (resultat.tacheCreee) {
+        // Sous le verrou du bail (compléments du 2026-11-28), comme le
+        // déclenchement manuel : lecture du dernier bilan, calcul et
+        // enregistrement dans la même transaction, jamais deux bilans qui
+        // se chevauchent. Fin du dernier bilan enregistré pour ce bail
+        // (manuel ou automatique, quel que soit son sens) : la période
+        // reprend au lendemain, jamais le même jour. 29 février : début
+        // replié sur le 28 (règle inchangée, dans periodeRegularisationAnnuelle).
+        const resultat = await this.db.transaction(async (tx) => {
+          // Statut relu sous le verrou : un bail résilié entre la lecture de
+          // la liste et ce verrou ne reçoit pas de bilan annuel.
+          const [verrouille] = await tx
+            .select({ statut: baux.statut })
+            .from(baux)
+            .where(eq(baux.id, bail.id))
+            .for("update");
+          if (verrouille?.statut !== "actif") {
+            return null;
+          }
+          const [dernierBilan] = await tx
+            .select({ periodeFin: bilanRegularisationCharges.periodeFin })
+            .from(bilanRegularisationCharges)
+            .where(eq(bilanRegularisationCharges.bailId, bail.id))
+            .orderBy(desc(bilanRegularisationCharges.periodeFin))
+            .limit(1);
+          const periode = periodeRegularisationAnnuelle(dateReference, dernierBilan?.periodeFin ?? null);
+          if (!periode) {
+            return null;
+          }
+          return this.genererTacheRegularisationSiNecessaire(
+            bail.id,
+            periode.periodeDebut,
+            periode.periodeFin,
+            dateReference,
+            tx as unknown as Database
+          );
+        });
+        if (resultat?.tacheCreee) {
           nombreCreees += 1;
         }
       } catch (err) {
@@ -374,6 +408,44 @@ export class TachesJobService {
       }
     }
     return nombreCreees;
+  }
+
+  /**
+   * Déclenchement manuel d'un bilan (POST /baux/:id/regularisation-charges,
+   * commit 7 des petites suites, compléments du 2026-11-28). Ordre : 404
+   * d'appartenance, puis les refus (409), puis le calcul. Les refus
+   * (refusPeriodeRegularisationManuelle, packages/core) : fin avant le
+   * début, fin après aujourd'hui (Paris), chevauchement d'un bilan existant
+   * du même bail. Le contrôle du chevauchement et l'enregistrement du bilan
+   * se font sous le verrou du bail (SELECT … FOR UPDATE, le même que la
+   * résiliation, le préavis, les écritures financières et le déclenchement
+   * automatique) : deux déclenchements simultanés ne peuvent pas produire
+   * deux bilans qui se chevauchent. La tâche éventuelle est datée du jour
+   * de Paris.
+   */
+  async declencherRegularisationManuelle(
+    bailId: string,
+    periodeDebut: string,
+    periodeFin: string
+  ): Promise<ResultatDeclenchementRegularisation> {
+    await this.regularisationChargesService.verifierAppartenanceBail(bailId);
+    const dateInvalide = messageDatePeriodeInvalide({ periodeDebut, periodeFin });
+    if (dateInvalide) {
+      throw new BadRequestException(dateInvalide);
+    }
+    const aujourdHui = dateDuJourParis();
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: baux.id }).from(baux).where(eq(baux.id, bailId)).for("update");
+      const bilansExistants = await tx
+        .select({ periodeDebut: bilanRegularisationCharges.periodeDebut, periodeFin: bilanRegularisationCharges.periodeFin })
+        .from(bilanRegularisationCharges)
+        .where(eq(bilanRegularisationCharges.bailId, bailId));
+      const refus = refusPeriodeRegularisationManuelle({ periodeDebut, periodeFin }, bilansExistants, aujourdHui);
+      if (refus) {
+        throw new ConflictException(refus);
+      }
+      return this.genererTacheRegularisationSiNecessaire(bailId, periodeDebut, periodeFin, aujourdHui, tx as unknown as Database);
+    });
   }
 
   /**
@@ -403,7 +475,11 @@ export class TachesJobService {
     bailId: string,
     periodeDebut: string,
     periodeFin: string,
-    dateEcheance: string
+    dateEcheance: string,
+    // Transaction de l'appelant qui tient le verrou du bail : la tâche et
+    // le bilan y sont écrits (une écriture par une autre connexion
+    // attendrait ce verrou — leur clé étrangère vers le bail le demande).
+    executeur: Database = this.db
   ): Promise<ResultatDeclenchementRegularisation> {
     const bilan = await this.regularisationChargesService.calculerBilanPourBail(bailId, periodeDebut, periodeFin);
     const cible = await this.resoudreDepuisBail(bailId);
@@ -422,7 +498,7 @@ export class TachesJobService {
         eq(tache.type, "regularisation_charges"),
         inArray(tache.statut, ["a_faire", "en_cours"])
       );
-      const [tacheExistante] = await this.db.select({ id: tache.id }).from(tache).where(conditionTacheActive).limit(1);
+      const [tacheExistante] = await executeur.select({ id: tache.id }).from(tache).where(conditionTacheActive).limit(1);
 
       if (tacheExistante) {
         tacheId = tacheExistante.id;
@@ -431,21 +507,26 @@ export class TachesJobService {
         const metadata = await this.construireMetadataRegularisation(cible, titulaire, bilan);
 
         try {
-          const [creee] = await this.db
-            .insert(tache)
-            .values({
-              type: "regularisation_charges",
-              statut: "a_faire",
-              origine: "planifiee",
-              bailId,
-              appartementId: cible.appartementId,
-              locataireId: titulaire?.id ?? null,
-              dateEcheance,
-              periodeRecurrence,
-              organisationId: cible.organisationId,
-              metadata
-            })
-            .returning({ id: tache.id });
+          // Point de sauvegarde : un échec de cet INSERT (index unique,
+          // appel concurrent) ne doit pas annuler la transaction de
+          // l'appelant, qui relit ensuite la tâche existante.
+          const [creee] = await executeur.transaction(async (sp) =>
+            sp
+              .insert(tache)
+              .values({
+                type: "regularisation_charges",
+                statut: "a_faire",
+                origine: "planifiee",
+                bailId,
+                appartementId: cible.appartementId,
+                locataireId: titulaire?.id ?? null,
+                dateEcheance,
+                periodeRecurrence,
+                organisationId: cible.organisationId,
+                metadata
+              })
+              .returning({ id: tache.id })
+          );
           tacheCreee = true;
           tacheId = creee!.id;
         } catch (err) {
@@ -456,13 +537,13 @@ export class TachesJobService {
           // cet INSERT (ex. double-clic sur le déclenchement manuel) —
           // jamais une deuxième tâche, retourne celle qui vient d'être
           // créée par l'autre appel plutôt que de laisser l'erreur remonter.
-          const [tacheConcurrente] = await this.db.select({ id: tache.id }).from(tache).where(conditionTacheActive).limit(1);
+          const [tacheConcurrente] = await executeur.select({ id: tache.id }).from(tache).where(conditionTacheActive).limit(1);
           tacheId = tacheConcurrente?.id ?? null;
         }
       }
     }
 
-    await this.db.insert(bilanRegularisationCharges).values({
+    await executeur.insert(bilanRegularisationCharges).values({
       bailId,
       periodeDebut,
       periodeFin,

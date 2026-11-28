@@ -17,10 +17,12 @@ export class BauxRegularisationChargesController {
     private readonly regularisationChargesService: RegularisationChargesService
   ) {}
 
+  // Refus d'une période qui chevauche un bilan existant ou qui finit après
+  // aujourd'hui, sous le verrou du bail (commit 7 des petites suites,
+  // compléments du 2026-11-28) : voir TachesJobService.declencherRegularisationManuelle.
   @Post(":id/regularisation-charges")
   declencher(@Param("id") id: string, @Body() dto: DeclencherRegularisationChargesDto) {
-    const dateEcheance = new Date().toISOString().slice(0, 10);
-    return this.tachesJobService.genererTacheRegularisationSiNecessaire(id, dto.periodeDebut, dto.periodeFin, dateEcheance);
+    return this.tachesJobService.declencherRegularisationManuelle(id, dto.periodeDebut, dto.periodeFin);
   }
 
   // Module Régularisation des charges, Sous-commit F (2026-10-05) —

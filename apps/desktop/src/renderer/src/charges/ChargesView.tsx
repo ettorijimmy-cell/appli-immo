@@ -4,7 +4,9 @@ import { Link } from "react-router-dom";
 import { chargerContexteBail, creerCachesContexteBail } from "../finances/contexte-bail";
 import { listBaux, type Bail } from "../locataires/api";
 import { declencherRegularisation, getHistoriqueRegularisation, LIBELLE_SENS_BILAN, type BilanRegularisationPersiste } from "./api";
-import { calculerPeriodeParDefaut } from "./periode-par-defaut";
+import { aujourdHuiParis } from "../lib/date-paris";
+import { messageErreurApi } from "../lib/message-erreur-api";
+import { calculerPeriodeParDefaut, messagePeriodeDejaRegularisee } from "./periode-par-defaut";
 
 // Statuts pour lesquels une régularisation a un sens : un bail jamais
 // activé (brouillon) n'a aucun mouvement à régulariser ; un bail archivé
@@ -100,17 +102,19 @@ export function ChargesView(): React.JSX.Element {
 
   const optionSelectionnee = options.find((o) => o.bail.id === bailId) ?? null;
   const bilanRecent = historique?.[0] ?? null;
-  const aujourdhui = new Date().toISOString().slice(0, 10);
+  // Date du jour de Paris : celle que le serveur applique au refus d'une
+  // fin de période future (commit 7 des petites suites).
+  const aujourdhui = aujourdHuiParis();
 
   // Formule testée indépendamment (periode-par-defaut.test.ts) — reste
   // modifiable via les champs ci-dessous avant de cliquer, pour couvrir le
   // cas d'un départ anticipé qui ne correspond à aucune des deux bornes
   // par défaut.
-  const { periodeDebut: periodeDebutParDefaut, periodeFin: periodeFinParDefaut } = calculerPeriodeParDefaut(
-    bilanRecent,
-    optionSelectionnee?.bail ?? null,
-    aujourdhui
-  );
+  const periodeParDefaut = calculerPeriodeParDefaut(bilanRecent, optionSelectionnee?.bail ?? null, aujourdhui);
+  const { periodeDebut: periodeDebutParDefaut, periodeFin: periodeFinParDefaut } = periodeParDefaut;
+  // Rien à régulariser (dernier bilan au-delà de la fin possible) : message
+  // à la place du formulaire de période, sans bouton de calcul.
+  const dejaRegularisee = messagePeriodeDejaRegularisee(periodeParDefaut, bilanRecent, optionSelectionnee?.bail ?? null);
 
   // Resynchronise les champs modifiables sur ces valeurs par défaut à
   // chaque changement de bail sélectionné ou de résultat de calcul (après
@@ -130,7 +134,9 @@ export function ChargesView(): React.JSX.Element {
       await declencherRegularisation(bailId, periodeDebut, periodeFin);
       await chargerHistorique(bailId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Impossible de calculer le bilan");
+      // Message du serveur (chevauchement d'un bilan existant, fin de
+      // période future…), sinon repli générique.
+      setError(messageErreurApi(err, "Impossible de calculer le bilan"));
     } finally {
       setIsCalculating(false);
     }
@@ -212,51 +218,55 @@ export function ChargesView(): React.JSX.Element {
             <p className="text-sm text-slate-500">Aucun bilan calculé pour ce bail pour le moment.</p>
           )}
 
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="space-y-1">
-                <label htmlFor="charges-periode-debut" className="text-xs font-medium text-slate-700">
-                  Début de période
-                </label>
-                <input
-                  id="charges-periode-debut"
-                  type="date"
-                  value={periodeDebut}
-                  onChange={(e) => setPeriodeDebut(e.target.value)}
-                  className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                />
+          {dejaRegularisee ? (
+            <p className="text-sm text-slate-600">{dejaRegularisee}</p>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="charges-periode-debut" className="text-xs font-medium text-slate-700">
+                    Début de période
+                  </label>
+                  <input
+                    id="charges-periode-debut"
+                    type="date"
+                    value={periodeDebut}
+                    onChange={(e) => setPeriodeDebut(e.target.value)}
+                    className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="charges-periode-fin" className="text-xs font-medium text-slate-700">
+                    Fin de période
+                  </label>
+                  <input
+                    id="charges-periode-fin"
+                    type="date"
+                    value={periodeFin}
+                    onChange={(e) => setPeriodeFin(e.target.value)}
+                    className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                  />
+                </div>
               </div>
-              <div className="space-y-1">
-                <label htmlFor="charges-periode-fin" className="text-xs font-medium text-slate-700">
-                  Fin de période
-                </label>
-                <input
-                  id="charges-periode-fin"
-                  type="date"
-                  value={periodeFin}
-                  onChange={(e) => setPeriodeFin(e.target.value)}
-                  className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                />
-              </div>
+              {/* Dates proposées par défaut (modifiables ci-dessus) : fin de la
+                  dernière période couverte (ou début du bail) jusqu'à la date de
+                  fin réelle du bail s'il est résilié, sinon aujourd'hui — voir
+                  le calcul de periodeDebutParDefaut/periodeFinParDefaut ci-dessus. */}
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCalculer();
+                }}
+                disabled={isCalculating || !periodeDebut || !periodeFin || periodeFin < periodeDebut}
+                className="rounded-md bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
+              >
+                {isCalculating ? "Calcul…" : "Calculer le bilan maintenant"}
+              </button>
+              {periodeFin < periodeDebut && (
+                <p className="text-sm text-red-600">La fin de période ne peut pas précéder le début de période.</p>
+              )}
             </div>
-            {/* Dates proposées par défaut (modifiables ci-dessus) : fin de la
-                dernière période couverte (ou début du bail) jusqu'à la date de
-                fin réelle du bail s'il est résilié, sinon aujourd'hui — voir
-                le calcul de periodeDebutParDefaut/periodeFinParDefaut ci-dessus. */}
-            <button
-              type="button"
-              onClick={() => {
-                void handleCalculer();
-              }}
-              disabled={isCalculating || !periodeDebut || !periodeFin || periodeFin < periodeDebut}
-              className="rounded-md bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
-            >
-              {isCalculating ? "Calcul…" : "Calculer le bilan maintenant"}
-            </button>
-            {periodeFin < periodeDebut && (
-              <p className="text-sm text-red-600">La fin de période ne peut pas précéder le début de période.</p>
-            )}
-          </div>
+          )}
 
           {historique && historique.length > 1 && (
             <div className="space-y-1">

@@ -170,6 +170,13 @@ export class RegularisationChargesService {
     }));
   }
 
+  // Contrôle d'appartenance seul (404 « Bail introuvable »), pour le
+  // déclenchement manuel qui doit répondre 404 avant tout refus métier
+  // (commit 7 des petites suites, compléments du 2026-11-28).
+  async verifierAppartenanceBail(bailId: string): Promise<void> {
+    await this.resoudreBailAvecAppartenance(bailId);
+  }
+
   // Même principe que BauxService.findById : baux n'a pas de colonne
   // organisationId directe, contrôle par double jointure
   // appartements -> bien. Skip si organisationId absent du contexte (appel
