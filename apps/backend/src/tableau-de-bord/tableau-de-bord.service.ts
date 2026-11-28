@@ -8,6 +8,7 @@ import {
   calculerStatutDocument,
   centimesVersMontant,
   classerEcheancesParRapportAFin,
+  classerPreavisARegulariser,
   deciderEcheanceApresFin,
   estEcheanceMoisNonDu,
   recalculerEcheanceMoisFin,
@@ -16,11 +17,13 @@ import {
   montantEnCentimes,
   type CompletudeCategorie,
   type DocumentPourCompletude,
-  type IntervalleOccupationBail
+  type IntervalleOccupationBail,
+  type PreavisARegulariser
 } from "core";
 import {
   appartements,
   bailLocataires,
+  bailPreavis,
   baux,
   bien,
   candidat,
@@ -36,9 +39,19 @@ import {
 } from "db";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { AlertesService } from "../alertes/alertes.service";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { DocumentsService } from "../documents/documents.service";
+
+export type LignePreavisARegulariser = {
+  bailId: string;
+  appartementId: string;
+  appartementNumero: string;
+  bienId: string;
+  bienNom: string | null;
+  bienAdresse: string;
+} & PreavisARegulariser;
 
 function dateDuJour(): string {
   return new Date().toISOString().slice(0, 10);
@@ -473,6 +486,65 @@ export class TableauDeBordService {
     }
 
     return resultats;
+  }
+
+  // Carte « Préavis à régulariser » (commit 6 des petites suites,
+  // compléments du 2026-11-28) : baux en préavis ou portant une ligne de
+  // préavis active, classés par la règle pure classerPreavisARegulariser
+  // (packages/core) à la date du jour de Paris. Lecture seule, calculée à
+  // chaque appel : un bail sort de la liste dès que sa situation est
+  // régularisée (résiliation, données redevenues cohérentes), sans rien
+  // écrire. Cloisonnée par la même chaîne baux → appartements → bien que
+  // les autres cartes. Ordre : incohérents d'abord, puis préavis échus par
+  // date de fin.
+  async getPreavisARegulariser(): Promise<Array<LignePreavisARegulariser>> {
+    const organisationId = this.requestContext.getOrganisationId();
+    const aujourdHui = dateDuJourParis();
+    // Une seule ligne active par bail (index unique bail_preavis_actif_unique) :
+    // la jointure externe ne duplique jamais un bail.
+    const concernes = or(eq(baux.statut, "preavis"), isNotNull(bailPreavis.id));
+    const lignes = await this.db
+      .select({
+        bailId: baux.id,
+        statut: baux.statut,
+        dateFin: baux.dateFin,
+        appartementId: appartements.id,
+        appartementNumero: appartements.numero,
+        bienId: bien.id,
+        bienNom: bien.nom,
+        bienAdresse: bien.adresse,
+        dateFinPreavis: bailPreavis.dateFin
+      })
+      .from(baux)
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
+      .innerJoin(bien, eq(bien.id, appartements.bienId))
+      .leftJoin(bailPreavis, and(eq(bailPreavis.bailId, baux.id), isNull(bailPreavis.archivedAt)))
+      .where(organisationId ? and(concernes, eq(bien.organisationId, organisationId)) : concernes);
+
+    const resultats: LignePreavisARegulariser[] = [];
+    for (const ligne of lignes) {
+      const classement = classerPreavisARegulariser(
+        { statut: ligne.statut, dateFin: ligne.dateFin },
+        ligne.dateFinPreavis === null ? null : { dateFin: ligne.dateFinPreavis },
+        aujourdHui
+      );
+      if (classement) {
+        resultats.push({
+          bailId: ligne.bailId,
+          appartementId: ligne.appartementId,
+          appartementNumero: ligne.appartementNumero,
+          bienId: ligne.bienId,
+          bienNom: ligne.bienNom,
+          bienAdresse: ligne.bienAdresse,
+          ...classement
+        });
+      }
+    }
+    const cleTri = (ligne: LignePreavisARegulariser): string =>
+      ligne.motif === "preavis_echu"
+        ? `1|${ligne.dateFin}|${ligne.bailId}`
+        : `0|${ligne.dateFinBail ?? ligne.dateFinPreavis ?? ""}|${ligne.bailId}`;
+    return resultats.sort((a, b) => cleTri(a).localeCompare(cleTri(b)));
   }
 
   // Checklist documentaire (docs/backlog.md) : calculée à la volée, jamais

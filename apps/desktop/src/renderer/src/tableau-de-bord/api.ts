@@ -1,3 +1,4 @@
+import type { PreavisARegulariser } from "core";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
 export interface EnTete {
@@ -96,6 +97,22 @@ export interface RemboursementEnAttente {
 // archivage ultérieur du bien.
 export function getRemboursementsEnAttente(): Promise<RemboursementEnAttente[]> {
   return authenticatedFetch<RemboursementEnAttente[]>("/tableau-de-bord/remboursements-en-attente");
+}
+
+// Carte « Préavis à régulariser » (commit 6 des petites suites) : calculée
+// à chaque appel côté backend (classerPreavisARegulariser, packages/core),
+// jamais stockée.
+export type LignePreavisARegulariser = {
+  bailId: string;
+  appartementId: string;
+  appartementNumero: string;
+  bienId: string;
+  bienNom: string | null;
+  bienAdresse: string;
+} & PreavisARegulariser;
+
+export function getPreavisARegulariser(): Promise<LignePreavisARegulariser[]> {
+  return authenticatedFetch<LignePreavisARegulariser[]>("/tableau-de-bord/preavis-a-regulariser");
 }
 
 export interface ChecklistAppartement {

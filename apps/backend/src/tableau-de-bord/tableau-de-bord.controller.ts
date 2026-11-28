@@ -44,6 +44,12 @@ export class TableauDeBordController {
     return this.tableauDeBordService.getRemboursementsEnAttente();
   }
 
+  // Carte « Préavis à régulariser » (commit 6 des petites suites).
+  @Get("preavis-a-regulariser")
+  getPreavisARegulariser() {
+    return this.tableauDeBordService.getPreavisARegulariser();
+  }
+
   @Get("checklist-documentaire")
   getChecklistDocumentaire() {
     return this.tableauDeBordService.getChecklistDocumentaire();

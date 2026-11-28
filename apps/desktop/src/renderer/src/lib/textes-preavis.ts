@@ -1,4 +1,10 @@
-import { ajouterJours, formaterDateCourteFr, montantEnCentimes } from "core";
+import {
+  ajouterJours,
+  formaterDateCourteFr,
+  libelleStatutBail,
+  montantEnCentimes,
+  type PreavisARegulariser
+} from "core";
 import type {
   AuteurPreavis,
   BailTypeBail,
@@ -186,11 +192,50 @@ export function texteResultatPreavis(realignement: RealignementPreavis): string 
   return phrases.length > 0 ? phrases.join(" ") : null;
 }
 
+// Préavis écoulé sans résiliation : même phrase sur la fiche du bail
+// (avertissement non bloquant) et sur la carte « Préavis à régulariser »
+// du tableau de bord (commit 6 des petites suites).
+export function textePreavisEcoule(dateFin: string): string {
+  return `Préavis écoulé depuis le ${formaterDateCourteFr(dateFin)} : pensez à résilier le bail (au plus tard à cette date).`;
+}
+
 // Avertissement non bloquant : préavis écoulé sans résiliation.
 export function avertissementPreavisEcoule(dateFin: string, aujourdHui: string): string | null {
-  return aujourdHui > dateFin
-    ? `Préavis écoulé depuis le ${formaterDateCourteFr(dateFin)} : pensez à résilier le bail (au plus tard à cette date).`
-    : null;
+  return aujourdHui > dateFin ? textePreavisEcoule(dateFin) : null;
+}
+
+// --- Carte « Préavis à régulariser » du tableau de bord (commit 6 des
+// petites suites, compléments du 2026-11-28). Le classement vient du
+// backend (classerPreavisARegulariser, packages/core). Les formes
+// incohérentes n'apparaissent par aucun chemin normal ; les deux premières
+// bloquent correction, annulation et résiliation
+// (PreavisService.preavisActifObligatoire, BauxService.resilier).
+
+export const TITRE_PREAVIS_A_REGULARISER = "Préavis à régulariser";
+export const MESSAGE_ERREUR_PREAVIS_A_REGULARISER = "Impossible de charger les préavis à régulariser.";
+const ACTIONS_REFUSEES = "La correction, l'annulation et la résiliation du bail sont refusées.";
+
+export function textePreavisARegulariser(classement: PreavisARegulariser): string {
+  if (classement.motif === "preavis_echu") {
+    return textePreavisEcoule(classement.dateFin);
+  }
+  const date = (valeur: string | null): string => (valeur === null ? "non renseignée" : formaterDateCourteFr(valeur));
+  switch (classement.forme) {
+    case "sans_preavis_actif":
+      return `Préavis incohérent : le bail est en préavis mais aucun préavis n'est enregistré. ${ACTIONS_REFUSEES}`;
+    case "date_fin_divergente":
+      return `Préavis incohérent : la date de fin du bail (${date(classement.dateFinBail)}) ne correspond pas à celle du préavis (${date(classement.dateFinPreavis)}). ${ACTIONS_REFUSEES}`;
+    case "preavis_actif_hors_preavis":
+      return `Préavis incohérent : un préavis (fin le ${date(classement.dateFinPreavis)}) est resté ouvert alors que le bail est au statut « ${libelleStatutBail(classement.statut)} ».`;
+  }
+}
+
+export function libelleBailPreavisARegulariser(ligne: {
+  bienNom: string | null;
+  bienAdresse: string;
+  appartementNumero: string;
+}): string {
+  return `${ligne.bienNom ?? ligne.bienAdresse} — n°${ligne.appartementNumero}`;
 }
 
 // Date maximale de la résiliation d'un bail : aujourd'hui, et pour un bail
