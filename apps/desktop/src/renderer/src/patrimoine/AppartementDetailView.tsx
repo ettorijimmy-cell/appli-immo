@@ -41,7 +41,8 @@ export function AppartementDetailView({
   appartementId,
   onBack,
   ongletInitial = "infos",
-  ouvrirNouveauBailInitial = false
+  ouvrirNouveauBailInitial = false,
+  bailIdCible = null
 }: {
   appartementId: string;
   onBack: () => void;
@@ -50,6 +51,8 @@ export function AppartementDetailView({
   // l'onglet "Infos" par défaut.
   ongletInitial?: Tab;
   ouvrirNouveauBailInitial?: boolean;
+  // Bail ouvert depuis la carte « Préavis à régulariser » (commit 9).
+  bailIdCible?: string | null;
 }): React.JSX.Element {
   const [appartement, setAppartement] = useState<Appartement | null>(null);
   const [bien, setBien] = useState<Bien | null>(null);
@@ -189,7 +192,11 @@ export function AppartementDetailView({
       </div>
 
       {tab === "bail" ? (
-        <BailActuelTab appartement={appartement} ouvrirFormulaireInitial={ouvrirNouveauBailInitial} />
+        <BailActuelTab
+          appartement={appartement}
+          ouvrirFormulaireInitial={ouvrirNouveauBailInitial}
+          bailIdCible={bailIdCible}
+        />
       ) : tab === "historique" ? (
         <HistoriqueBauxTab appartement={appartement} />
       ) : tab === "documents" ? (

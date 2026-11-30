@@ -9,6 +9,7 @@ import {
   classerEcheancesParRapportAFin,
   deciderEcheanceApresFin,
   estDateIsoValide,
+  MESSAGE_RESILIATION_PREAVIS_INCOHERENT,
   montantEnCentimes,
   peutActiverBail,
   preremplirLoyerBail,
@@ -544,11 +545,10 @@ export class BauxService {
       // différente de celle du préavis) : refus plutôt qu'une résiliation
       // sans limite (revue du commit 3b). Cet état n'apparaît par aucun
       // chemin normal (la déclaration écrit les deux ensemble) ; il se
-      // répare à la main.
+      // répare depuis la fiche du bail (« Réparer le préavis »,
+      // PreavisService.reparer, commit 9 des petites suites).
       if (bail.statut === "preavis" && (!preavisActif || preavisActif.dateFin !== bail.dateFin)) {
-        throw new ConflictException(
-          "Le préavis de ce bail est incohérent (date de fin du bail différente de celle du préavis, ou préavis introuvable) : il doit être corrigé avant de résilier."
-        );
+        throw new ConflictException(MESSAGE_RESILIATION_PREAVIS_INCOHERENT);
       }
       const refusApresPreavis = refusDateFinResiliationApresPreavis(dateFin, preavisActif?.dateFin ?? null);
       if (refusApresPreavis) {

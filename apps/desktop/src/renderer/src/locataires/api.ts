@@ -1,4 +1,4 @@
-import type { FinEngagementColocation, ModeRemiseBail } from "core";
+import type { ChoixReparationPreavis, FinEngagementColocation, FormeIncoherencePreavis, ModeRemiseBail } from "core";
 import { authenticatedFetch, authenticatedFetchBlob } from "../lib/authenticated-fetch";
 
 export type LocataireStatut = "actif" | "ancien" | "archive";
@@ -385,6 +385,44 @@ export function corrigerPreavis(bailId: string, input: DeclarationPreavisInput):
 
 export function annulerPreavis(bailId: string): Promise<ResultatActionPreavis> {
   return authenticatedFetch<ResultatActionPreavis>(`/baux/${bailId}/preavis/annuler`, { method: "PATCH" });
+}
+
+// Réparation d'un préavis incohérent (commit 9 des petites suites) : forme
+// vue à l'écran (revérifiée par le serveur sous le verrou du bail), choix,
+// et la déclaration complète pour « enregistrer le préavis manquant ».
+export interface ReparationPreavisInput {
+  forme: FormeIncoherencePreavis;
+  choix: ChoixReparationPreavis;
+  // Dates affichées dans la confirmation : refus 409 si elles ont changé.
+  dateFinBailVue: string | null;
+  dateFinPreavisVue: string | null;
+  // Échéances listées dans la confirmation (aperçu) : refus 409 si celles
+  // que la réparation créerait ont changé.
+  echeancesACreerVues: { dateEcheance: string; montant: string }[];
+  declaration?: DeclarationPreavisInput;
+}
+
+export interface ApercuReparationPreavis {
+  echeancesACreer: { dateEcheance: string; montant: string; loyerHorsCharges: string; charges: string }[];
+}
+
+// Aperçu (lecture seule) des échéances qu'une réparation créera ; 409 si
+// elle sera refusée (plafond du rattrapage, trop-perçu déjà remboursé).
+export function apercuReparationPreavis(
+  bailId: string,
+  input: { choix: ChoixReparationPreavis; dateFin?: string }
+): Promise<ApercuReparationPreavis> {
+  return authenticatedFetch<ApercuReparationPreavis>(`/baux/${bailId}/preavis/reparer/apercu`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function reparerPreavis(bailId: string, input: ReparationPreavisInput): Promise<ResultatActionPreavis> {
+  return authenticatedFetch<ResultatActionPreavis>(`/baux/${bailId}/preavis/reparer`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
 }
 
 export function archiveBail(id: string): Promise<Bail> {

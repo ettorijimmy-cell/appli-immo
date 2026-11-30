@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post } from "@nestjs/common";
 import { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
+import { ApercuReparationPreavisDto, ReparerPreavisDto } from "./dto/reparer-preavis.dto";
 import { PreavisService } from "./preavis.service";
 
 // Préavis d'un bail (résiliation, conception 2 « vrai préavis ») : voir
@@ -26,5 +27,19 @@ export class PreavisController {
   @Patch(":id/preavis/annuler")
   annuler(@Param("id") id: string) {
     return this.preavisService.annuler(id);
+  }
+
+  // Réparation d'un préavis incohérent (commit 9 des petites suites).
+  // Aperçu (lecture seule) des échéances qu'elle créera : POST pour porter
+  // la date déclarée, rien n'est écrit.
+  @Post(":id/preavis/reparer/apercu")
+  @HttpCode(200)
+  apercuReparation(@Param("id") id: string, @Body() dto: ApercuReparationPreavisDto) {
+    return this.preavisService.apercuReparation(id, dto);
+  }
+
+  @Post(":id/preavis/reparer")
+  reparer(@Param("id") id: string, @Body() dto: ReparerPreavisDto) {
+    return this.preavisService.reparer(id, dto);
   }
 }

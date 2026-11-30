@@ -1,7 +1,8 @@
-import { ajouterMois, estDateIsoValide, formaterDateCourteFr } from "../dates/calendrier";
+import { ajouterMois, estDateIsoValide, formaterDateCourteFr, libelleMoisDepuisDate } from "../dates/calendrier";
 import { calculerMontantRecuTotal, type VersementActif } from "../paiements/calculer-montant-recu-total";
 import { calculerStatutPaiement, type StatutPaiement } from "../paiements/calculer-statut-paiement";
 import { centimesVersMontant, montantEnCentimes } from "../paiements/montant";
+import { formaterMontantChiffres } from "../texte/formater-montant";
 import {
   calculerResteARembourser,
   deciderEcheanceApresFin,
@@ -457,6 +458,211 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
   }
 
   return plan;
+}
+
+export interface EcheanceExistanteRattrapage {
+  dateEcheance: string;
+  archivee: boolean;
+  montant: string;
+  /** Somme des versements actifs reçus sur l'échéance. */
+  montantRecu: string;
+}
+
+export interface ParametresEcheancesSautees {
+  bail: BailRealignement;
+  /** Date de fin retenue par la réparation (recopiée dans baux.date_fin). */
+  nouvelleFin: string;
+  /** TOUTES les échéances de loyer du bail, archivées comprises. */
+  echeancesExistantes: readonly EcheanceExistanteRattrapage[];
+  /** Date du jour (Paris) : borne des mois créés. */
+  dateReference: string;
+}
+
+/** Nombre maximal d'échéances créées par un rattrapage (décision de Jimmy du 2026-11-29 soir). */
+export const PLAFOND_ECHEANCES_SAUTEES = 12;
+
+/**
+ * Mois sautés par le job pendant qu'un bail en préavis n'avait pas de date
+ * de fin (réparation des préavis incohérents, commit 9 des petites suites).
+ * echeanceRecurrenteAGenerer lève alors « Bail en préavis sans date de
+ * fin. » et le job saute le bail chaque mois ; planRealignementEcheances ne
+ * les crée pas (ancienneFin = null, cas d'une déclaration, sans recul).
+ *
+ * Règle (décisions de Jimmy du 2026-11-29 soir, Q2 et Q3) : départ au
+ * mois qui suit la dernière échéance de loyer NON archivée parmi les mois
+ * <= min(mois de fin, mois courant) (au mois d'entrée s'il n'y en a
+ * aucune). Dès qu'un mois est à rattraper, une échéance NON archivée datée
+ * au-delà de cette borne est refusée (Q6 et Q7) : mal datée, elle ferait
+ * payer un mois deux fois, ou serait gardée en trop-perçu pendant que le
+ * mois rattrapé est créé impayé. Mois créés : jusqu'au mois de la
+ * nouvelle fin, ou au mois
+ * courant s'il est antérieur (le job crée les suivants) ; un mois déjà couvert par
+ * une échéance, archivée comprise, est sauté, comme le fait le job (une
+ * échéance archivée n'est jamais remplacée). Mois de fin au prorata, mois
+ * d'entrée proratisé depuis l'entrée, les autres pleins ; même date
+ * d'échéance que le job et le recul. Au-delà de 12 échéances à créer :
+ * RefusRealignement (409), rien n'est créé.
+ */
+export function echeancesSauteesACreer(parametres: ParametresEcheancesSautees): EcheanceACreer[] {
+  const { bail, nouvelleFin, echeancesExistantes, dateReference } = parametres;
+  verifierDateIso(bail.dateDebut, "date de début");
+  verifierDateIso(nouvelleFin, "nouvelle date de fin");
+  verifierDateIso(dateReference, "date de référence");
+  if (nouvelleFin < bail.dateDebut) {
+    throw new Error(`La nouvelle date de fin (${nouvelleFin}) précède la date de début du bail (${bail.dateDebut}).`);
+  }
+  const moisFin = moisDe(nouvelleFin);
+  const moisCourant = moisDe(dateReference);
+  const dernierMois = moisFin < moisCourant ? moisFin : moisCourant;
+  let dernierMoisNonArchive: string | null = null;
+  const moisCouverts = new Set<string>();
+  for (const echeance of echeancesExistantes) {
+    verifierDateIso(echeance.dateEcheance, "date d'échéance");
+    const mois = moisDe(echeance.dateEcheance);
+    moisCouverts.add(mois);
+    if (!echeance.archivee && mois <= dernierMois && (dernierMoisNonArchive === null || mois > dernierMoisNonArchive)) {
+      dernierMoisNonArchive = mois;
+    }
+  }
+  const premierMois = dernierMoisNonArchive === null ? moisDe(bail.dateDebut) : moisSuivant(dernierMoisNonArchive);
+
+  const moisACreer: string[] = [];
+  for (let mois = premierMois; mois <= dernierMois; mois = moisSuivant(mois)) {
+    if (!moisCouverts.has(mois)) {
+      moisACreer.push(mois);
+    }
+  }
+  // Q6 et Q7 (décisions de Jimmy du 2026-11-29, 22 h 49) : dès qu'un
+  // rattrapage est en jeu, une échéance NON archivée datée après la borne
+  // est refusée : mal datée, elle ferait payer un mois deux fois (ou serait
+  // gardée en trop-perçu pendant que le mois rattrapé est créé impayé).
+  if (moisACreer.length > 0) {
+    const auDela = echeancesExistantes
+      .filter((echeance) => !echeance.archivee && moisDe(echeance.dateEcheance) > dernierMois)
+      .sort((a, b) => (a.dateEcheance < b.dateEcheance ? -1 : a.dateEcheance > b.dateEcheance ? 1 : 0));
+    const premiere = auDela[0];
+    if (premiere) {
+      const autres = auDela.length - 1;
+      const phraseAutres =
+        autres === 0
+          ? ""
+          : autres === 1
+            ? " 1 autre échéance non archivée est aussi datée après cette période."
+            : ` ${autres} autres échéances non archivées sont aussi datées après cette période.`;
+      throw new RefusRealignement(
+        `Rattrapage refusé : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après la période à rattraper (jusqu'à ${libelleMois(dernierMois)}).${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez-la si elle a été créée par erreur), ou attendez son mois si elle a été créée en avance, puis réparez le préavis.`
+      );
+    }
+  }
+  refuserSiPlafondEcheancesDepasse(moisACreer.map((mois) => `${mois}-01`));
+  return moisACreer.map((mois) => {
+    const decomposition =
+      mois === moisFin
+        ? calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin)
+        : decompositionAttendueMoisPlein(bail, mois);
+    const dateEcheance =
+      mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
+    return { dateEcheance, ...decomposition };
+  });
+}
+
+/**
+ * Plafond des échéances créées par UNE réparation de préavis (décisions de
+ * Jimmy du 2026-11-29 soir, Q2 et Q4) : rattrapage des mois sautés et mois
+ * créés par le recul (1a, 2a, 2b, clôture sur un bail actif). Au-delà de
+ * 12 : RefusRealignement (409), rien n'est créé. annuler() et corriger()
+ * ne sont pas plafonnés.
+ */
+export function refuserSiPlafondEcheancesDepasse(datesEcheances: readonly string[]): void {
+  if (datesEcheances.length <= PLAFOND_ECHEANCES_SAUTEES) {
+    return;
+  }
+  const mois = datesEcheances.map(moisDe).sort();
+  throw new RefusRealignement(
+    `Rattrapage refusé : ${datesEcheances.length} échéances de loyer impayées seraient créées (${deMois(mois[0]!)} à ${libelleMois(mois[mois.length - 1]!)}), au-delà du plafond de ${PLAFOND_ECHEANCES_SAUTEES} mois. Rien n'a été modifié. Vérifiez les échéances de ce bail ; au besoin, créez d'abord à la main les mois manquants les plus anciens (Finances, « Nouveau paiement »), jusqu'à ce qu'il en reste 12 au plus, puis réparez le préavis.`
+  );
+}
+
+export interface RevisionLoyerAControler {
+  /** revision_loyer.date_effet */
+  dateEffet: string;
+  /** Date d'application (revision_loyer.created_at, en date de Paris). */
+  dateApplication: string;
+}
+
+/**
+ * Q8 et Q9 (décisions de Jimmy du 2026-11-30, remplacent Q5) : une
+ * réparation est refusée si une révision de loyer a une date retenue (la
+ * plus tardive de date_effet et de la date d'application : le loyer du
+ * bail change le jour où la révision est appliquée) au 1er jour du premier
+ * mois TOUCHÉ par la réparation ou après, sans borne haute. Mois touchés :
+ * créés ou recalculés (dans un recul, dès le mois de l'ancienne fin). Les
+ * mois touchés seraient tous calculés au loyer actuel : en cas de doute,
+ * refus. Aucune interprétation légale. Les modifications manuelles du
+ * loyer ou des provisions ne sont pas historisées : non détectées
+ * (backlog).
+ */
+export function refuserSiRevisionDepuisPremierMoisTouche(
+  premierMoisTouche: string | null,
+  revisions: readonly RevisionLoyerAControler[]
+): void {
+  if (premierMoisTouche === null) {
+    return;
+  }
+  const retenues = revisions
+    .map((revision) => {
+      verifierDateIso(revision.dateEffet, "date d'effet de la révision");
+      verifierDateIso(revision.dateApplication, "date d'application de la révision");
+      return revision.dateEffet > revision.dateApplication ? revision.dateEffet : revision.dateApplication;
+    })
+    .filter((date) => date >= `${premierMoisTouche}-01`)
+    .sort();
+  const premiere = retenues[0];
+  if (premiere) {
+    throw new RefusRealignement(
+      `Rattrapage refusé : le loyer de ce bail a été révisé le ${formaterDateCourteFr(premiere)}, pendant ou après la période des échéances à créer ou recalculer (à partir ${deMois(premierMoisTouche)}). Rien n'a été modifié. Créez ou corrigez ces mois à la main avec le montant applicable à chacun (Finances, « Nouveau paiement »), puis réparez le préavis.`
+    );
+  }
+}
+
+/**
+ * Q10 (décision de Jimmy du 2026-11-30) : dans un recul de réparation (1a,
+ * 2a, 2b, clôture sur bail actif), refus si une échéance de loyer NON
+ * archivée AYANT reçu des versements est datée après l'ancien mois de fin :
+ * c'est souvent le paiement d'un mois que le recul va recréer impayé, et
+ * elle serait gardée en trop-perçu.
+ */
+export function refuserSiEcheancePayeeApresAncienneFin(
+  ancienneFin: string,
+  echeances: readonly EcheanceExistanteRattrapage[]
+): void {
+  verifierDateIso(ancienneFin, "ancienne date de fin");
+  const moisAncienneFin = moisDe(ancienneFin);
+  const enCause = echeances
+    .filter(
+      (echeance) =>
+        !echeance.archivee && montantEnCentimes(echeance.montantRecu) > 0 && moisDe(echeance.dateEcheance) > moisAncienneFin
+    )
+    .sort((a, b) => (a.dateEcheance < b.dateEcheance ? -1 : a.dateEcheance > b.dateEcheance ? 1 : 0));
+  const premiere = enCause[0];
+  if (!premiere) {
+    return;
+  }
+  const autres = enCause.length - 1;
+  const phraseAutres = autres === 0 ? "" : autres === 1 ? " 1 autre échéance dans ce cas." : ` ${autres} autres échéances dans ce cas.`;
+  throw new RefusRealignement(
+    `Réparation refusée : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après l'ancienne date de fin (${formaterDateCourteFr(ancienneFin)}) et a reçu des versements.${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis.`
+  );
+}
+
+// « de février 2027 », « d'avril 2027 » (élision devant avril, août, octobre).
+function deMois(mois: string): string {
+  const libelle = libelleMois(mois);
+  return /^[aeiouéèêh]/i.test(libelle) ? `d'${libelle}` : `de ${libelle}`;
+}
+
+function libelleMois(mois: string): string {
+  return `${libelleMoisDepuisDate(`${mois}-01`)} ${mois.slice(0, 4)}`;
 }
 
 // Remonter le montant d'une échéance dont un trop-perçu a déjà été

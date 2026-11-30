@@ -25,6 +25,8 @@ type View =
       appartementId: string;
       nouveauBail: boolean;
       onglet: OngletAppartement | null;
+      // Bail ouvert depuis la carte « Préavis à régulariser » (commit 9).
+      bailId?: string | null;
     };
 
 export function PatrimoinePage(): React.JSX.Element {
@@ -54,6 +56,7 @@ export function PatrimoinePage(): React.JSX.Element {
     const bienId = params.get("bienId");
     const sciId = params.get("sciId");
     const nouveauBail = params.get("nouveauBail") === "1";
+    const bailId = params.get("bailId");
     const ongletBrut = params.get("onglet");
     const onglet = ONGLETS_APPARTEMENT.includes(ongletBrut as OngletAppartement)
       ? (ongletBrut as OngletAppartement)
@@ -80,7 +83,8 @@ export function PatrimoinePage(): React.JSX.Element {
             bienId: bien.id,
             appartementId,
             nouveauBail,
-            onglet
+            onglet,
+            bailId
           });
         } else if (bienId) {
           const bien = await getBien(bienId);
@@ -150,6 +154,7 @@ export function PatrimoinePage(): React.JSX.Element {
       onBack={() => setView({ level: "bien", sciId: view.sciId, bienId: view.bienId })}
       ongletInitial={view.onglet ?? (view.nouveauBail ? "bail" : "infos")}
       ouvrirNouveauBailInitial={view.nouveauBail}
+      bailIdCible={view.bailId ?? null}
     />
   );
 }

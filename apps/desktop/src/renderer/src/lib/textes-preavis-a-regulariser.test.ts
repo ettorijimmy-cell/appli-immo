@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   avertissementPreavisEcoule,
   libelleBailPreavisARegulariser,
+  lienBailPreavisARegulariser,
   MESSAGE_ERREUR_PREAVIS_A_REGULARISER,
   textePreavisARegulariser,
   textePreavisEcoule,
@@ -34,7 +35,7 @@ describe("carte « Préavis à régulariser »", () => {
         dateFinPreavis: null
       })
     ).toBe(
-      "Préavis incohérent : le bail est en préavis mais aucun préavis n'est enregistré. La correction, l'annulation et la résiliation du bail sont refusées."
+      "Préavis incohérent : le bail est en préavis mais aucun préavis n'est enregistré. La correction, l'annulation et la résiliation du bail sont refusées tant qu'il n'est pas réparé : ouvrez la fiche du bail."
     );
   });
 
@@ -48,7 +49,7 @@ describe("carte « Préavis à régulariser »", () => {
         dateFinPreavis: "2027-04-15"
       })
     ).toBe(
-      "Préavis incohérent : la date de fin du bail (31/05/2027) ne correspond pas à celle du préavis (15/04/2027). La correction, l'annulation et la résiliation du bail sont refusées."
+      "Préavis incohérent : la date de fin du bail (31/05/2027) ne correspond pas à celle du préavis (15/04/2027). La correction, l'annulation et la résiliation du bail sont refusées tant qu'il n'est pas réparé : ouvrez la fiche du bail."
     );
     expect(
       textePreavisARegulariser({
@@ -59,7 +60,7 @@ describe("carte « Préavis à régulariser »", () => {
         dateFinPreavis: "2027-04-15"
       })
     ).toBe(
-      "Préavis incohérent : la date de fin du bail (non renseignée) ne correspond pas à celle du préavis (15/04/2027). La correction, l'annulation et la résiliation du bail sont refusées."
+      "Préavis incohérent : la date de fin du bail (non renseignée) ne correspond pas à celle du préavis (15/04/2027). La correction, l'annulation et la résiliation du bail sont refusées tant qu'il n'est pas réparé : ouvrez la fiche du bail."
     );
   });
 
@@ -72,7 +73,15 @@ describe("carte « Préavis à régulariser »", () => {
         dateFinBail: "2027-04-15",
         dateFinPreavis: "2027-04-15"
       })
-    ).toBe("Préavis incohérent : un préavis (fin le 15/04/2027) est resté ouvert alors que le bail est au statut « Résilié ».");
+    ).toBe(
+      "Préavis incohérent : un préavis (fin le 15/04/2027) est resté ouvert alors que le bail est au statut « Résilié ». Réparez-le depuis la fiche du bail."
+    );
+  });
+
+  it("lien « Ouvrir » : onglet Bail de l'appartement, sur le bail concerné (même résilié ou archivé)", () => {
+    expect(lienBailPreavisARegulariser({ appartementId: "app-1", bailId: "bail-1" })).toBe(
+      "/patrimoine?appartementId=app-1&onglet=bail&bailId=bail-1"
+    );
   });
 
   it("libellé du bail : nom du bien, sinon son adresse, puis le numéro de l'appartement", () => {

@@ -8,6 +8,7 @@ export * from "./baux/echeances";
 export * from "./baux/cloture-financiere-resiliation";
 export * from "./baux/preavis";
 export * from "./baux/preavis-a-regulariser";
+export * from "./baux/reparation-preavis";
 export * from "./baux/libelle-statut-bail";
 export * from "./paiements/montant";
 export * from "./paiements/verifier-montant-saisi";

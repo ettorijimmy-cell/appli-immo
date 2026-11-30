@@ -1,14 +1,28 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   centimesVersMontant,
+  choixReparationPreavis,
+  classerPreavisARegulariser,
   dateFinPreavisProposee,
+  echeancesSauteesACreer,
+  formaterDateCourteFr,
+  formeDuChoixReparation,
+  MESSAGE_SITUATION_PREAVIS_CHANGEE,
+  messageRefusPreavisIncoherent,
   montantEnCentimes,
+  motifClotureReparationPreavis,
   planRealignementEcheances,
   RefusRealignement,
+  refuserSiPlafondEcheancesDepasse,
+  refuserSiEcheancePayeeApresAncienneFin,
+  refuserSiRevisionDepuisPremierMoisTouche,
   validerDeclarationPreavis,
   type EcheanceACreer,
+  type EcheanceARealigner,
   type EcheanceConserveePreavis,
-  type MiseAJourEcheance
+  type MiseAJourEcheance,
+  type PlanRealignement,
+  type PreavisARegulariser
 } from "core";
 import {
   appartements,
@@ -18,15 +32,17 @@ import {
   mettreAJourAvecAudit,
   paiements,
   remboursements,
+  revisionLoyer,
   versements,
   type Database
 } from "db";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import type { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
+import type { ApercuReparationPreavisDto, ReparerPreavisDto } from "./dto/reparer-preavis.dto";
 
 const CODE_POSTGRES_VIOLATION_UNICITE = "23505";
 
@@ -39,8 +55,27 @@ function codePostgres(erreur: unknown): string | undefined {
   return typeof codeCause === "string" ? codeCause : undefined;
 }
 
+// Refus métier de packages/core (RefusRealignement) → 409, rien n'est
+// écrit (la transaction est annulée) ; toute autre erreur remonte telle
+// quelle.
+function refusRealignementEn409<T>(calcul: () => T): T {
+  try {
+    return calcul();
+  } catch (erreur) {
+    if (erreur instanceof RefusRealignement) {
+      throw new ConflictException(erreur.message);
+    }
+    throw erreur;
+  }
+}
+
+function echeancesDeLaPrevision(prevision: { plan: PlanRealignement | null; rattrapage: EcheanceACreer[] }) {
+  return [...(prevision.plan?.creations ?? []), ...prevision.rattrapage];
+}
+
 type LignePreavis = typeof bailPreavis.$inferSelect;
 type LigneBail = typeof baux.$inferSelect;
+type PreavisIncoherent = Extract<PreavisARegulariser, { motif: "preavis_incoherent" }>;
 
 export interface Preavis {
   id: string;
@@ -82,6 +117,30 @@ export interface ResultatActionPreavis {
   dateFin: string | null;
   preavis: Preavis | null;
   realignement: RealignementEffectue;
+}
+
+const REALIGNEMENT_VIDE: RealignementEffectue = {
+  echeancesRecalculees: [],
+  echeancesArchivees: [],
+  echeancesConservees: [],
+  echeancesCreees: [],
+  tropPercuMoisFin: null,
+  tropPercuTotal: "0.00",
+  resteARembourserTotal: "0.00"
+};
+
+export interface ApercuReparationPreavis {
+  echeancesACreer: EcheanceACreer[];
+}
+
+export const MESSAGE_ECHEANCES_A_CREER_CHANGEES = "Les échéances à créer ont changé depuis l'affichage : rechargez la fiche.";
+
+// Ce qu'une réparation fera sur les échéances, calculé sous le verrou (ou
+// sans écrire pour l'aperçu) : plan de réalignement (packages/core) et
+// rattrapage des mois sautés quand baux.date_fin était vide.
+interface PrevisionReparation {
+  plan: PlanRealignement | null;
+  rattrapage: EcheanceACreer[];
 }
 
 export interface PreavisDuBail {
@@ -145,6 +204,13 @@ export class PreavisService {
       // Revalidée sous verrou (revue du commit 3a) : le type de bail lu
       // avant la transaction a pu changer entre-temps.
       this.verifierDeclaration(bailVerrouille, dto);
+      // Préavis incohérent (commit 9 des petites suites) : renvoi vers la
+      // réparation, y compris un préavis resté ouvert sur un bail actif
+      // (l'index unique refusait sinon avec un faux message de course).
+      const incoherence = this.incoherence(bailVerrouille, await this.lireLigneActive(tx, bailId));
+      if (incoherence) {
+        throw new ConflictException(messageRefusPreavisIncoherent(incoherence));
+      }
       if (bailVerrouille.statut === "preavis") {
         throw new ConflictException("Ce bail est déjà en préavis : corrigez le préavis existant ou annulez-le.");
       }
@@ -263,7 +329,207 @@ export class PreavisService {
     };
   }
 
+  // Réparation d'un préavis incohérent (commit 9 des petites suites,
+  // décisions de Jimmy du 2026-11-29), action manuelle « Réparer le
+  // préavis » de la fiche du bail. Ordre : 404 d'appartenance, 400 (choix
+  // d'une autre forme, déclaration absente ou incohérente), puis sous le
+  // verrou du bail : reclassement (409 si la forme n'est plus celle vue à
+  // l'écran), écritures, trace d'audit « reparation ». Jamais de DELETE ni
+  // de modification d'une ligne de préavis (trigger de la migration 0079) :
+  // archivage une seule fois, ou nouvelle ligne.
+  // - enregistrer_preavis_manquant (forme 1) : nouvelle ligne, date de fin
+  //   d'origine reprise de la dernière ligne archivée ; baux.date_fin = date
+  //   confirmée ; échéances réalignées depuis baux.date_fin ;
+  // - date_du_preavis (forme 2, 2a) : baux.date_fin = fin du préavis ;
+  //   échéances réalignées depuis baux.date_fin ;
+  // - date_du_bail (forme 2, 2b) : ligne archivée « corrige », nouvelle ligne
+  //   à la date du bail ; échéances réalignées depuis la fin de l'ancienne
+  //   ligne (celle des réalignements précédents) ;
+  // - clore_preavis (forme 3) : ligne archivée (motifClotureReparationPreavis),
+  //   bail inchangé, bail archivé compris ; sur un bail actif, échéances
+  //   réalignées comme une annulation (Q1), inchangées sinon.
+  // Les échéances à créer (réalignement et rattrapage) sont celles de
+  // l'aperçu montré à l'écran : 409 si elles ont changé sous le verrou.
+  async reparer(bailId: string, dto: ReparerPreavisDto): Promise<ResultatActionPreavis> {
+    const { bail, organisationId } = await this.resoudreBailAvecAppartenance(bailId);
+    const utilisateurId = this.utilisateurObligatoire();
+    if (formeDuChoixReparation(dto.choix) !== dto.forme) {
+      throw new BadRequestException("Ce choix de réparation ne correspond pas à la forme du préavis.");
+    }
+    if (dto.choix === "enregistrer_preavis_manquant") {
+      if (!dto.declaration) {
+        throw new BadRequestException("La déclaration du préavis manquant est obligatoire.");
+      }
+      this.verifierDeclaration(bail, dto.declaration);
+    }
+
+    return this.dansTransaction(async (tx) => {
+      const bailVerrouille = await this.verrouillerBail(tx, bailId);
+      const active = await this.lireLigneActive(tx, bailId);
+      const classement = this.incoherence(bailVerrouille, active);
+      if (
+        classement === null ||
+        classement.forme !== dto.forme ||
+        classement.dateFinBail !== dto.dateFinBailVue ||
+        classement.dateFinPreavis !== dto.dateFinPreavisVue
+      ) {
+        throw new ConflictException(MESSAGE_SITUATION_PREAVIS_CHANGEE);
+      }
+      if (!choixReparationPreavis(classement).includes(dto.choix)) {
+        throw new ConflictException("La date de fin du bail est vide : seule la date du préavis peut être retenue.");
+      }
+      const declarationDateDuBail = dto.choix === "date_du_bail" ? this.declarationDateDuBail(bailVerrouille, active!) : null;
+      // Les échéances qui seront créées sont listées dans la confirmation
+      // (aperçu) : refus si elles ne sont plus les mêmes sous le verrou (le
+      // job a pu passer, une échéance être archivée, le mois changer).
+      const prevision = await this.prevoirReparation(tx, bailVerrouille, active, dto.choix, dto.declaration?.dateFin ?? null);
+      const aCreer = echeancesDeLaPrevision(prevision);
+      const cle = (liste: readonly { dateEcheance: string; montant: string }[]) =>
+        liste.map((e) => `${e.dateEcheance}|${montantEnCentimes(e.montant)}`).join(",");
+      if (cle(aCreer) !== cle(dto.echeancesACreerVues)) {
+        throw new ConflictException(MESSAGE_ECHEANCES_A_CREER_CHANGEES);
+      }
+      const avant = {
+        statut: bailVerrouille.statut,
+        dateFin: bailVerrouille.dateFin,
+        preavisActif: active ? { id: active.id, dateFin: active.dateFin } : null
+      };
+      const tracer = (ligne: LignePreavis, details: Record<string, unknown>) =>
+        this.auditService.logCreation(
+          {
+            entiteType: "bail_preavis",
+            entiteId: ligne.id,
+            utilisateurId,
+            donneesAvant: avant,
+            donneesApres: {
+              action: "reparation",
+              bailId,
+              forme: dto.forme,
+              choix: dto.choix,
+              ...details,
+              // Échéances créées (réalignement et rattrapage), celles de la
+              // confirmation (relecture du delta Q1/Q2, point 9).
+              echeancesCreees: aCreer.map(({ dateEcheance, montant }) => ({ dateEcheance, montant }))
+            }
+          },
+          tx
+        );
+      const resultat = (
+        bailApres: LigneBail,
+        preavis: LignePreavis | null,
+        realignement: RealignementEffectue
+      ): ResultatActionPreavis => ({
+        bailId,
+        statut: bailApres.statut,
+        dateFin: bailApres.dateFin,
+        preavis: preavis ? versPreavis(preavis) : null,
+        realignement
+      });
+
+      switch (dto.choix) {
+        case "enregistrer_preavis_manquant": {
+          const declaration = dto.declaration!;
+          this.verifierDeclaration(bailVerrouille, declaration);
+          const [derniereArchivee] = await tx
+            .select()
+            .from(bailPreavis)
+            .where(and(eq(bailPreavis.bailId, bailId), isNotNull(bailPreavis.archivedAt)))
+            .orderBy(desc(bailPreavis.createdAt), desc(bailPreavis.id))
+            .limit(1);
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const nouvelle = await this.insererPreavis(
+            tx,
+            bailVerrouille,
+            organisationId,
+            declaration,
+            derniereArchivee?.dateFinBailAvant ?? null,
+            utilisateurId
+          );
+          const bailApres = await this.ecrireBail(tx, bailId, { dateFin: declaration.dateFin }, utilisateurId);
+          await tracer(nouvelle, this.resumeDeclaration(declaration));
+          return resultat(bailApres, nouvelle, realignement);
+        }
+        case "date_du_preavis": {
+          const ligne = active!;
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const bailApres = await this.ecrireBail(tx, bailId, { dateFin: ligne.dateFin }, utilisateurId);
+          await tracer(ligne, { dateFin: ligne.dateFin });
+          return resultat(bailApres, ligne, realignement);
+        }
+        case "date_du_bail": {
+          const ligne = active!;
+          const dateFinBail = bailVerrouille.dateFin!;
+          const declaration = declarationDateDuBail!;
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          await mettreAJourAvecAudit(tx, bailPreavis, ligne.id, { archivedAt: new Date(), motifFin: "corrige" }, utilisateurId);
+          const nouvelle = await this.insererPreavis(
+            tx,
+            bailVerrouille,
+            organisationId,
+            declaration,
+            ligne.dateFinBailAvant,
+            utilisateurId
+          );
+          await tracer(nouvelle, { ligneCorrigee: ligne.id, dateFin: dateFinBail });
+          return resultat(bailVerrouille, nouvelle, realignement);
+        }
+        case "clore_preavis": {
+          const ligne = active!;
+          const motifFin = motifClotureReparationPreavis(bailVerrouille.statut, bailVerrouille.dateResiliation);
+          // Bail actif : même réalignement qu'une annulation (décision de
+          // Jimmy du 2026-11-29 soir, Q1), avant l'archivage, comme annuler().
+          // Brouillon, résilié, archivé : échéances inchangées.
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const [close] = await mettreAJourAvecAudit(
+            tx,
+            bailPreavis,
+            ligne.id,
+            { archivedAt: new Date(), motifFin },
+            utilisateurId
+          );
+          await tracer(ligne, { motifFin, realignement: prevision.plan !== null });
+          return resultat(bailVerrouille, (close as LignePreavis | undefined) ?? null, realignement);
+        }
+      }
+    });
+  }
+
+  // Aperçu des échéances qu'une réparation créera (confirmation de la fiche
+  // du bail) : même calcul que reparer(), sans verrou ni écriture. Refus
+  // 409 identiques (plafond du rattrapage, trop-perçu déjà remboursé).
+  async apercuReparation(bailId: string, dto: ApercuReparationPreavisDto): Promise<ApercuReparationPreavis> {
+    const { bail } = await this.resoudreBailAvecAppartenance(bailId);
+    if (dto.choix === "enregistrer_preavis_manquant" && !dto.dateFin) {
+      throw new BadRequestException("La date de fin du préavis est obligatoire pour l'aperçu.");
+    }
+    if (dto.dateFin && dto.dateFin < bail.dateDebut) {
+      throw new BadRequestException("La date de fin du préavis ne peut pas précéder la date de début du bail.");
+    }
+    const active = await this.lireLigneActive(this.db, bailId);
+    const prevision = await this.prevoirReparation(this.db, bail, active, dto.choix, dto.dateFin ?? null);
+    return { echeancesACreer: echeancesDeLaPrevision(prevision) };
+  }
+
   // --- Contrôles ---
+
+  private async lireLigneActive(tx: Database, bailId: string): Promise<LignePreavis | null> {
+    const [active] = await tx
+      .select()
+      .from(bailPreavis)
+      .where(and(eq(bailPreavis.bailId, bailId), isNull(bailPreavis.archivedAt)));
+    return active ?? null;
+  }
+
+  // Classement de la carte « Préavis à régulariser » (packages/core), lu
+  // sous le verrou : null si le préavis n'est pas incohérent.
+  private incoherence(bail: LigneBail, active: LignePreavis | null): PreavisIncoherent | null {
+    const classement = classerPreavisARegulariser(
+      { statut: bail.statut, dateFin: bail.dateFin },
+      active ? { dateFin: active.dateFin } : null,
+      dateDuJourParis()
+    );
+    return classement?.motif === "preavis_incoherent" ? classement : null;
+  }
 
   private async resoudreBailAvecAppartenance(bailId: string): Promise<{ bail: LigneBail; organisationId: string }> {
     const organisationIdContexte = this.requestContext.getOrganisationId();
@@ -316,21 +582,19 @@ export class PreavisService {
   }
 
   private async preavisActifObligatoire(tx: Database, bail: LigneBail): Promise<LignePreavis> {
-    const [active] = await tx
-      .select()
-      .from(bailPreavis)
-      .where(and(eq(bailPreavis.bailId, bail.id), isNull(bailPreavis.archivedAt)));
-    if (bail.statut !== "preavis" || !active) {
-      throw new ConflictException("Ce bail n'a pas de préavis en cours.");
-    }
+    const active = await this.lireLigneActive(tx, bail.id);
     // Garde-fou (revue du commit 3a) : baux.date_fin doit être la date de
     // fin du préavis actif, sinon le réalignement partirait d'une mauvaise
-    // « ancienne fin ». PATCH /baux/:id refusera dateFin pour un bail en
-    // préavis (commit 3b) ; d'ici là, toute divergence est refusée.
-    if (bail.dateFin !== active.dateFin) {
-      throw new ConflictException(
-        "La date de fin du bail ne correspond plus à celle du préavis en cours : corrigez le préavis pour les réaligner."
-      );
+    // « ancienne fin ». Bail en préavis sans ligne active, ou dates
+    // divergentes : renvoi vers la réparation (commit 9 des petites suites).
+    if (bail.statut === "preavis") {
+      const incoherence = this.incoherence(bail, active);
+      if (incoherence) {
+        throw new ConflictException(messageRefusPreavisIncoherent(incoherence));
+      }
+    }
+    if (bail.statut !== "preavis" || !active) {
+      throw new ConflictException("Ce bail n'a pas de préavis en cours.");
     }
     return active;
   }
@@ -391,6 +655,20 @@ export class PreavisService {
     nouvelleFin: string | null,
     utilisateurId: string
   ): Promise<RealignementEffectue> {
+    const plan = await this.planifier(tx, bail, ancienneFin, nouvelleFin);
+    return this.appliquerPlan(tx, bail, plan, utilisateurId);
+  }
+
+  // Plan de réalignement, sans écriture. Refus métier (deux échéances le
+  // même mois, mois déjà remboursé à remonter) : 409 avec le message de
+  // core. Toute autre erreur (donnée invalide, versement négatif) remonte
+  // telle quelle (500, journalisée).
+  private async planifier(
+    tx: Database,
+    bail: LigneBail,
+    ancienneFin: string | null,
+    nouvelleFin: string | null
+  ): Promise<PlanRealignement> {
     if (!bail.loyerMensuel || !bail.jourEcheance) {
       throw new ConflictException(
         "Le loyer mensuel et le jour d'échéance du bail doivent être renseignés avant de gérer un préavis."
@@ -404,41 +682,38 @@ export class PreavisService {
     const versementsLus = ids.length > 0 ? await tx.select().from(versements).where(inArray(versements.paiementId, ids)) : [];
     const remboursementsLus =
       ids.length > 0 ? await tx.select().from(remboursements).where(inArray(remboursements.paiementId, ids)) : [];
-
-    let plan;
-    try {
-      plan = planRealignementEcheances({
+    const echeancesARealigner: EcheanceARealigner[] = echeances.map((echeance) => ({
+      id: echeance.id,
+      dateEcheance: echeance.dateEcheance,
+      montant: echeance.montant,
+      loyerHorsCharges: echeance.loyerHorsCharges,
+      charges: echeance.charges,
+      statut: echeance.statut,
+      versements: versementsLus.filter((v) => v.paiementId === echeance.id),
+      remboursements: remboursementsLus.filter((r) => r.paiementId === echeance.id)
+    }));
+    return refusRealignementEn409(() =>
+      planRealignementEcheances({
         bail: {
-          loyerMensuel: bail.loyerMensuel,
+          loyerMensuel: bail.loyerMensuel!,
           provisionsCharges: bail.provisionsCharges,
           dateDebut: bail.dateDebut,
-          jourEcheance: bail.jourEcheance
+          jourEcheance: bail.jourEcheance!
         },
         ancienneFin,
         nouvelleFin,
-        echeances: echeances.map((echeance) => ({
-          id: echeance.id,
-          dateEcheance: echeance.dateEcheance,
-          montant: echeance.montant,
-          loyerHorsCharges: echeance.loyerHorsCharges,
-          charges: echeance.charges,
-          statut: echeance.statut,
-          versements: versementsLus.filter((v) => v.paiementId === echeance.id),
-          remboursements: remboursementsLus.filter((r) => r.paiementId === echeance.id)
-        })),
+        echeances: echeancesARealigner,
         dateReference: dateDuJourParis()
-      });
-    } catch (erreur) {
-      // Refus métier (deux échéances le même mois, mois déjà remboursé à
-      // remonter) : 409 avec le message de core, rien n'a été écrit (la
-      // transaction est annulée). Toute autre erreur (donnée invalide,
-      // versement négatif) remonte telle quelle (500, journalisée).
-      if (erreur instanceof RefusRealignement) {
-        throw new ConflictException(erreur.message);
-      }
-      throw erreur;
-    }
+      })
+    );
+  }
 
+  private async appliquerPlan(
+    tx: Database,
+    bail: LigneBail,
+    plan: PlanRealignement,
+    utilisateurId: string
+  ): Promise<RealignementEffectue> {
     for (const miseAJour of plan.miseAJour) {
       const { paiementId, montant, loyerHorsCharges, charges, statut } = miseAJour;
       await mettreAJourAvecAudit(tx, paiements, paiementId, { montant, loyerHorsCharges, charges, statut }, utilisateurId);
@@ -446,24 +721,7 @@ export class PreavisService {
     for (const paiementId of plan.archivages) {
       await mettreAJourAvecAudit(tx, paiements, paiementId, { archivedAt: new Date() }, utilisateurId);
     }
-    const echeancesCreees: EcheanceCreee[] = [];
-    for (const creation of plan.creations) {
-      const [ligne] = await tx
-        .insert(paiements)
-        .values({
-          bailId: bail.id,
-          type: "loyer",
-          montant: creation.montant,
-          loyerHorsCharges: creation.loyerHorsCharges,
-          charges: creation.charges,
-          dateEcheance: creation.dateEcheance
-        })
-        .returning({ id: paiements.id });
-      if (!ligne) {
-        throw new Error("Échec de la création d'une échéance de loyer");
-      }
-      echeancesCreees.push({ paiementId: ligne.id, ...creation });
-    }
+    const echeancesCreees = await this.creerEcheances(tx, bail.id, plan.creations);
 
     const centimesTropPercu =
       (plan.tropPercuMoisFin ? montantEnCentimes(plan.tropPercuMoisFin.tropPercu) : 0) +
@@ -481,6 +739,218 @@ export class PreavisService {
       tropPercuTotal: centimesVersMontant(centimesTropPercu),
       resteARembourserTotal: centimesVersMontant(centimesReste)
     };
+  }
+
+  private async creerEcheances(tx: Database, bailId: string, creations: readonly EcheanceACreer[]): Promise<EcheanceCreee[]> {
+    const echeancesCreees: EcheanceCreee[] = [];
+    for (const creation of creations) {
+      const [ligne] = await tx
+        .insert(paiements)
+        .values({
+          bailId,
+          type: "loyer",
+          montant: creation.montant,
+          loyerHorsCharges: creation.loyerHorsCharges,
+          charges: creation.charges,
+          dateEcheance: creation.dateEcheance
+        })
+        .returning({ id: paiements.id });
+      if (!ligne) {
+        throw new Error("Échec de la création d'une échéance de loyer");
+      }
+      echeancesCreees.push({ paiementId: ligne.id, ...creation });
+    }
+    return echeancesCreees;
+  }
+
+  // Option 2b : la ligne corrigée reprend la déclaration, à la date du
+  // bail ; 409 si cette date est incompatible avec le congé.
+  private declarationDateDuBail(bail: LigneBail, ligne: LignePreavis): DeclarerPreavisDto {
+    const dateFinBail = bail.dateFin!;
+    const declaration: DeclarerPreavisDto = {
+      auteur: ligne.auteur,
+      dateReception: ligne.dateReception,
+      modeRemise: ligne.modeRemise,
+      dureeMois: ligne.dureeMois,
+      motifReduit: ligne.motifReduit,
+      dateFin: dateFinBail
+    };
+    const problemes = validerDeclarationPreavis({
+      typeBail: bail.typeBail,
+      auteur: declaration.auteur,
+      motifReduit: declaration.motifReduit ?? null,
+      dureeMois: declaration.dureeMois,
+      dateReception: declaration.dateReception,
+      dateFin: declaration.dateFin,
+      dateDebutBail: bail.dateDebut
+    });
+    if (problemes.length > 0) {
+      throw new ConflictException(
+        `La date de fin du bail (${formaterDateCourteFr(dateFinBail)}) ne peut pas devenir celle du préavis : ${problemes.join(" ")}`
+      );
+    }
+    return declaration;
+  }
+
+  // Réalignement d'une réparation, sans écriture :
+  // - enregistrer_preavis_manquant (1a) : depuis baux.date_fin vers la date
+  //   déclarée ; date_du_preavis (2a) : vers la fin du préavis ; si
+  //   baux.date_fin était vide, rattrapage des mois sautés par le job
+  //   (echeancesSauteesACreer, décision Q2), calculé sur l'état AVANT
+  //   réalignement ;
+  // - date_du_bail (2b) : depuis la fin de l'ancienne ligne vers la date du
+  //   bail ;
+  // - clore_preavis (3) : bail actif seulement, depuis la fin du préavis vers
+  //   « aucune fin », comme annuler() (Q1).
+  // Sans ligne active ou sans date là où il en faut une : rien (reparer()
+  // a déjà refusé en 409 ; l'aperçu n'affiche rien).
+  private async prevoirReparation(
+    tx: Database,
+    bail: LigneBail,
+    active: LignePreavis | null,
+    choix: ReparerPreavisDto["choix"],
+    dateFinDeclaree: string | null
+  ): Promise<PrevisionReparation> {
+    let ancienneFin: string | null;
+    let nouvelleFin: string | null;
+    switch (choix) {
+      case "enregistrer_preavis_manquant":
+        if (dateFinDeclaree === null) {
+          return { plan: null, rattrapage: [] };
+        }
+        ancienneFin = bail.dateFin;
+        nouvelleFin = dateFinDeclaree;
+        break;
+      case "date_du_preavis":
+        if (!active) {
+          return { plan: null, rattrapage: [] };
+        }
+        ancienneFin = bail.dateFin;
+        nouvelleFin = active.dateFin;
+        break;
+      case "date_du_bail":
+        if (!active || bail.dateFin === null) {
+          return { plan: null, rattrapage: [] };
+        }
+        ancienneFin = active.dateFin;
+        nouvelleFin = bail.dateFin;
+        break;
+      case "clore_preavis":
+        if (!active || bail.statut !== "actif") {
+          return { plan: null, rattrapage: [] };
+        }
+        ancienneFin = active.dateFin;
+        nouvelleFin = null;
+        break;
+    }
+    if (nouvelleFin !== null && nouvelleFin < bail.dateDebut) {
+      throw new ConflictException(
+        `La date de fin retenue (${formaterDateCourteFr(nouvelleFin)}) précède la date de début du bail (${formaterDateCourteFr(bail.dateDebut)}) : corrigez d'abord le bail.`
+      );
+    }
+    const plan = await this.planifier(tx, bail, ancienneFin, nouvelleFin);
+    const echeances = await this.lireEcheancesLoyerAvecRecu(tx, bail.id);
+    // Recul : la fin s'éloigne (ou disparaît, clôture sur bail actif).
+    const recul = ancienneFin !== null && (nouvelleFin === null || nouvelleFin > ancienneFin);
+    if (recul) {
+      refusRealignementEn409(() => refuserSiEcheancePayeeApresAncienneFin(ancienneFin!, echeances));
+    }
+    let rattrapage: EcheanceACreer[] = [];
+    if (ancienneFin === null && nouvelleFin !== null) {
+      rattrapage = refusRealignementEn409(() =>
+        echeancesSauteesACreer({
+          bail: {
+            loyerMensuel: bail.loyerMensuel!,
+            provisionsCharges: bail.provisionsCharges,
+            dateDebut: bail.dateDebut,
+            jourEcheance: bail.jourEcheance!
+          },
+          nouvelleFin,
+          echeancesExistantes: echeances,
+          dateReference: dateDuJourParis()
+        })
+      );
+    }
+    // Premier mois touché (créé ou recalculé ; dans un recul, dès le mois de
+    // l'ancienne fin) : borne du contrôle des révisions (Q8).
+    const dateParId = new Map(echeances.map((echeance) => [echeance.id, echeance.dateEcheance]));
+    const moisTouches = [
+      ...plan.miseAJour.map((miseAJour) => dateParId.get(miseAJour.paiementId)),
+      ...plan.creations.map((creation) => creation.dateEcheance),
+      ...rattrapage.map((creation) => creation.dateEcheance),
+      ...(recul ? [ancienneFin!] : [])
+    ]
+      .filter((date): date is string => date !== undefined)
+      .map((date) => date.slice(0, 7))
+      .sort();
+    return this.controlerPrevision(tx, bail, { plan, rattrapage }, moisTouches[0] ?? null);
+  }
+
+  // Toutes les échéances de loyer du bail (archivées comprises), avec la
+  // somme de leurs versements actifs (messages des refus Q6, Q7 et Q10).
+  private async lireEcheancesLoyerAvecRecu(tx: Database, bailId: string) {
+    const toutes = await tx
+      .select({ id: paiements.id, dateEcheance: paiements.dateEcheance, archivedAt: paiements.archivedAt, montant: paiements.montant })
+      .from(paiements)
+      .where(and(eq(paiements.bailId, bailId), eq(paiements.type, "loyer")));
+    const ids = toutes.map((echeance) => echeance.id);
+    const versementsActifs =
+      ids.length > 0
+        ? await tx
+            .select({ paiementId: versements.paiementId, montant: versements.montant })
+            .from(versements)
+            .where(and(inArray(versements.paiementId, ids), isNull(versements.archivedAt)))
+        : [];
+    return toutes.map((echeance) => ({
+      id: echeance.id,
+      dateEcheance: echeance.dateEcheance,
+      archivee: echeance.archivedAt !== null,
+      montant: echeance.montant,
+      montantRecu: centimesVersMontant(
+        versementsActifs
+          .filter((v) => v.paiementId === echeance.id)
+          .reduce((total, v) => total + montantEnCentimes(v.montant), 0)
+      )
+    }));
+  }
+
+  // Contrôles sur TOUTES les échéances d'une réparation, aperçu et
+  // réparation, avant toute écriture : plafond de 12 sur les créations
+  // (Q4), puis révision de loyer à partir du premier mois touché (Q8 et
+  // Q9 : date retenue = la plus tardive de date_effet et de la date
+  // d'application, created_at en date de Paris ; révisions non archivées).
+  private async controlerPrevision(
+    tx: Database,
+    bail: LigneBail,
+    prevision: PrevisionReparation,
+    premierMoisTouche: string | null
+  ): Promise<PrevisionReparation> {
+    const dates = echeancesDeLaPrevision(prevision).map((e) => e.dateEcheance);
+    refusRealignementEn409(() => refuserSiPlafondEcheancesDepasse(dates));
+    if (premierMoisTouche !== null) {
+      const revisions = await tx
+        .select({ dateEffet: revisionLoyer.dateEffet, createdAt: revisionLoyer.createdAt })
+        .from(revisionLoyer)
+        .where(and(eq(revisionLoyer.bailId, bail.id), isNull(revisionLoyer.archivedAt)));
+      refusRealignementEn409(() =>
+        refuserSiRevisionDepuisPremierMoisTouche(
+          premierMoisTouche,
+          revisions.map((r) => ({ dateEffet: r.dateEffet, dateApplication: dateDuJourParis(r.createdAt) }))
+        )
+      );
+    }
+    return prevision;
+  }
+
+  private async appliquerPrevision(
+    tx: Database,
+    bail: LigneBail,
+    prevision: PrevisionReparation,
+    utilisateurId: string
+  ): Promise<RealignementEffectue> {
+    const realignement = prevision.plan ? await this.appliquerPlan(tx, bail, prevision.plan, utilisateurId) : REALIGNEMENT_VIDE;
+    const creees = await this.creerEcheances(tx, bail.id, prevision.rattrapage);
+    return { ...realignement, echeancesCreees: [...realignement.echeancesCreees, ...creees] };
   }
 
   private resumeDeclaration(dto: DeclarerPreavisDto): Record<string, unknown> {

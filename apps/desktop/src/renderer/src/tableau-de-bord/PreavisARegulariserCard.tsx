@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   libelleBailPreavisARegulariser,
+  lienBailPreavisARegulariser,
   MESSAGE_ERREUR_PREAVIS_A_REGULARISER,
   textePreavisARegulariser,
   TITRE_PREAVIS_A_REGULARISER
@@ -13,7 +14,9 @@ import { getPreavisARegulariser, type LignePreavisARegulariser } from "./api";
 // incohérents, calculés à chaque affichage par le backend. Masquée s'il n'y
 // a rien ; un bail en sort dès qu'il est régularisé (résiliation, données
 // redevenues cohérentes). « Ouvrir » mène à la fiche de l'appartement,
-// onglet Bail actuel (préavis et résiliation).
+// onglet Bail actuel (préavis et résiliation), sur le bail concerné même
+// s'il n'est pas le bail affiché par défaut (commit 9 : bail résilié plus
+// ancien ou archivé dont le préavis est resté ouvert).
 export function PreavisARegulariserCard(): React.JSX.Element | null {
   const [lignes, setLignes] = useState<LignePreavisARegulariser[] | null>(null);
   const [erreur, setErreur] = useState(false);
@@ -50,7 +53,7 @@ export function PreavisARegulariserCard(): React.JSX.Element | null {
               <strong>{libelleBailPreavisARegulariser(ligne)}</strong> — {textePreavisARegulariser(ligne)}
             </span>
             <Link
-              to={`/patrimoine?appartementId=${ligne.appartementId}&onglet=bail`}
+              to={lienBailPreavisARegulariser(ligne)}
               className="shrink-0 rounded-md border border-amber-300 px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100"
             >
               Ouvrir

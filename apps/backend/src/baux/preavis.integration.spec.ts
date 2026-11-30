@@ -638,16 +638,16 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00" });
     });
 
-    it("date de fin du bail divergente de celle du préavis : correction et annulation refusées (409)", async () => {
+    it("date de fin du bail divergente de celle du préavis : correction et annulation refusées (409), renvoi vers la réparation", async () => {
       const bailId = await bailAvecEcheances(["2027-02"]);
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
       await db.update(baux).set({ dateFin: "2027-04-30" }).where(eq(baux.id, bailId));
 
       await expect(dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(
-        /ne correspond plus à celle du préavis/
+        /ne correspond pas à celle du préavis \(15\/04\/2027\) : réparez le préavis/
       );
       await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(
-        /ne correspond plus à celle du préavis/
+        /ne correspond pas à celle du préavis \(15\/04\/2027\) : réparez le préavis/
       );
     });
   });

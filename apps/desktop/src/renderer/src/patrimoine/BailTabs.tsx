@@ -1,4 +1,4 @@
-import { calculerMontantRecuTotal, centimesVersMontant, libelleStatutBail, montantEnCentimes } from "core";
+import { calculerMontantRecuTotal, centimesVersMontant, formaterDateCourteFr, libelleStatutBail, montantEnCentimes } from "core";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
@@ -88,13 +88,18 @@ const STATUTS_BAIL_EN_COURS = new Set(["brouillon", "actif", "preavis"]);
 
 export function BailActuelTab({
   appartement,
-  ouvrirFormulaireInitial = false
+  ouvrirFormulaireInitial = false,
+  bailIdCible = null
 }: {
   appartement: Appartement;
   // Pré-ouvre le formulaire de création (parcours "Nouveau bail" de la
   // palette de commandes, Module 8) quand il n'y a pas déjà de bail en
   // cours — sans effet sinon, la fiche affiche simplement le bail actuel.
   ouvrirFormulaireInitial?: boolean;
+  // Bail ouvert depuis la carte « Préavis à régulariser » (commit 9 des
+  // petites suites) : s'il n'est pas le bail affiché (bail résilié plus
+  // ancien, bail archivé), sa section préavis est affichée en tête.
+  bailIdCible?: string | null;
 }): React.JSX.Element {
   const [baux, setBaux] = useState<Bail[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -147,10 +152,15 @@ export function BailActuelTab({
     );
   const bailActuel =
     baux.find((bail) => STATUTS_BAIL_EN_COURS.has(bail.statut)) ?? bauxResilies[0] ?? null;
+  const bailCible = bailIdCible ? baux.find((bail) => bail.id === bailIdCible && bail.id !== bailActuel?.id) : undefined;
+  const sectionBailCible = bailCible ? (
+    <PreavisBailCible bail={bailCible} numeroAppartement={appartement.numero} onChanged={refresh} />
+  ) : null;
 
   if (!bailActuel) {
     return (
       <div>
+        {sectionBailCible}
         <div className="flex items-center justify-between">
           <p className="text-sm text-slate-500">Aucun bail en cours.</p>
           {peutCreerBail && (
@@ -178,7 +188,12 @@ export function BailActuelTab({
   }
 
   if (bailActuel.statut !== "resilie") {
-    return <BailActuelDetail bail={bailActuel} appartement={appartement} onChanged={refresh} />;
+    return (
+      <div className="space-y-4">
+        {sectionBailCible}
+        <BailActuelDetail bail={bailActuel} appartement={appartement} onChanged={refresh} />
+      </div>
+    );
   }
 
   // Un bail résilié reste affiché (dépôt de garantie, remboursements) mais
@@ -188,6 +203,7 @@ export function BailActuelTab({
   // automatiquement.
   return (
     <div className="space-y-4">
+      {sectionBailCible}
       <BailActuelDetail bail={bailActuel} appartement={appartement} onChanged={refresh} />
 
       <div className="flex items-center justify-between border-t border-slate-200 pt-4">
@@ -411,6 +427,47 @@ function NewBailForm({
   );
 }
 
+// Section préavis d'un bail qui n'est pas le bail affiché (ouvert depuis la
+// carte « Préavis à régulariser ») : rien si son préavis est cohérent.
+function PreavisBailCible({
+  bail,
+  numeroAppartement,
+  onChanged
+}: {
+  bail: Bail;
+  numeroAppartement: string;
+  onChanged: () => void;
+}): React.JSX.Element | null {
+  const [preavis, setPreavis] = useState<PreavisDuBail | null>(null);
+  const charger = useCallback(async () => {
+    setPreavis(await consulterPreavis(bail.id).catch(() => null));
+  }, [bail.id, bail.updatedAt]);
+  useEffect(() => {
+    void charger();
+  }, [charger]);
+  if (!preavis?.actif && bail.statut !== "preavis") {
+    return null;
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-200 p-3">
+      <p className="text-sm text-slate-600">
+        Bail du {formaterDateCourteFr(bail.dateDebut)}
+        {bail.dateFin ? ` au ${formaterDateCourteFr(bail.dateFin)}` : ""} ({libelleStatutBail(bail.statut).toLowerCase()}), ouvert
+        depuis « Préavis à régulariser » :
+      </p>
+      <PreavisSection
+        bail={bail}
+        numeroAppartement={numeroAppartement}
+        preavis={preavis}
+        onChanged={() => {
+          void charger();
+          onChanged();
+        }}
+      />
+    </div>
+  );
+}
+
 function BailActuelDetail({
   bail,
   appartement,
@@ -499,10 +556,10 @@ function BailActuelDetail({
     // À part : un échec de la vérification masque seulement l'encadré,
     // jamais le détail du bail (la génération bloque de toute façon).
     setVerificationGaranties(await getVerificationGaranties(bail.id).catch(() => null));
-    // À part aussi : un échec masque seulement la carte « Préavis ».
-    setPreavisDuBail(
-      bail.statut === "actif" || bail.statut === "preavis" ? await consulterPreavis(bail.id).catch(() => null) : null
-    );
+    // À part aussi : un échec masque seulement la carte « Préavis ». Lu
+    // quel que soit le statut : un préavis resté ouvert sur un bail qui
+    // n'est plus en préavis se répare depuis cette fiche (commit 9).
+    setPreavisDuBail(await consulterPreavis(bail.id).catch(() => null));
     // bail.updatedAt : recharge aussi après une modification du bail
     // (assurance loyers impayés), qui remplace l'objet bail sans changer
     // son id.
@@ -685,7 +742,16 @@ function BailActuelDetail({
         bail={bail}
         numeroAppartement={appartement.numero}
         preavis={preavisDuBail}
-        onChanged={onChanged}
+        onChanged={() => {
+          // Relu ici : la réparation « date du bail » et la clôture d'un
+          // préavis resté ouvert n'écrivent pas la ligne du bail, son
+          // rafraîchissement ne relancerait pas la lecture du préavis
+          // (relecture financial-logic-reviewer du commit 9).
+          void consulterPreavis(bail.id)
+            .catch(() => null)
+            .then(setPreavisDuBail);
+          onChanged();
+        }}
       />
 
       {actionError && (

@@ -1,9 +1,19 @@
-import { dateFinPreavisProposee, dureePreavisProposee, estDateIsoValide, formaterDateCourteFr } from "core";
+import {
+  choixReparationPreavis,
+  classerPreavisARegulariser,
+  dateFinPreavisProposee,
+  dureePreavisProposee,
+  estDateIsoValide,
+  formaterDateCourteFr,
+  motifClotureReparationPreavis,
+  type PreavisARegulariser
+} from "core";
 import { useEffect, useState, type FormEvent } from "react";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { aujourdHuiParis } from "../lib/date-paris";
 import {
   avertissementPreavisEcoule,
+  libelleChoixReparationPreavis,
   libelleDureePreavis,
   LIBELLES_AUTEUR_PREAVIS,
   LIBELLES_MODE_REMISE_PREAVIS,
@@ -12,13 +22,18 @@ import {
   texteCorrectionPreavis,
   texteDateFinProposee,
   texteDeclarationPreavis,
+  texteEncadreReparationPreavis,
   texteRappelLoyerPreavis,
-  texteResultatPreavis
+  texteReparationPreavis,
+  texteResultatPreavis,
+  type ReparationAConfirmer
 } from "../lib/textes-preavis";
 import {
   annulerPreavis,
+  apercuReparationPreavis,
   corrigerPreavis,
   declarerPreavis,
+  reparerPreavis,
   type AuteurPreavis,
   type Bail,
   type DeclarationPreavisInput,
@@ -26,19 +41,28 @@ import {
   type MotifPreavisReduit,
   type Preavis,
   type PreavisDuBail,
+  type ReparationPreavisInput,
   type ResultatActionPreavis
 } from "../locataires/api";
 
 type ActionEnAttente =
   | { type: "declaration"; input: DeclarationPreavisInput }
   | { type: "correction"; input: DeclarationPreavisInput }
-  | { type: "annulation" };
+  | { type: "annulation" }
+  | { type: "reparation"; input: ReparationPreavisInput };
+
+type PreavisIncoherent = Extract<PreavisARegulariser, { motif: "preavis_incoherent" }>;
 
 // Préavis d'un bail (résiliation, conception 2 « vrai préavis ») : bouton
 // « Préavis reçu » sur un bail actif ; carte « Préavis » (corriger, annuler,
 // historique) sur un bail en préavis. Chaque action passe par une
 // confirmation (ConfirmationActionModal), qui affiche aussi les refus de
 // l'API (409, dont « déjà remboursé »).
+// Préavis incohérent (commit 9 des petites suites) : même classement que la
+// carte « Préavis à régulariser » ; un encadré par forme et un seul bouton
+// « Réparer le préavis » remplacent les actions normales (refusées par le
+// serveur). La section s'affiche aussi pour un bail ni actif ni en préavis
+// dès qu'une ligne de préavis est restée ouverte.
 export function PreavisSection({
   bail,
   numeroAppartement,
@@ -51,15 +75,49 @@ export function PreavisSection({
   preavis: PreavisDuBail | null;
   onChanged: () => void;
 }): React.JSX.Element | null {
-  const [formulaire, setFormulaire] = useState<"aucun" | "declaration" | "correction">("aucun");
+  const [formulaire, setFormulaire] = useState<"aucun" | "declaration" | "correction" | "reparation">("aucun");
   const [enAttente, setEnAttente] = useState<ActionEnAttente | null>(null);
   const [resultat, setResultat] = useState<string | null>(null);
+  // Aperçu des échéances à créer, demandé avant la confirmation d'une
+  // réparation (refus du serveur affiché ici, rien n'est écrit).
+  const [apercuEnCours, setApercuEnCours] = useState(false);
+  const [erreurApercu, setErreurApercu] = useState<string | null>(null);
 
-  if (bail.statut !== "actif" && bail.statut !== "preavis") {
+  const actif = preavis?.actif ?? null;
+  if (bail.statut !== "actif" && bail.statut !== "preavis" && actif === null) {
     return null;
   }
-  const actif = preavis?.actif ?? null;
   const historique = preavis?.historique ?? [];
+  // null tant que le préavis n'est pas chargé : aucune action proposée.
+  const classement =
+    preavis === null
+      ? null
+      : classerPreavisARegulariser(
+          { statut: bail.statut, dateFin: bail.dateFin },
+          actif ? { dateFin: actif.dateFin } : null,
+          aujourdHuiParis()
+        );
+  const incoherent: PreavisIncoherent | null = classement?.motif === "preavis_incoherent" ? classement : null;
+  const datesVues = { dateFinBailVue: bail.dateFin, dateFinPreavisVue: actif?.dateFin ?? null };
+
+  async function preparerReparation(input: Omit<ReparationPreavisInput, "echeancesACreerVues">): Promise<void> {
+    setErreurApercu(null);
+    setApercuEnCours(true);
+    try {
+      const { echeancesACreer } = await apercuReparationPreavis(bail.id, {
+        choix: input.choix,
+        ...(input.declaration ? { dateFin: input.declaration.dateFin } : {})
+      });
+      setEnAttente({
+        type: "reparation",
+        input: { ...input, echeancesACreerVues: echeancesACreer.map(({ dateEcheance, montant }) => ({ dateEcheance, montant })) }
+      });
+    } catch (erreur) {
+      setErreurApercu(erreur instanceof Error ? erreur.message : "Impossible de préparer la réparation du préavis.");
+    } finally {
+      setApercuEnCours(false);
+    }
+  }
 
   async function executer(action: ActionEnAttente): Promise<ResultatActionPreavis> {
     const reponse =
@@ -67,7 +125,9 @@ export function PreavisSection({
         ? await declarerPreavis(bail.id, action.input)
         : action.type === "correction"
           ? await corrigerPreavis(bail.id, action.input)
-          : await annulerPreavis(bail.id);
+          : action.type === "reparation"
+            ? await reparerPreavis(bail.id, action.input)
+            : await annulerPreavis(bail.id);
     setResultat(texteResultatPreavis(reponse.realignement));
     return reponse;
   }
@@ -81,6 +141,10 @@ export function PreavisSection({
     }
     if (enAttente.type === "correction" && actif) {
       return texteCorrectionPreavis({ numeroAppartement, ancienneFin: actif.dateFin, nouvelleFin: enAttente.input.dateFin });
+    }
+    if (enAttente.type === "reparation") {
+      const reparation = reparationAConfirmer(enAttente.input, bail, actif);
+      return reparation ? texteReparationPreavis({ numeroAppartement, ...reparation }) : null;
     }
     if (enAttente.type === "annulation" && actif) {
       return texteAnnulationPreavis({
@@ -103,6 +167,7 @@ export function PreavisSection({
       )}
 
       {bail.statut === "actif" &&
+        !incoherent &&
         (formulaire === "declaration" ? (
           <FormulairePreavis
             typeBail={bail.typeBail}
@@ -124,16 +189,59 @@ export function PreavisSection({
           </button>
         ))}
 
-      {bail.statut === "preavis" && actif && (
+      {incoherent && (
+        <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="alert">{texteEncadreReparationPreavis(incoherent)}</p>
+          {erreurApercu && <p className="rounded-md bg-red-50 px-3 py-2 text-red-800">{erreurApercu}</p>}
+          {apercuEnCours && <p className="text-amber-800">Calcul des échéances…</p>}
+          {formulaire === "reparation" && incoherent.forme === "sans_preavis_actif" ? (
+            <FormulairePreavis
+              typeBail={bail.typeBail}
+              initial={null}
+              dateFinInitiale={bail.dateFin}
+              libelleValider="Continuer"
+              onValider={(declaration) =>
+                void preparerReparation({ forme: incoherent.forme, choix: "enregistrer_preavis_manquant", ...datesVues, declaration })
+              }
+              onAbandon={() => setFormulaire("aucun")}
+            />
+          ) : formulaire === "reparation" && incoherent.forme === "date_fin_divergente" ? (
+            <ChoixDateReparation
+              incoherent={incoherent}
+              onValider={(choix) => void preparerReparation({ forme: incoherent.forme, choix, ...datesVues })}
+              onAbandon={() => setFormulaire("aucun")}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setResultat(null);
+                setErreurApercu(null);
+                if (incoherent.forme === "preavis_actif_hors_preavis") {
+                  void preparerReparation({ forme: incoherent.forme, choix: "clore_preavis", ...datesVues });
+                } else {
+                  setFormulaire("reparation");
+                }
+              }}
+              disabled={apercuEnCours}
+              className="rounded-md border border-amber-400 bg-white px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              Réparer le préavis
+            </button>
+          )}
+        </div>
+      )}
+
+      {actif && (bail.statut === "preavis" || incoherent) && (
         <>
           <CartePreavis preavis={actif} />
           {(() => {
-            const avertissement = avertissementPreavisEcoule(actif.dateFin, aujourdHuiParis());
+            const avertissement = incoherent ? null : avertissementPreavisEcoule(actif.dateFin, aujourdHuiParis());
             return avertissement ? (
               <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{avertissement}</p>
             ) : null;
           })()}
-          {formulaire === "correction" ? (
+          {incoherent ? null : formulaire === "correction" ? (
             <FormulairePreavis
               typeBail={bail.typeBail}
               initial={actif}
@@ -168,12 +276,6 @@ export function PreavisSection({
         </>
       )}
 
-      {bail.statut === "preavis" && !actif && preavis !== null && (
-        <p role="alert" className="text-sm text-red-600">
-          Bail en préavis, mais aucun préavis en cours n'a été trouvé : à vérifier avant toute action.
-        </p>
-      )}
-
       {historique.length > 0 && (
         <details className="text-sm text-slate-600">
           <summary className="cursor-pointer">Historique du préavis ({historique.length})</summary>
@@ -201,6 +303,89 @@ export function PreavisSection({
         />
       )}
     </div>
+  );
+}
+
+// Ce que la confirmation doit décrire, d'après la saisie et l'état affiché.
+function reparationAConfirmer(
+  input: ReparationPreavisInput,
+  bail: Bail,
+  actif: Preavis | null
+): ReparationAConfirmer | null {
+  const echeancesACreer = input.echeancesACreerVues;
+  switch (input.choix) {
+    case "enregistrer_preavis_manquant":
+      return input.declaration
+        ? {
+            choix: input.choix,
+            dateFinBail: bail.dateFin,
+            auteur: input.declaration.auteur,
+            dateFin: input.declaration.dateFin,
+            echeancesACreer
+          }
+        : null;
+    case "date_du_preavis":
+      return actif ? { choix: input.choix, dateFinBail: bail.dateFin, dateFinPreavis: actif.dateFin, echeancesACreer } : null;
+    case "date_du_bail":
+      return actif && bail.dateFin
+        ? { choix: input.choix, dateFinBail: bail.dateFin, dateFinPreavis: actif.dateFin, echeancesACreer }
+        : null;
+    case "clore_preavis":
+      return actif && bail.statut !== "preavis"
+        ? {
+            choix: input.choix,
+            dateFinPreavis: actif.dateFin,
+            motifFin: motifClotureReparationPreavis(bail.statut, bail.dateResiliation),
+            bailActif: bail.statut === "actif",
+            echeancesACreer
+          }
+        : null;
+  }
+}
+
+// Forme 2 : la date du préavis ou celle du bail (si elle est renseignée).
+function ChoixDateReparation({
+  incoherent,
+  onValider,
+  onAbandon
+}: {
+  incoherent: PreavisIncoherent;
+  onValider: (choix: "date_du_preavis" | "date_du_bail") => void;
+  onAbandon: () => void;
+}): React.JSX.Element {
+  const choix = choixReparationPreavis(incoherent).filter(
+    (valeur): valeur is "date_du_preavis" | "date_du_bail" => valeur === "date_du_preavis" || valeur === "date_du_bail"
+  );
+  // Aucun choix présélectionné : la portée est financière (relecture du
+  // commit 9).
+  const [retenu, setRetenu] = useState<"date_du_preavis" | "date_du_bail" | null>(null);
+  return (
+    <fieldset className="space-y-2">
+      <legend className="font-medium">Quelle date est la bonne ?</legend>
+      {choix.map((valeur) => (
+        <label key={valeur} className="flex items-center gap-2">
+          <input type="radio" name="reparation-preavis-date" value={valeur} checked={retenu === valeur} onChange={() => setRetenu(valeur)} />
+          {libelleChoixReparationPreavis(valeur, incoherent)}
+        </label>
+      ))}
+      <div className="flex gap-3">
+        <button
+          type="button"
+          disabled={retenu === null}
+          onClick={() => {
+            if (retenu !== null) {
+              onValider(retenu);
+            }
+          }}
+          className="rounded-md bg-slate-700 px-3 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          Continuer
+        </button>
+        <button type="button" onClick={onAbandon} className="text-slate-500 hover:text-slate-700">
+          Abandonner
+        </button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -257,15 +442,20 @@ function CartePreavis({ preavis }: { preavis: Preavis }): React.JSX.Element {
 // durée et la date de fin sont PROPOSÉES par Briky (packages/core,
 // dureePreavisProposee et dateFinPreavisProposee), toujours modifiables ; la
 // date de fin doit être confirmée explicitement (décision 1).
+// dateFinInitiale : réparation d'un préavis manquant (commit 9), date de fin
+// préremplie avec celle du bail et gardée telle quelle (la proposition
+// reste affichée, la date reste modifiable).
 export function FormulairePreavis({
   typeBail,
   initial,
+  dateFinInitiale = null,
   libelleValider,
   onValider,
   onAbandon
 }: {
   typeBail: Bail["typeBail"];
   initial: Preavis | null;
+  dateFinInitiale?: string | null;
   libelleValider: string;
   onValider: (input: DeclarationPreavisInput) => void;
   onAbandon: () => void;
@@ -275,7 +465,7 @@ export function FormulairePreavis({
   const [modeRemise, setModeRemise] = useState<ModeRemisePreavis | "">(initial?.modeRemise ?? "");
   const [motifReduit, setMotifReduit] = useState<MotifPreavisReduit | "">(initial?.motifReduit ?? "");
   const [dureeMois, setDureeMois] = useState(initial?.dureeMois ?? dureePreavisProposee(typeBail, "locataire"));
-  const [dateFin, setDateFin] = useState(initial?.dateFin ?? "");
+  const [dateFin, setDateFin] = useState(initial?.dateFin ?? dateFinInitiale ?? "");
   const [dateFinConfirmee, setDateFinConfirmee] = useState(false);
 
   // Motif seulement pour un congé du locataire sur un bail vide.
@@ -287,7 +477,8 @@ export function FormulairePreavis({
   // Une nouvelle proposition (réception ou durée changée) remplace la date
   // de fin et redemande la confirmation.
   useEffect(() => {
-    if (dateProposee !== null && (initial === null || dateProposee !== initial.dateFinProposee)) {
+    const remplacer = initial === null ? dateFinInitiale === null : dateProposee !== initial.dateFinProposee;
+    if (dateProposee !== null && remplacer) {
       setDateFin(dateProposee);
       setDateFinConfirmee(false);
     }
