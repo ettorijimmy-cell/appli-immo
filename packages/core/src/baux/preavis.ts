@@ -626,22 +626,28 @@ export function refuserSiRevisionDepuisPremierMoisTouche(
 }
 
 /**
- * Q10 (décision de Jimmy du 2026-11-30) : dans un recul de réparation (1a,
- * 2a, 2b, clôture sur bail actif), refus si une échéance de loyer NON
- * archivée AYANT reçu des versements est datée après l'ancien mois de fin :
- * c'est souvent le paiement d'un mois que le recul va recréer impayé, et
- * elle serait gardée en trop-perçu.
+ * Q10 resserré (décision de Jimmy du 2026-11-30 matin, commit 9b) : une
+ * réparation est refusée seulement si elle CRÉE au moins un mois ET qu'une
+ * échéance de loyer NON archivée ayant reçu des versements est datée après
+ * le mois de la NOUVELLE fin : elle deviendrait un trop-perçu pendant qu'un
+ * mois est recréé impayé (souvent le paiement mal daté de ce mois). Sans
+ * nouvelle fin (clôture sur bail actif) ou sans création (2b avec des mois
+ * payés jusqu'à la date du bail) : jamais refusée par Q10.
  */
-export function refuserSiEcheancePayeeApresAncienneFin(
-  ancienneFin: string,
+export function refuserSiEcheancePayeeApresNouvelleFin(
+  nouvelleFin: string | null,
+  nombreCreations: number,
   echeances: readonly EcheanceExistanteRattrapage[]
 ): void {
-  verifierDateIso(ancienneFin, "ancienne date de fin");
-  const moisAncienneFin = moisDe(ancienneFin);
+  if (nouvelleFin === null || nombreCreations === 0) {
+    return;
+  }
+  verifierDateIso(nouvelleFin, "nouvelle date de fin");
+  const moisNouvelleFin = moisDe(nouvelleFin);
   const enCause = echeances
     .filter(
       (echeance) =>
-        !echeance.archivee && montantEnCentimes(echeance.montantRecu) > 0 && moisDe(echeance.dateEcheance) > moisAncienneFin
+        !echeance.archivee && montantEnCentimes(echeance.montantRecu) > 0 && moisDe(echeance.dateEcheance) > moisNouvelleFin
     )
     .sort((a, b) => (a.dateEcheance < b.dateEcheance ? -1 : a.dateEcheance > b.dateEcheance ? 1 : 0));
   const premiere = enCause[0];
@@ -651,7 +657,7 @@ export function refuserSiEcheancePayeeApresAncienneFin(
   const autres = enCause.length - 1;
   const phraseAutres = autres === 0 ? "" : autres === 1 ? " 1 autre échéance dans ce cas." : ` ${autres} autres échéances dans ce cas.`;
   throw new RefusRealignement(
-    `Réparation refusée : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après l'ancienne date de fin (${formaterDateCourteFr(ancienneFin)}) et a reçu des versements.${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis.`
+    `Réparation refusée : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après la nouvelle date de fin (${formaterDateCourteFr(nouvelleFin)}) et a reçu des versements, alors que la réparation va créer des échéances impayées.${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis.`
   );
 }
 

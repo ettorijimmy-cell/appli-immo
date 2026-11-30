@@ -14,7 +14,7 @@ import {
   planRealignementEcheances,
   RefusRealignement,
   refuserSiPlafondEcheancesDepasse,
-  refuserSiEcheancePayeeApresAncienneFin,
+  refuserSiEcheancePayeeApresNouvelleFin,
   refuserSiRevisionDepuisPremierMoisTouche,
   validerDeclarationPreavis,
   type EcheanceACreer,
@@ -852,8 +852,10 @@ export class PreavisService {
     const echeances = await this.lireEcheancesLoyerAvecRecu(tx, bail.id);
     // Recul : la fin s'éloigne (ou disparaît, clôture sur bail actif).
     const recul = ancienneFin !== null && (nouvelleFin === null || nouvelleFin > ancienneFin);
+    // Q10 resserré (commit 9b) : seulement si le recul crée des mois et
+    // qu'une échéance payée est datée après la NOUVELLE fin.
     if (recul) {
-      refusRealignementEn409(() => refuserSiEcheancePayeeApresAncienneFin(ancienneFin!, echeances));
+      refusRealignementEn409(() => refuserSiEcheancePayeeApresNouvelleFin(nouvelleFin, plan.creations.length, echeances));
     }
     let rattrapage: EcheanceACreer[] = [];
     if (ancienneFin === null && nouvelleFin !== null) {

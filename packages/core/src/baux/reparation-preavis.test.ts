@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   echeancesSauteesACreer,
   refuserSiPlafondEcheancesDepasse,
-  refuserSiEcheancePayeeApresAncienneFin,
+  refuserSiEcheancePayeeApresNouvelleFin,
   refuserSiRevisionDepuisPremierMoisTouche,
   RefusRealignement,
   planRealignementEcheances,
@@ -208,28 +208,41 @@ describe("echeancesSauteesACreer", () => {
     ).toThrow(MESSAGE_REVISION("02/04/2027", "de février 2027"));
   });
 
-  // Q10 : dans un recul, échéance non archivée AVEC versements datée après
-  // l'ancien mois de fin.
-  it("Q10 : échéance du 05/10/2027 payée 800 € après l'ancienne fin (30/06/2027) → refus qui la nomme", () => {
-    const appel = () =>
-      refuserSiEcheancePayeeApresAncienneFin("2027-06-30", [
-        { dateEcheance: "2027-06-05", archivee: false, montant: "800.00", montantRecu: "800.00" },
-        { dateEcheance: "2027-10-05", archivee: false, montant: "800.00", montantRecu: "800.00" },
-        { dateEcheance: "2027-11-05", archivee: false, montant: "800.00", montantRecu: "100.00" }
-      ]);
-    expect(appel).toThrow(RefusRealignement);
-    expect(appel).toThrow(
-      "Réparation refusée : l'échéance de loyer du 05/10/2027 (800,00 €, versements reçus : 800,00 €) est datée après l'ancienne date de fin (30/06/2027) et a reçu des versements. 1 autre échéance dans ce cas. Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis."
-    );
+  // Q10 resserré (décision de Jimmy du 2026-11-30 matin, commit 9b) :
+  // refus seulement si la réparation CRÉE au moins un mois ET qu'une
+  // échéance non archivée avec versements est datée après la NOUVELLE fin.
+  const paye = (dateEcheance: string, montantRecu = "800.00", archivee = false) => ({
+    dateEcheance,
+    archivee,
+    montant: "800.00",
+    montantRecu
   });
 
-  it("Q10 : sans versement, archivée, ou dans le mois de l'ancienne fin → accepté", () => {
+  it("Q10 : exemple d'origine (nouvelle fin 30/09, août créé, échéance du 05/10 payée 800 €) → refus qui la nomme", () => {
+    const appel = () =>
+      refuserSiEcheancePayeeApresNouvelleFin("2027-09-30", 1, [paye("2027-07-05"), paye("2027-10-05"), paye("2027-11-05", "100.00")]);
+    expect(appel).toThrow(RefusRealignement);
+    expect(appel).toThrow("Réparation refusée : l'échéance de loyer du 05/10/2027 (800,00 €, versements reçus : 800,00 €) est datée après la nouvelle date de fin (30/09/2027) et a reçu des versements, alors que la réparation va créer des échéances impayées. 1 autre échéance dans ce cas. Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis.");
+  });
+
+  it("Q10 : clôture sur bail actif (nouvelle fin vide) → jamais refusée, même avec des mois payés après l'ancienne fin", () => {
+    expect(() => refuserSiEcheancePayeeApresNouvelleFin(null, 3, [paye("2027-05-05"), paye("2027-06-05")])).not.toThrow();
+  });
+
+  it("Q10 : 2b, mois payés jusqu'à la nouvelle fin (juillet à septembre), aucune création → accepté", () => {
     expect(() =>
-      refuserSiEcheancePayeeApresAncienneFin("2027-06-30", [
-        { dateEcheance: "2027-06-05", archivee: false, montant: "800.00", montantRecu: "800.00" },
-        { dateEcheance: "2027-10-05", archivee: false, montant: "800.00", montantRecu: "0.00" },
-        { dateEcheance: "2027-11-05", archivee: true, montant: "800.00", montantRecu: "800.00" }
-      ])
+      refuserSiEcheancePayeeApresNouvelleFin("2027-09-30", 0, [paye("2027-07-05"), paye("2027-08-05"), paye("2027-09-05")])
+    ).not.toThrow();
+  });
+
+  it("Q10 : échéance payée DANS le mois de la nouvelle fin, avec créations → accepté (strictement après seulement)", () => {
+    expect(() => refuserSiEcheancePayeeApresNouvelleFin("2027-09-30", 2, [paye("2027-09-05")])).not.toThrow();
+  });
+
+  it("Q10 : aucune création → accepté même avec une échéance payée après la nouvelle fin ; sans versement ou archivée → accepté", () => {
+    expect(() => refuserSiEcheancePayeeApresNouvelleFin("2027-09-30", 0, [paye("2027-10-05")])).not.toThrow();
+    expect(() =>
+      refuserSiEcheancePayeeApresNouvelleFin("2027-09-30", 2, [paye("2027-10-05", "0.00"), paye("2027-11-05", "800.00", true)])
     ).not.toThrow();
   });
 
