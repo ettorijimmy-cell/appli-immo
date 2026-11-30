@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { listCandidats, type Candidat } from "../candidats/api";
 import { libelleCandidat } from "../candidats/CandidatsView";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { listContacts, type Contact } from "../contacts/api";
 import { estArchive, lignesVisibles } from "../lib/archives";
 import { messageErreurApi } from "../lib/message-erreur-api";
-import { texteArchivageEvenement } from "../lib/textes-confirmation";
+import { texteArchivageEvenement, texteDesarchivageEvenement } from "../lib/textes-confirmation";
 import { getBien, libelleBien, listAppartements, listBiens, type Appartement, type Bien } from "../patrimoine/api";
 import { listSinistres, SINISTRE_TYPE_LABELS, type Sinistre } from "../sinistres/api";
 import {
@@ -18,7 +19,8 @@ import {
   EVENEMENT_TYPES,
   EVENEMENT_TYPE_LABELS,
   type EvenementCalendrier,
-  type EvenementType
+  type EvenementType,
+  desarchiverEvenement
 } from "./api";
 import { CalendrierGrilleMensuelle } from "./CalendrierGrilleMensuelle";
 
@@ -388,7 +390,14 @@ export function CalendrierView({ prefiltrageInitial }: CalendrierViewProps = {})
           </label>
           <div className="flex items-center gap-2">
             {evenementOuvert && estArchive(evenementOuvert) ? (
-              <MentionFicheArchivee />
+              <>
+                <MentionFicheArchivee />
+                <BoutonDesarchiver
+                  texte={texteDesarchivageEvenement(evenementOuvert)}
+                  action={() => desarchiverEvenement(evenementOuvert.id)}
+                  onDesarchive={apresArchivage}
+                />
+              </>
             ) : (
               <button type="submit" className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white">
                 Enregistrer

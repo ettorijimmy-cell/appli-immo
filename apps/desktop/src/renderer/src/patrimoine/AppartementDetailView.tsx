@@ -16,15 +16,18 @@ import {
   type Bien,
   type BienType,
   type Equipement,
-  type EquipementType
+  type EquipementType,
+  desarchiverAppartement,
+  desarchiverEquipement
 } from "./api";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { DocumentsForEntite } from "../documents/DocumentsForEntite";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { estArchive } from "../lib/archives";
 import { ApiError } from "../lib/authenticated-fetch";
-import { texteArchivageEquipement } from "../lib/textes-confirmation";
+import { texteArchivageEquipement, texteDesarchivageAppartement, texteDesarchivageEquipement } from "../lib/textes-confirmation";
 import { valeurNumeriqueOuNull, valeurOuNull } from "../lib/valeur-ou-null";
 import { BailActuelTab, HistoriqueBauxTab } from "./BailTabs";
 
@@ -109,7 +112,14 @@ export function AppartementDetailView({
         <h1 className="text-lg font-semibold">Appartement {appartement.numero}</h1>
         {tab === "infos" &&
           (estArchive(appartement) ? (
-            <MentionFicheArchivee />
+            <span className="flex items-center gap-3">
+              <MentionFicheArchivee />
+              <BoutonDesarchiver
+                texte={texteDesarchivageAppartement(appartement)}
+                action={() => desarchiverAppartement(appartement.id)}
+                onDesarchive={() => void refresh()}
+              />
+            </span>
           ) : (
             <button
               type="button"
@@ -371,7 +381,14 @@ export function AppartementDetailView({
                               Modifier
                             </button>
                           ) : (
-                            <MentionFicheArchivee />
+                            <span className="inline-flex items-center gap-3">
+                              <MentionFicheArchivee />
+                              <BoutonDesarchiver
+                                texte={texteDesarchivageEquipement(equipement)}
+                                action={() => desarchiverEquipement(equipement.id)}
+                                onDesarchive={() => void refresh()}
+                              />
+                            </span>
                           )}
                           {equipement.archivedAt === null && (
                             <button

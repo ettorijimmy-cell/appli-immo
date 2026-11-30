@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { AppartementsService } from "./appartements.service";
 import { CreateAppartementDto } from "./dto/create-appartement.dto";
 import { UpdateAppartementDto } from "./dto/update-appartement.dto";
@@ -25,6 +25,13 @@ export class AppartementsController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateAppartementDto) {
     return this.appartementsService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.appartementsService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

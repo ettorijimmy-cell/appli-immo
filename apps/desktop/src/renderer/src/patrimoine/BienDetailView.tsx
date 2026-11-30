@@ -15,14 +15,16 @@ import {
   type Bien,
   type BienRegimeJuridique,
   type BienType,
-  type BienTypeHabitat
+  type BienTypeHabitat,
+  desarchiverBien
 } from "./api";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { ApiError } from "../lib/authenticated-fetch";
 import { messageErreurApi } from "../lib/message-erreur-api";
-import { texteArchivageAppartement } from "../lib/textes-confirmation";
+import { texteArchivageAppartement, texteDesarchivageBien } from "../lib/textes-confirmation";
 
 const APPARTEMENT_TYPES: AppartementType[] = ["T1", "T2", "T3", "T4", "T5", "T6"];
 const TYPES_HABITAT: BienTypeHabitat[] = ["collectif", "individuel"];
@@ -96,7 +98,14 @@ export function BienDetailView({
         <div className="flex items-center justify-between">
           <h1 className="text-lg font-semibold">{libelleBien(bien)}</h1>
           {bien.statut === "archive" ? (
-            <MentionFicheArchivee />
+            <span className="flex items-center gap-3">
+              <MentionFicheArchivee />
+              <BoutonDesarchiver
+                texte={texteDesarchivageBien(bien)}
+                action={() => desarchiverBien(bien.id)}
+                onDesarchive={() => void refresh()}
+              />
+            </span>
           ) : (
             <button
               type="button"

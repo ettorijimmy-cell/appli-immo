@@ -84,3 +84,9 @@ export function updateContact(id: string, input: UpdateContactInput): Promise<Co
 export function archiveContact(id: string): Promise<Contact> {
   return authenticatedFetch<Contact>(`/contacts/${id}/archiver`, { method: "PATCH" });
 }
+
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverContact(id: string): Promise<Contact> {
+  return authenticatedFetch<Contact>(`/contacts/${id}/desarchiver`, { method: "POST" });
+}

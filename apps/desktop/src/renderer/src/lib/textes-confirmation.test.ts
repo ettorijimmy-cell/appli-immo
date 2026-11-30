@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   PHRASE_ARCHIVAGE_IRREVERSIBLE,
+  PHRASE_ARCHIVAGE_REVERSIBLE,
   texteAnnulationVersement,
   texteArchivageAppartement,
   texteArchivageBien,
@@ -20,11 +21,11 @@ import {
 } from "./textes-confirmation";
 
 describe("texteArchivageLocataire", () => {
-  it("interpole le nom et dit que l'archivage est irréversible", () => {
+  it("interpole le nom et dit comment annuler l'archivage (désarchivage, commit 10)", () => {
     const texte = texteArchivageLocataire({ prenom: "Ilan", nom: "Devos" });
     expect(texte.titre).toBe("Archiver ce locataire ?");
     expect(texte.explication).toBe(
-      "Ilan Devos n'apparaîtra plus dans la liste des locataires. Ses baux, paiements et documents sont conservés. L'archivage ne peut pas être annulé depuis l'application."
+      "Ilan Devos n'apparaîtra plus dans la liste des locataires. Ses baux, paiements et documents sont conservés. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
     expect(texte.messageRepli).toBe("Impossible d'archiver ce locataire.");
   });
@@ -35,7 +36,7 @@ describe("texteArchivageAppartement", () => {
     const texte = texteArchivageAppartement({ numero: "3B" });
     expect(texte.titre).toBe("Archiver l'appartement n° 3B ?");
     expect(texte.explication).toContain("tableau de bord, la fiscalité ni la répartition des charges");
-    expect(texte.explication.endsWith(PHRASE_ARCHIVAGE_IRREVERSIBLE)).toBe(true);
+    expect(texte.explication.endsWith(PHRASE_ARCHIVAGE_REVERSIBLE)).toBe(true);
   });
 });
 
@@ -53,7 +54,7 @@ describe("texteArchivageSinistre", () => {
   it("interpole le type et le statut en libellés", () => {
     const texte = texteArchivageSinistre({ type: "degat_eaux", statut: "expertise_planifiee" });
     expect(texte.explication).toBe(
-      "Le sinistre (dégât des eaux, statut expertise planifiée) sortira de la liste et son alerte de suivi sera close. Ses documents sont conservés. L'archivage ne peut pas être annulé depuis l'application."
+      "Le sinistre (dégât des eaux, statut expertise planifiée) sortira de la liste et son alerte de suivi sera close. Ses documents sont conservés. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
   });
 });
@@ -220,7 +221,7 @@ describe("photo : formulation commune une seule fois (décision 13)", () => {
 describe("texteArchivageSci", () => {
   it("nomme la SCI, dit ce qui sort et l'absence de cascade", () => {
     expect(texteArchivageSci({ nom: "SCI Turgot" }).explication).toBe(
-      "SCI Turgot sera masquée du patrimoine (visible avec « Afficher les archivés ») et n'apparaîtra plus dans l'écran Fiscalité. Elle ne peut être archivée qu'une fois tous ses biens archivés, sans bail actif ou en préavis. L'archivage ne peut pas être annulé depuis l'application."
+      "SCI Turgot sera masquée du patrimoine (visible avec « Afficher les archivés ») et n'apparaîtra plus dans l'écran Fiscalité. Elle ne peut être archivée qu'une fois tous ses biens archivés, sans bail actif ou en préavis. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
   });
 });
@@ -230,14 +231,14 @@ describe("texteArchivageBien", () => {
     expect(
       texteArchivageBien({ nom: "Immeuble turgot", adresse: "12 rue Turgot", proprietaireType: "sci" }).explication
     ).toBe(
-      "Immeuble turgot sera masqué de la liste (visible avec « Afficher les archivés »). Dans la déclaration fiscale de la SCI, ses propres loyers et dépenses restent comptés, mais il ne reçoit plus de part des dépenses communes de la SCI. Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. L'archivage ne peut pas être annulé depuis l'application."
+      "Immeuble turgot sera masqué de la liste (visible avec « Afficher les archivés »). Dans la déclaration fiscale de la SCI, ses propres loyers et dépenses restent comptés, mais il ne reçoit plus de part des dépenses communes de la SCI. Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
   });
 
   it("bien en nom propre : sort de l'écran Fiscalité, jamais de mention de SCI", () => {
     const texte = texteArchivageBien({ nom: null, adresse: "12 rue Turgot", proprietaireType: "personne_physique" });
     expect(texte.explication).toBe(
-      "12 rue Turgot sera masqué de la liste (visible avec « Afficher les archivés »). Il ne sera plus proposé dans l'écran Fiscalité (déclaration 2044). Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. L'archivage ne peut pas être annulé depuis l'application."
+      "12 rue Turgot sera masqué de la liste (visible avec « Afficher les archivés »). Il ne sera plus proposé dans l'écran Fiscalité (déclaration 2044). Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
     expect(texte.explication).not.toContain("SCI");
   });
@@ -293,7 +294,7 @@ describe("texteAnnulationVersement", () => {
 describe("événement, candidat, contact, règle", () => {
   it("événement : titre, calendrier et abonnement", () => {
     expect(texteArchivageEvenement({ titre: "Visite chaudière" }).explication).toBe(
-      "« Visite chaudière » sera masqué du calendrier (visible avec « Afficher les archivés ») et retiré du calendrier abonné. L'archivage ne peut pas être annulé depuis l'application."
+      "« Visite chaudière » sera masqué du calendrier (visible avec « Afficher les archivés ») et retiré du calendrier abonné. L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »)."
     );
   });
 

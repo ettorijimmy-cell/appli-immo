@@ -92,6 +92,12 @@ export function archiveSci(id: string): Promise<Sci> {
   return authenticatedFetch<Sci>(`/scis/${id}/archiver`, { method: "PATCH" });
 }
 
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverSci(id: string): Promise<Sci> {
+  return authenticatedFetch<Sci>(`/scis/${id}/desarchiver`, { method: "POST" });
+}
+
 // Seul point de lecture de l'IBAN/BIC : toujours déchiffré côté
 // apps/backend, jamais côté Electron (CLAUDE.md, Règles importantes).
 export function listComptesBancaires(sciId: string): Promise<CompteBancaire[]> {

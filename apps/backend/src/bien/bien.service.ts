@@ -8,6 +8,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateBienDto } from "./dto/create-bien.dto";
 import type { UpdateBienDto } from "./dto/update-bien.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageSciArchivee, tracerDesarchivage } from "../common/desarchivage";
 
 type BienRow = typeof bien.$inferSelect;
 type BienImmeubleDetailRow = typeof bienImmeubleDetail.$inferSelect;
@@ -313,6 +314,24 @@ export class BienService {
     }
 
     return this.versDto(bienMisAJour as BienRow, detail);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  async desarchiver(id: string) {
+    const { bienRow, detailRow } = await this.resoudreBienAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(bienRow);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const bienDesarchive = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, scis, bienRow.sciId, messageSciArchivee);
+      const ligne = await desarchiverFiche(tx, bien, id, { statut: "actif" }, utilisateurId, "Bien introuvable");
+      await tracerDesarchivage(tx, "bien", id, utilisateurId, bienRow, "actif");
+      return ligne;
+    });
+    return this.versDto(bienDesarchive as BienRow, detailRow);
   }
 
   async archive(id: string) {

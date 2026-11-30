@@ -7,6 +7,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateLocataireDto } from "./dto/create-locataire.dto";
 import type { UpdateLocataireDto } from "./dto/update-locataire.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, tracerDesarchivage } from "../common/desarchivage";
 
 type LocataireRow = typeof locataires.$inferSelect;
 
@@ -92,6 +93,47 @@ export class LocatairesService {
       this.requestContext.getUtilisateurId(),
       "Locataire introuvable"
     );
+    return this.versDto(locataire as LocataireRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → UPDATE conditionnel (pas de parent : un locataire n'en a
+  // pas) ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  // Statut rétabli (compléments du 2026-11-30 soir, Q1) : « actif » s'il
+  // reste rattaché (lien non retiré) à un bail actif ou en préavis ; sinon
+  // « ancien » s'il a déjà été rattaché à un bail (lien retiré compris) ;
+  // sinon « actif ».
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreLocataireAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const locataire = await this.db.transaction(async (tx) => {
+      // Statut rétabli (compléments du 2026-11-30 soir, Q1) : « actif » s'il
+      // reste rattaché (lien non retiré) à un bail actif ou en préavis — il
+      // occupe le logement ; sinon « ancien » s'il a déjà été rattaché à un
+      // bail (lien retiré compris) ; sinon « actif ».
+      const [lienEnCours] = await tx
+        .select({ id: bailLocataires.id })
+        .from(bailLocataires)
+        .innerJoin(baux, eq(baux.id, bailLocataires.bailId))
+        .where(
+          and(
+            eq(bailLocataires.locataireId, id),
+            isNull(bailLocataires.archivedAt),
+            inArray(baux.statut, ["actif", "preavis"])
+          )
+        )
+        .limit(1);
+      const [lien] = lienEnCours
+        ? [lienEnCours]
+        : await tx.select({ id: bailLocataires.id }).from(bailLocataires).where(eq(bailLocataires.locataireId, id)).limit(1);
+      const statut = lienEnCours || !lien ? "actif" : "ancien";
+      const desarchive = await desarchiverFiche(tx, locataires, id, { statut }, utilisateurId, "Locataire introuvable");
+      await tracerDesarchivage(tx, "locataires", id, utilisateurId, ligne, statut);
+      return desarchive;
+    });
     return this.versDto(locataire as LocataireRow);
   }
 

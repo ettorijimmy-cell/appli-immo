@@ -7,6 +7,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateEvenementCalendrierDto, EvenementType } from "./dto/create-evenement-calendrier.dto";
 import type { UpdateEvenementCalendrierDto } from "./dto/update-evenement-calendrier.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageAppartementArchive, messageBienArchive, tracerDesarchivage } from "../common/desarchivage";
 
 export interface FindAllEvenementsFiltres {
   periodeDebut?: string;
@@ -125,6 +126,27 @@ export class EvenementsCalendrierService {
       "Événement introuvable"
     );
     return this.versDto(ligne as EvenementRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  // Refus si le bien ou l'appartement est archivé ; un contact, un candidat
+  // ou un sinistre lié archivé ne bloque pas.
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreEvenementAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const desarchive = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, ligne.bienId, messageBienArchive);
+      await exigerParentNonArchive(tx, appartements, ligne.appartementId, messageAppartementArchive);
+      const resultat = await desarchiverFiche(tx, evenementCalendrier, id, {}, utilisateurId, "Événement introuvable");
+      await tracerDesarchivage(tx, "evenement_calendrier", id, utilisateurId, ligne);
+      return resultat;
+    });
+    return this.versDto(desarchive as EvenementRow);
   }
 
   async archive(id: string) {

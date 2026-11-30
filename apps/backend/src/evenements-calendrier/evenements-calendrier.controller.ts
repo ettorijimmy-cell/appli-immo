@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { CreateEvenementCalendrierDto, type EvenementType } from "./dto/create-evenement-calendrier.dto";
 import { UpdateEvenementCalendrierDto } from "./dto/update-evenement-calendrier.dto";
@@ -35,6 +35,13 @@ export class EvenementsCalendrierController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateEvenementCalendrierDto) {
     return this.evenementsCalendrierService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.evenementsCalendrierService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

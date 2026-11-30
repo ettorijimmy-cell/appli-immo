@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { CreateLocataireDto } from "./dto/create-locataire.dto";
 import { UpdateLocataireDto } from "./dto/update-locataire.dto";
@@ -26,6 +26,13 @@ export class LocatairesController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateLocataireDto) {
     return this.locatairesService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.locatairesService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

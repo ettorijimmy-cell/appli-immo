@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { BienService } from "./bien.service";
 import { CreateBienDto } from "./dto/create-bien.dto";
@@ -26,6 +26,13 @@ export class BienController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateBienDto) {
     return this.bienService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.bienService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

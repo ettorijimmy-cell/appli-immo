@@ -6,15 +6,17 @@ import {
   updateSci,
   type CompteBancaire,
   type RegimeFiscal,
-  type Sci
+  type Sci,
+  desarchiverSci
 } from "../scis/api";
 import { archiveBien, libelleBien, listBiens, BIEN_TYPE_LABELS, type Bien } from "./api";
 import { NewBienWizard } from "./NewBienWizard";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { ApiError } from "../lib/authenticated-fetch";
-import { texteArchivageBien } from "../lib/textes-confirmation";
+import { texteArchivageBien, texteDesarchivageSci } from "../lib/textes-confirmation";
 import { valeurOuNull } from "../lib/valeur-ou-null";
 
 export function SciDetailView({
@@ -82,7 +84,14 @@ export function SciDetailView({
         <div className="flex items-center justify-between">
           <h1 className="text-lg font-semibold">{sci.nom}</h1>
           {sci.statut === "archive" ? (
-            <MentionFicheArchivee />
+            <span className="flex items-center gap-3">
+              <MentionFicheArchivee />
+              <BoutonDesarchiver
+                texte={texteDesarchivageSci(sci)}
+                action={() => desarchiverSci(sci.id)}
+                onDesarchive={() => void refresh()}
+              />
+            </span>
           ) : (
             <button
               type="button"

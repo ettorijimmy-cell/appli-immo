@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { listEvenements, type EvenementCalendrier } from "../calendrier/api";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { estArchive, lignesVisibles } from "../lib/archives";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { listContacts, type Contact } from "../contacts/api";
 import { DocumentsForEntite } from "../documents/DocumentsForEntite";
-import { texteArchivageSinistre } from "../lib/textes-confirmation";
+import { texteArchivageSinistre, texteDesarchivageSinistre } from "../lib/textes-confirmation";
 import { libelleBien, listAppartements, listBiens, type Appartement, type Bien } from "../patrimoine/api";
 import {
   archiveSinistre,
@@ -21,7 +22,8 @@ import {
   SINISTRE_TYPE_LABELS,
   type Sinistre,
   type SinistreStatut,
-  type SinistreType
+  type SinistreType,
+  desarchiverSinistre
 } from "./api";
 
 type FiltreStatut = "" | SinistreStatut;
@@ -208,6 +210,7 @@ export function SinistresView(): React.JSX.Element {
       : [];
   const sinistreOuvertArchive =
     vue.niveau === "edition" && estArchive(sinistres.find((s) => s.id === vue.sinistreId));
+  const sinistreOuvertId = vue.niveau === "edition" ? vue.sinistreId : null;
 
   if (vue.niveau !== "liste") {
     return (
@@ -360,8 +363,15 @@ export function SinistresView(): React.JSX.Element {
             />
           </label>
           <div className="flex items-center gap-2">
-            {sinistreOuvertArchive ? (
-              <MentionFicheArchivee />
+            {sinistreOuvertArchive && sinistreOuvertId ? (
+              <>
+                <MentionFicheArchivee />
+                <BoutonDesarchiver
+                  texte={texteDesarchivageSinistre({ type: formulaire.type, statut: formulaire.statut })}
+                  action={() => desarchiverSinistre(sinistreOuvertId)}
+                  onDesarchive={apresArchivage}
+                />
+              </>
             ) : (
               <button type="submit" className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white">
                 Enregistrer

@@ -10,6 +10,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateContactDto } from "./dto/create-contact.dto";
 import type { UpdateContactDto } from "./dto/update-contact.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, tracerDesarchivage } from "../common/desarchivage";
 
 type ContactRow = typeof contact.$inferSelect;
 
@@ -102,6 +103,23 @@ export class ContactsService {
       "Contact introuvable"
     );
     return this.versDto(ligne as ContactRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreContactAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const desarchive = await this.db.transaction(async (tx) => {
+      const resultat = await desarchiverFiche(tx, contact, id, {}, utilisateurId, "Contact introuvable");
+      await tracerDesarchivage(tx, "contact", id, utilisateurId, ligne);
+      return resultat;
+    });
+    return this.versDto(desarchive as ContactRow);
   }
 
   async archive(id: string) {

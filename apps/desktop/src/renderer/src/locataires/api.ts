@@ -234,6 +234,12 @@ export function archiveLocataire(id: string): Promise<Locataire> {
   return authenticatedFetch<Locataire>(`/locataires/${id}/archiver`, { method: "PATCH" });
 }
 
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverLocataire(id: string): Promise<Locataire> {
+  return authenticatedFetch<Locataire>(`/locataires/${id}/desarchiver`, { method: "POST" });
+}
+
 export function listBaux(filters: { appartementId?: string } = {}): Promise<Bail[]> {
   const params = new URLSearchParams();
   if (filters.appartementId) params.set("appartementId", filters.appartementId);

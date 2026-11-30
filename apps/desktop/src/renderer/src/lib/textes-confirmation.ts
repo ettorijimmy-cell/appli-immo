@@ -24,13 +24,19 @@ export interface TexteConfirmation {
   messageRepli: string;
 }
 
-// Formulation commune (décision 6) : aucun désarchivage n'existe encore.
+// Formulation commune (décision 6) : fiches qui ne se désarchivent pas
+// (bail, paiement, versement, remboursement, document, garant, règle…).
 export const PHRASE_ARCHIVAGE_IRREVERSIBLE = "L'archivage ne peut pas être annulé depuis l'application.";
+
+// Les 9 fiches désarchivables (commit 10 des petites suites, décisions de
+// Jimmy du 2026-11-29) : SCI, bien, appartement, équipement, candidat,
+// sinistre, événement, locataire, contact.
+export const PHRASE_ARCHIVAGE_REVERSIBLE = "L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »).";
 
 export function texteArchivageLocataire(locataire: Pick<Locataire, "prenom" | "nom">): TexteConfirmation {
   return {
     titre: "Archiver ce locataire ?",
-    explication: `${locataire.prenom} ${locataire.nom} n'apparaîtra plus dans la liste des locataires. Ses baux, paiements et documents sont conservés. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${locataire.prenom} ${locataire.nom} n'apparaîtra plus dans la liste des locataires. Ses baux, paiements et documents sont conservés. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver le locataire",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver ce locataire."
@@ -40,7 +46,7 @@ export function texteArchivageLocataire(locataire: Pick<Locataire, "prenom" | "n
 export function texteArchivageAppartement(appartement: Pick<Appartement, "numero">): TexteConfirmation {
   return {
     titre: `Archiver l'appartement n° ${appartement.numero} ?`,
-    explication: `L'appartement ne sera plus compté dans le tableau de bord, la fiscalité ni la répartition des charges. Son historique est conservé. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `L'appartement ne sera plus compté dans le tableau de bord, la fiscalité ni la répartition des charges. Son historique est conservé. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver l'appartement",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver cet appartement."
@@ -56,7 +62,7 @@ const LIBELLES_EQUIPEMENT: Record<EquipementType, string> = {
 export function texteArchivageEquipement(equipement: Pick<Equipement, "type">): TexteConfirmation {
   return {
     titre: "Archiver l'équipement ?",
-    explication: `${LIBELLES_EQUIPEMENT[equipement.type]} n'apparaîtra plus dans la liste des équipements. Son historique est conservé. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${LIBELLES_EQUIPEMENT[equipement.type]} n'apparaîtra plus dans la liste des équipements. Son historique est conservé. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver l'équipement",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver cet équipement."
@@ -68,7 +74,7 @@ export function texteArchivageSinistre(sinistre: Pick<Sinistre, "type" | "statut
   const statut = SINISTRE_STATUT_LABELS[sinistre.statut].toLowerCase();
   return {
     titre: "Archiver ce sinistre ?",
-    explication: `Le sinistre (${type}, statut ${statut}) sortira de la liste et son alerte de suivi sera close. Ses documents sont conservés. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `Le sinistre (${type}, statut ${statut}) sortira de la liste et son alerte de suivi sera close. Ses documents sont conservés. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver le sinistre",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver ce sinistre."
@@ -257,7 +263,7 @@ export function texteResultatResiliation({
 export function texteArchivageSci(sci: Pick<Sci, "nom">): TexteConfirmation {
   return {
     titre: "Archiver la SCI ?",
-    explication: `${sci.nom} sera masquée du patrimoine (visible avec « Afficher les archivés ») et n'apparaîtra plus dans l'écran Fiscalité. Elle ne peut être archivée qu'une fois tous ses biens archivés, sans bail actif ou en préavis. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${sci.nom} sera masquée du patrimoine (visible avec « Afficher les archivés ») et n'apparaîtra plus dans l'écran Fiscalité. Elle ne peut être archivée qu'une fois tous ses biens archivés, sans bail actif ou en préavis. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver la SCI",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver cette SCI."
@@ -280,7 +286,7 @@ export function texteArchivageBien(bien: Pick<Bien, "nom" | "adresse" | "proprie
       : "Dans la déclaration fiscale de la SCI, ses propres loyers et dépenses restent comptés, mais il ne reçoit plus de part des dépenses communes de la SCI.";
   return {
     titre: "Archiver le bien ?",
-    explication: `${libelleBien(bien)} sera masqué de la liste (visible avec « Afficher les archivés »). ${fiscalite} Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${libelleBien(bien)} sera masqué de la liste (visible avec « Afficher les archivés »). ${fiscalite} Il ne peut être archivé qu'une fois tous ses appartements archivés, sans bail actif ou en préavis. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver le bien",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver ce bien."
@@ -431,7 +437,7 @@ export function texteArchivageRemboursement(
 export function texteArchivageEvenement(evenement: Pick<EvenementCalendrier, "titre">): TexteConfirmation {
   return {
     titre: "Archiver l'événement ?",
-    explication: `« ${evenement.titre} » sera masqué du calendrier (visible avec « Afficher les archivés ») et retiré du calendrier abonné. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `« ${evenement.titre} » sera masqué du calendrier (visible avec « Afficher les archivés ») et retiré du calendrier abonné. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver l'événement",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver cet événement."
@@ -445,7 +451,7 @@ export function texteArchivageCandidat(candidat: Pick<Candidat, "prenom" | "nom"
   const nom = candidat.prenom ? `${candidat.prenom} ${candidat.nom}` : candidat.nom;
   return {
     titre: "Archiver ce candidat ?",
-    explication: `${nom} sera masqué de la liste des candidats (visible avec « Afficher les archivés ») et ne sera plus proposé comme destinataire dans la messagerie. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${nom} sera masqué de la liste des candidats (visible avec « Afficher les archivés ») et ne sera plus proposé comme destinataire dans la messagerie. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver le candidat",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver ce candidat."
@@ -455,7 +461,7 @@ export function texteArchivageCandidat(candidat: Pick<Candidat, "prenom" | "nom"
 export function texteArchivageContact(contact: Pick<Contact, "nom">): TexteConfirmation {
   return {
     titre: "Archiver ce contact ?",
-    explication: `${contact.nom} sera masqué du carnet de contacts (visible avec « Afficher les archivés ») et ne sera plus proposé comme destinataire dans la messagerie. ${PHRASE_ARCHIVAGE_IRREVERSIBLE}`,
+    explication: `${contact.nom} sera masqué du carnet de contacts (visible avec « Afficher les archivés ») et ne sera plus proposé comme destinataire dans la messagerie. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
     libelleConfirmer: "Archiver le contact",
     libelleEnCours: "Archivage…",
     messageRepli: "Impossible d'archiver ce contact."
@@ -472,4 +478,103 @@ export function texteRetraitRegle(regle: Pick<RegleCategorisation, "motCle">): T
     libelleEnCours: "Retrait…",
     messageRepli: "Impossible de retirer cette règle."
   };
+}
+
+// --- Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+// 2026-11-29). Chaque phrase décrit ce que fait le service backend
+// (desarchiver()) : archived_at vidé, statut rétabli (SCI active, bien
+// actif, appartement vacant, locataire ancien ou actif, autres inchangés),
+// jamais de cascade, refus (409, message du serveur affiché) si le parent
+// est archivé.
+
+function texteDesarchivage(titre: string, explication: string, libelleConfirmer: string, messageRepli: string): TexteConfirmation {
+  return { titre, explication, libelleConfirmer, libelleEnCours: "Désarchivage…", messageRepli };
+}
+
+export function texteDesarchivageSci(sci: Pick<Sci, "nom">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver la SCI ?",
+    `${sci.nom} réapparaîtra dans le patrimoine et dans l'écran Fiscalité, au statut « active ». Ses biens archivés restent archivés : désarchivez-les un par un.`,
+    "Désarchiver la SCI",
+    "Impossible de désarchiver cette SCI."
+  );
+}
+
+export function texteDesarchivageBien(bien: Pick<Bien, "nom" | "adresse" | "proprietaireType">): TexteConfirmation {
+  const fiscalite =
+    bien.proprietaireType === "personne_physique"
+      ? "Il sera de nouveau proposé dans l'écran Fiscalité (déclaration 2044)."
+      : "Dans l'écran Fiscalité, il reçoit de nouveau une part des dépenses communes de la SCI, y compris pour les années passées, recalculées à chaque affichage : une déclaration déjà faite peut ne plus correspondre à l'écran.";
+  return texteDesarchivage(
+    "Désarchiver le bien ?",
+    `${libelleBien(bien)} réapparaîtra dans la liste, au statut « actif ». ${fiscalite} Si sa SCI est archivée, désarchivez-la d'abord. Ses appartements archivés restent archivés : désarchivez-les un par un.`,
+    "Désarchiver le bien",
+    "Impossible de désarchiver ce bien."
+  );
+}
+
+export function texteDesarchivageAppartement(appartement: Pick<Appartement, "numero">): TexteConfirmation {
+  return texteDesarchivage(
+    `Désarchiver l'appartement n° ${appartement.numero} ?`,
+    "L'appartement réapparaîtra dans la liste, au statut « vacant » (modifiable ensuite), et comptera de nouveau dans le tableau de bord, dans l'écran Fiscalité (y compris pour les années passées, recalculées à chaque affichage : une déclaration déjà faite peut ne plus correspondre à l'écran) et dans les répartitions de charges à venir. Si son bien est archivé, désarchivez-le d'abord. Impossible s'il a un bail actif ou en préavis : résiliez d'abord ce bail. Ses équipements, candidats, sinistres et événements archivés restent archivés.",
+    "Désarchiver l'appartement",
+    "Impossible de désarchiver cet appartement."
+  );
+}
+
+export function texteDesarchivageEquipement(equipement: Pick<Equipement, "type">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver l'équipement ?",
+    `${LIBELLES_EQUIPEMENT[equipement.type]} réapparaîtra dans la liste des équipements, et son alerte d'entretien pourra revenir au prochain passage des alertes. Si l'appartement est archivé, désarchivez-le d'abord.`,
+    "Désarchiver l'équipement",
+    "Impossible de désarchiver cet équipement."
+  );
+}
+
+export function texteDesarchivageCandidat(candidat: Pick<Candidat, "prenom" | "nom">): TexteConfirmation {
+  const nom = candidat.prenom ? `${candidat.prenom} ${candidat.nom}` : candidat.nom;
+  return texteDesarchivage(
+    "Désarchiver ce candidat ?",
+    `${nom} réapparaîtra dans la liste des candidats, avec son statut inchangé, et sera de nouveau proposé comme destinataire dans la messagerie. Si l'appartement visé est archivé, désarchivez-le d'abord.`,
+    "Désarchiver le candidat",
+    "Impossible de désarchiver ce candidat."
+  );
+}
+
+export function texteDesarchivageSinistre(sinistre: Pick<Sinistre, "type" | "statut">): TexteConfirmation {
+  const type = SINISTRE_TYPE_LABELS[sinistre.type].toLowerCase();
+  const statut = SINISTRE_STATUT_LABELS[sinistre.statut].toLowerCase();
+  return texteDesarchivage(
+    "Désarchiver ce sinistre ?",
+    `Le sinistre (${type}, statut ${statut}) réapparaîtra dans la liste, avec son statut inchangé, et son alerte de suivi pourra revenir au prochain passage des alertes. Si son bien ou son appartement est archivé, désarchivez-le d'abord.`,
+    "Désarchiver le sinistre",
+    "Impossible de désarchiver ce sinistre."
+  );
+}
+
+export function texteDesarchivageEvenement(evenement: Pick<EvenementCalendrier, "titre">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver l'événement ?",
+    `« ${evenement.titre} » réapparaîtra dans le calendrier et dans le calendrier abonné. Si son bien ou son appartement est archivé, désarchivez-le d'abord.`,
+    "Désarchiver l'événement",
+    "Impossible de désarchiver cet événement."
+  );
+}
+
+export function texteDesarchivageLocataire(locataire: Pick<Locataire, "prenom" | "nom">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver ce locataire ?",
+    `${locataire.prenom} ${locataire.nom} réapparaîtra dans la liste des locataires, au statut « actif » s'il est encore rattaché à un bail actif ou en préavis, sinon « ancien » s'il a déjà été rattaché à un bail, sinon « actif ».`,
+    "Désarchiver le locataire",
+    "Impossible de désarchiver ce locataire."
+  );
+}
+
+export function texteDesarchivageContact(contact: Pick<Contact, "nom">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver ce contact ?",
+    `${contact.nom} réapparaîtra dans le carnet de contacts et sera de nouveau proposé comme destinataire dans la messagerie.`,
+    "Désarchiver le contact",
+    "Impossible de désarchiver ce contact."
+  );
 }

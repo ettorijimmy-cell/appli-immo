@@ -80,3 +80,9 @@ export function updateCandidat(id: string, input: UpdateCandidatInput): Promise<
 export function archiveCandidat(id: string): Promise<Candidat> {
   return authenticatedFetch<Candidat>(`/candidats/${id}/archiver`, { method: "PATCH" });
 }
+
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverCandidat(id: string): Promise<Candidat> {
+  return authenticatedFetch<Candidat>(`/candidats/${id}/desarchiver`, { method: "POST" });
+}

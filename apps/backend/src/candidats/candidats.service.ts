@@ -8,6 +8,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateCandidatDto } from "./dto/create-candidat.dto";
 import type { UpdateCandidatDto } from "./dto/update-candidat.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageAppartementArchive, tracerDesarchivage } from "../common/desarchivage";
 
 type CandidatRow = typeof candidat.$inferSelect;
 
@@ -105,6 +106,25 @@ export class CandidatsService {
       "Candidat introuvable"
     );
     return this.versDto(ligne as CandidatRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  // Statut inchangé ; refus si l'appartement visé est archivé.
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreCandidatAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const desarchive = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, appartements, ligne.appartementId, messageAppartementArchive);
+      const resultat = await desarchiverFiche(tx, candidat, id, {}, utilisateurId, "Candidat introuvable");
+      await tracerDesarchivage(tx, "candidat", id, utilisateurId, ligne);
+      return resultat;
+    });
+    return this.versDto(desarchive as CandidatRow);
   }
 
   async archive(id: string) {

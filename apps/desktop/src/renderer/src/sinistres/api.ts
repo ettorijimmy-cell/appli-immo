@@ -89,3 +89,9 @@ export function updateSinistre(id: string, input: UpdateSinistreInput): Promise<
 export function archiveSinistre(id: string): Promise<Sinistre> {
   return authenticatedFetch<Sinistre>(`/sinistres/${id}/archiver`, { method: "PATCH" });
 }
+
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverSinistre(id: string): Promise<Sinistre> {
+  return authenticatedFetch<Sinistre>(`/sinistres/${id}/desarchiver`, { method: "POST" });
+}

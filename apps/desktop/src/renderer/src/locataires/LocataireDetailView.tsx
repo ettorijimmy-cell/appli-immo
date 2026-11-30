@@ -2,11 +2,12 @@ import { libelleStatutBail } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CollapsibleSection } from "../components/CollapsibleSection";
 import { ArchiveBadge, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { DocumentsForEntite } from "../documents/DocumentsForEntite";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { ApiError } from "../lib/authenticated-fetch";
-import { texteArchivageLocataire, texteRetraitGarant } from "../lib/textes-confirmation";
+import { texteArchivageLocataire, texteDesarchivageLocataire, texteRetraitGarant } from "../lib/textes-confirmation";
 import { valeurOuNull } from "../lib/valeur-ou-null";
 import { getAppartement, type Appartement } from "../patrimoine/api";
 import {
@@ -24,7 +25,8 @@ import {
   type Garant,
   type Locataire,
   type LocataireStatutModifiable,
-  type SuiviCaution
+  type SuiviCaution,
+  desarchiverLocataire
 } from "./api";
 import { ChampStatutEtudes } from "./ChampStatutEtudes";
 import { BoutonActeCautionnement, EditGarantForm, LibelleTypeGarant, MentionCautionDe, NewGarantForm } from "./GarantForms";
@@ -214,7 +216,14 @@ export function LocataireDetailView({
                 </div>
               </dl>
               {locataire.statut === "archive" ? (
-                <MentionFicheArchivee />
+                <span className="flex items-center gap-3">
+                  <MentionFicheArchivee />
+                  <BoutonDesarchiver
+                    texte={texteDesarchivageLocataire(locataire)}
+                    action={() => desarchiverLocataire(locataire.id)}
+                    onDesarchive={() => void refresh()}
+                  />
+                </span>
               ) : (
                 <button
                   type="button"

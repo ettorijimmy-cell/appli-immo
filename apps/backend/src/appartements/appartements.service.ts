@@ -7,6 +7,7 @@ import { DATABASE_CONNECTION } from "../database/database.module";
 import type { CreateAppartementDto } from "./dto/create-appartement.dto";
 import type { UpdateAppartementDto } from "./dto/update-appartement.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageBienArchive, tracerDesarchivage } from "../common/desarchivage";
 
 type AppartementRow = typeof appartements.$inferSelect;
 
@@ -231,6 +232,42 @@ export class AppartementsService {
       this.requestContext.getUtilisateurId(),
       "Appartement introuvable"
     );
+    return this.versDto(appartement as AppartementRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  // Statut rétabli : « vacant » (modifiable ensuite).
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreAppartementAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const appartement = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, ligne.bienId, messageBienArchive);
+      // Jamais « vacant » s'il est loué (compléments du 2026-11-30 soir, Q2) :
+      // un appartement archivé avant la règle du 2026-11-12 peut avoir un
+      // bail actif ou en préavis. Appartement verrouillé (FOR UPDATE) avant la
+      // lecture des baux, comme archive() : une activation (FOR NO KEY UPDATE
+      // sur l'appartement) est attendue, et elle refuse de toute façon un
+      // appartement archivé. Un bail brouillon ou résilié n'empêche rien.
+      await tx.select({ id: appartements.id }).from(appartements).where(eq(appartements.id, id)).limit(1).for("update");
+      const [bailEnCours] = await tx
+        .select({ id: baux.id })
+        .from(baux)
+        .where(and(eq(baux.appartementId, id), inArray(baux.statut, ["actif", "preavis"])))
+        .limit(1);
+      if (bailEnCours) {
+        throw new ConflictException(
+          "Cet appartement a un bail actif ou en préavis : il ne peut pas être désarchivé au statut « vacant ». Résiliez d'abord ce bail, puis désarchivez l'appartement."
+        );
+      }
+      const desarchive = await desarchiverFiche(tx, appartements, id, { statut: "vacant" }, utilisateurId, "Appartement introuvable");
+      await tracerDesarchivage(tx, "appartements", id, utilisateurId, ligne, "vacant");
+      return desarchive;
+    });
     return this.versDto(appartement as AppartementRow);
   }
 

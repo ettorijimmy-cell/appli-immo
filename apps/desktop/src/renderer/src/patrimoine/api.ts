@@ -269,6 +269,12 @@ export function archiveBien(id: string): Promise<Bien> {
   return authenticatedFetch<Bien>(`/biens/${id}/archiver`, { method: "PATCH" });
 }
 
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverBien(id: string): Promise<Bien> {
+  return authenticatedFetch<Bien>(`/biens/${id}/desarchiver`, { method: "POST" });
+}
+
 export function listAppartements(bienId?: string): Promise<Appartement[]> {
   return authenticatedFetch<Appartement[]>(
     bienId ? `/appartements?bienId=${encodeURIComponent(bienId)}` : "/appartements"
@@ -297,6 +303,12 @@ export function archiveAppartement(id: string): Promise<Appartement> {
   return authenticatedFetch<Appartement>(`/appartements/${id}/archiver`, { method: "PATCH" });
 }
 
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverAppartement(id: string): Promise<Appartement> {
+  return authenticatedFetch<Appartement>(`/appartements/${id}/desarchiver`, { method: "POST" });
+}
+
 export function listEquipements(appartementId: string): Promise<Equipement[]> {
   return authenticatedFetch<Equipement[]>(
     `/equipements?appartementId=${encodeURIComponent(appartementId)}`
@@ -319,4 +331,10 @@ export function updateEquipement(id: string, input: UpdateEquipementInput): Prom
 
 export function archiveEquipement(id: string): Promise<Equipement> {
   return authenticatedFetch<Equipement>(`/equipements/${id}/archiver`, { method: "PATCH" });
+}
+
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverEquipement(id: string): Promise<Equipement> {
+  return authenticatedFetch<Equipement>(`/equipements/${id}/desarchiver`, { method: "POST" });
 }

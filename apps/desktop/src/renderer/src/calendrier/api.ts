@@ -95,3 +95,9 @@ export function updateEvenement(id: string, input: UpdateEvenementInput): Promis
 export function archiveEvenement(id: string): Promise<EvenementCalendrier> {
   return authenticatedFetch<EvenementCalendrier>(`/evenements-calendrier/${id}/archiver`, { method: "PATCH" });
 }
+
+// Désarchivage (commit 10 des petites suites) : 409 si la fiche n'est pas
+// archivée ou si son parent l'est (message du serveur affiché).
+export function desarchiverEvenement(id: string): Promise<EvenementCalendrier> {
+  return authenticatedFetch<EvenementCalendrier>(`/evenements-calendrier/${id}/desarchiver`, { method: "POST" });
+}

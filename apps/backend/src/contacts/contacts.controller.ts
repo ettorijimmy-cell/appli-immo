@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { ContactsService } from "./contacts.service";
 import { CreateContactDto } from "./dto/create-contact.dto";
@@ -33,6 +33,13 @@ export class ContactsController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateContactDto) {
     return this.contactsService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.contactsService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

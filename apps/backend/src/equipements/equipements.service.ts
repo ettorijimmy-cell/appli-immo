@@ -6,6 +6,7 @@ import { DATABASE_CONNECTION } from "../database/database.module";
 import type { CreateEquipementDto } from "./dto/create-equipement.dto";
 import type { UpdateEquipementDto } from "./dto/update-equipement.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageAppartementArchive, tracerDesarchivage } from "../common/desarchivage";
 
 type EquipementRow = typeof equipements.$inferSelect;
 
@@ -107,6 +108,24 @@ export class EquipementsService {
       this.requestContext.getUtilisateurId(),
       "Équipement introuvable"
     );
+    return this.versDto(equipement as EquipementRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreEquipementAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const equipement = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, appartements, ligne.appartementId, messageAppartementArchive);
+      const desarchive = await desarchiverFiche(tx, equipements, id, {}, utilisateurId, "Équipement introuvable");
+      await tracerDesarchivage(tx, "equipements", id, utilisateurId, ligne);
+      return desarchive;
+    });
     return this.versDto(equipement as EquipementRow);
   }
 

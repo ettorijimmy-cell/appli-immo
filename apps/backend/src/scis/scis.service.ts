@@ -9,6 +9,7 @@ import { UsersService } from "../users/users.service";
 import type { CreateSciDto } from "./dto/create-sci.dto";
 import type { UpdateSciDto } from "./dto/update-sci.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { desarchiverFiche, exigerArchiveePourDesarchiver, tracerDesarchivage } from "../common/desarchivage";
 
 type SciRow = typeof scis.$inferSelect;
 
@@ -108,6 +109,23 @@ export class ScisService {
       this.requestContext.getUtilisateurId(),
       "SCI introuvable"
     );
+    return this.versDto(sci as SciRow);
+  }
+
+  // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
+  // 2026-11-29) : 404 d'appartenance → 409 « Cette fiche n'est pas
+  // archivée. » → 409 parent archivé (relu en FOR KEY SHARE) → UPDATE
+  // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
+  // common/desarchivage.ts.
+  async desarchiver(id: string) {
+    const ligne = await this.resoudreSciAvecAppartenance(id);
+    exigerArchiveePourDesarchiver(ligne);
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    const sci = await this.db.transaction(async (tx) => {
+      const desarchivee = await desarchiverFiche(tx, scis, id, { statut: "active" }, utilisateurId, "SCI introuvable");
+      await tracerDesarchivage(tx, "scis", id, utilisateurId, ligne, "active");
+      return desarchivee;
+    });
     return this.versDto(sci as SciRow);
   }
 

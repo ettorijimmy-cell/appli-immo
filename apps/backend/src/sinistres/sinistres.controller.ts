@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { CreateSinistreDto } from "./dto/create-sinistre.dto";
 import { UpdateSinistreDto } from "./dto/update-sinistre.dto";
@@ -26,6 +26,13 @@ export class SinistresController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateSinistreDto) {
     return this.sinistresService.update(id, dto);
+  }
+
+  // Désarchivage (commit 10 des petites suites).
+  @Post(":id/desarchiver")
+  @HttpCode(200)
+  desarchiver(@Param("id") id: string) {
+    return this.sinistresService.desarchiver(id);
   }
 
   @Patch(":id/archiver")

@@ -2,12 +2,13 @@ import { calculerTauxEffort, centimesVersMontant } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { ChecklistCategoriesEntite } from "../documents/ChecklistCategoriesEntite";
 import { estArchive, lignesVisibles } from "../lib/archives";
 import { ApiError } from "../lib/authenticated-fetch";
 import { messageErreurApi } from "../lib/message-erreur-api";
-import { texteArchivageCandidat } from "../lib/textes-confirmation";
+import { texteArchivageCandidat, texteDesarchivageCandidat } from "../lib/textes-confirmation";
 import { getBien, libelleBien, listAppartements, type Appartement, type Bien } from "../patrimoine/api";
 import {
   archiveCandidat,
@@ -19,7 +20,8 @@ import {
   CANDIDAT_STATUTS,
   CANDIDAT_STATUT_LABELS,
   type Candidat,
-  type CandidatStatut
+  type CandidatStatut,
+  desarchiverCandidat
 } from "./api";
 
 type FiltreStatut = "" | CandidatStatut;
@@ -358,7 +360,14 @@ export function CandidatsView(): React.JSX.Element {
           </label>
           <div className="flex items-center gap-2">
             {candidatOuvert && estArchive(candidatOuvert) ? (
-              <MentionFicheArchivee />
+              <>
+                <MentionFicheArchivee />
+                <BoutonDesarchiver
+                  texte={texteDesarchivageCandidat(candidatOuvert)}
+                  action={() => desarchiverCandidat(candidatOuvert.id)}
+                  onDesarchive={apresArchivage}
+                />
+              </>
             ) : (
               <button type="submit" className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white">
                 Enregistrer

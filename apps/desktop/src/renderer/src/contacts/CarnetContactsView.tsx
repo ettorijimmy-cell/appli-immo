@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
+import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { messageErreurApi } from "../lib/message-erreur-api";
-import { texteArchivageContact } from "../lib/textes-confirmation";
+import { texteArchivageContact, texteDesarchivageContact } from "../lib/textes-confirmation";
 import { getBail } from "../locataires/api";
 import {
   archiveContact,
@@ -17,7 +18,8 @@ import {
   type Contact,
   type ContactRole,
   type ContactTypeEntite,
-  type ContactUnifie
+  type ContactUnifie,
+  desarchiverContact
 } from "./api";
 import { lignesCarnet, type LigneCarnet } from "./lignes-carnet";
 
@@ -225,7 +227,14 @@ export function CarnetContactsView(): React.JSX.Element {
           </label>
           <div className="flex items-center gap-2">
             {vue.niveau === "edition" && vue.archive ? (
-              <MentionFicheArchivee />
+              <>
+                <MentionFicheArchivee />
+                <BoutonDesarchiver
+                  texte={texteDesarchivageContact({ nom: formulaire.nom })}
+                  action={() => desarchiverContact(vue.contactId)}
+                  onDesarchive={apresArchivage}
+                />
+              </>
             ) : (
               <button type="submit" className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white">
                 Enregistrer
