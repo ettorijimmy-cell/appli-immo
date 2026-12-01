@@ -398,7 +398,9 @@ les trois parcours ci-dessus).
     seulement (décision 11), en attendant l'avis de l'ADIL.
 
 - **Questions ADIL sur le préavis (ouvert, 2026-11-15, décision 14).** À
-  poser avant le premier préavis réel ; aucune n'est tranchée dans le
+  poser avant le premier préavis réel ; reprises, avec celles de la sortie
+  du locataire et du dépôt de garantie, dans
+  `docs/questions-adil-sortie-et-preavis.md` (2026-12-01) ; aucune n'est tranchée dans le
   code, qui laisse Jimmy confirmer ou corriger :
   - **dernier jour du préavis** : 14 ou 15 pour une réception le 15, et
     réception un 31 (Briky propose réception + durée, présentée « à
@@ -421,8 +423,11 @@ les trois parcours ci-dessus).
   - **quittance d'un dernier mois proratisé** (art. 21) — rejoint
     l'entrée « Quittance d'un mois de fin payé en entier » ci-dessous.
 
-- **Aucune alerte pour un bail en préavis incohérent (ouvert, 2026-11-15,
-  réserve de financial-logic-reviewer).** Un bail `preavis` sans ligne
+- **Aucune alerte pour un bail en préavis incohérent — résolu (signal :
+  carte « Préavis à régulariser », `9943769`, 2026-11-28 ; réparation :
+  bouton « Réparer le préavis », `a09d573` et `271950d`, 2026-11-29/30 ;
+  voir « Petites suites » ci-dessous).** Entrée d'origine (2026-11-15,
+  réserve de financial-logic-reviewer) : Un bail `preavis` sans ligne
   active dans `bail_preavis`, ou dont `date_fin` diffère de celle du
   préavis, n'apparaît par aucun chemin normal (les deux s'écrivent
   ensemble). S'il existe (écriture à la main, retour arrière), la
@@ -431,8 +436,10 @@ les trois parcours ci-dessus).
   mais rien ne le signale dans l'application. À prévoir : une alerte, et une réparation
   guidée.
 
-- **Aucune alerte « préavis échu, bail non résilié » (ouvert, 2026-11-15,
-  réserve de financial-logic-reviewer).** Seule la fiche du bail affiche un
+- **Aucune alerte « préavis échu, bail non résilié » — résolu (carte
+  « Préavis à régulariser », motif « préavis échu », `9943769`,
+  2026-11-28 ; l'alerte `bail_fin_proche` reste inchangée).** Entrée
+  d'origine (2026-11-15, réserve de financial-logic-reviewer) : Seule la fiche du bail affiche un
   avertissement non bloquant une fois la date de fin passée. Le job ne
   génère plus rien, mais le bail reste `preavis`, l'appartement loué, et
   le dépôt de garantie n'est pas traité. À prévoir : une alerte ou une
@@ -454,7 +461,10 @@ les trois parcours ci-dessus).
   type pendant un préavis.
 
 - **Quittance : refus « pas un loyer ou pas payé » (400) avant le contrôle
-  d'appartenance (ouvert, 2026-11-14, cloisonnement multi-organisation).**
+  d'appartenance — résolu (`ce981f9`, 2026-11-22).** Contrôle de type et
+  de statut déplacé après le 404 ; test d'intégration (loyer non payé et
+  paiement `charges` d'une autre organisation → 404). Entrée d'origine
+  (2026-11-14, cloisonnement multi-organisation) :
   `QuittanceDocumentDocxService.genererDocumentQuittanceDocx()` lève le
   400 avant de vérifier l'organisation : pour un paiement d'une autre
   organisation, la réponse est 400 au lieu de 404 (on apprend que le
@@ -470,23 +480,33 @@ les trois parcours ci-dessus).
   quittance doit-elle ne porter que le loyer dû au prorata ? À ajouter à la
   liste des questions ADIL avant tout changement.
 
-- **`CreateVersementDto` accepte 0 et les montants négatifs (ouvert,
-  2026-11-14).** Seul `@IsNumberString()` (`apps/backend/src/versements/
+- **`CreateVersementDto` accepte 0 et les montants négatifs — résolu
+  (`81fdd6c`, 2026-11-22).** Règle commune `verifierMontantSaisi`
+  (packages/core) et décorateur `MontantSaisi` (backend) sur tous les DTO
+  de montant (voir « Petites suites » ci-dessous). Entrée d'origine
+  (2026-11-14) : Seul `@IsNumberString()` (`apps/backend/src/versements/
   dto/create-versement.dto.ts`), et aucune CHECK sur `versements.montant`.
   Les calculs de clôture refusent déjà un versement actif négatif (erreur
   explicite ; la ligne est exclue des remboursements en attente avec un
   avertissement dans les logs). À refuser à la saisie (montant > 0,
   deux décimales au plus), signalé par financial-logic-reviewer.
 
-- **Dépôt de garantie : aucun rappel du délai de restitution (ouvert,
-  2026-11-14).** Rien ne se passe à la résiliation, aucune alerte ni tâche
+- **Dépôt de garantie : aucun rappel du délai de restitution — résolu
+  (`5fe49ba`, 2026-12-01).** Remise des clés (`bail_sortie`), date
+  limite de restitution, provision en immeuble collectif, majoration
+  indicative, carte du tableau de bord (voir « Petites suites »
+  ci-dessous). Entrée d'origine (2026-11-14) : Rien ne se passe à la résiliation, aucune alerte ni tâche
   sur le délai ; la restitution passe par un remboursement manuel.
   Texte à lire : loi n° 89-462, **art. 22** (délai d'un ou deux mois selon
   l'état des lieux, majoration en cas de retard, retenue pour la
   régularisation des charges).
 
 - **Régularisation des charges : rien d'automatique pour un bail résilié
-  (ouvert, 2026-11-14).** La tâche automatique ne vise que les baux
+  — résolu (signalement calculé, `68997d2`, 2026-12-01).** Pas de tâche :
+  « Régularisation des charges de sortie à faire (période du … au …) »
+  dans la section « Sortie du locataire » et la carte « Sorties à
+  régulariser », tant qu'aucun bilan ne couvre jusqu'à la date de fin
+  (voir « Petites suites » ci-dessous). Entrée d'origine (2026-11-14) : La tâche automatique ne vise que les baux
   `actif` (`TachesJobService.genererTachesRegularisationCharges`) ; pour un
   locataire sorti, seul le calcul manuel existe (écran Charges). Texte à
   lire : loi n° 89-462, **art. 23** ; décret n° 87-713 (charges
@@ -542,28 +562,40 @@ les trois parcours ci-dessus).
   test manuel de Jimmy le 2026-11-14 (jeu « Jetable » de l'organisation
   d'essai). Suites ouvertes ci-dessous.
 
-- **Route de désarchivage absente (ouvert, 2026-11-14).** Aucun endpoint
+- **Route de désarchivage absente — résolu (`9f7a609`, 2026-11-30).**
+  Neuf fiches se désarchivent (voir « Petites suites » ci-dessous) ; les
+  confirmations d'archivage de ces fiches disent désormais « L'archivage
+  pourra être annulé depuis la fiche archivée (« Désarchiver »). ».
+  Entrée d'origine (2026-11-14) : Aucun endpoint
   ne remet une ligne archivée en service : un archivage par erreur ne se
   corrige qu'en base. D'où la phrase « L'archivage ne peut pas être annulé
   depuis l'application. » dans toutes les confirmations, à retirer quand la
   route existera.
 
-- **Archiver une ligne déjà archivée : accepté (ouvert, 2026-11-14).** Les
+- **Archiver une ligne déjà archivée — résolu (`fad604e`, 2026-11-22).**
+  409 « Déjà archivé le JJ/MM/AAAA. » (« Déjà annulé le … » pour un
+  versement). Entrée d'origine (2026-11-14) : Les
   `archive()` du backend ne refusent pas une ligne déjà archivée :
   `archived_at` est réécrit, la date d'archivage d'origine est perdue. À
   refuser (409) ou à rendre sans effet.
 
-- **Formulaire « Modifier » accessible sur une fiche archivée (ouvert,
-  2026-11-14).** Il permet de remettre un statut `actif` sur une ligne qui
+- **Formulaire « Modifier » accessible sur une fiche archivée — résolu
+  (`fad604e`, 2026-11-22).** 409 « Cette fiche est archivée : elle ne peut
+  plus être modifiée. » sur 18 entités ; mention à la place de
+  Modifier/Enregistrer côté desktop. Entrée d'origine (2026-11-14) : Il permet de remettre un statut `actif` sur une ligne qui
   garde `archived_at` rempli : état incohérent. À masquer sur une fiche
   archivée, et à refuser côté backend.
 
 - **`archiveBail` et `archiveRemboursement` jamais appelés par le desktop
-  (ouvert, 2026-11-14).** Fonctions d'API présentes mais sans écran : à
+  — résolu (`a2aadb2` et `1b49f31`, 2026-11-23).** Bail en brouillon
+  seulement ; remboursement depuis la fiche du bail et l'historique des
+  baux. Entrée d'origine (2026-11-14) : Fonctions d'API présentes mais sans écran : à
   brancher (avec confirmation) ou à retirer.
 
-- **Bien et SCI archivables avec des appartements loués (ouvert,
-  2026-11-14).** L'archivage d'un bien ou d'une SCI n'est pas refusé quand
+- **Bien et SCI archivables avec des appartements loués — résolu
+  (`2063880`, 2026-11-22).** Refus (409) tant qu'il reste un bail actif
+  ou en préavis ou des fiches enfants non archivées (décision 5). Entrée
+  d'origine (2026-11-14) : L'archivage d'un bien ou d'une SCI n'est pas refusé quand
   un de ses appartements a un bail actif ou en préavis, et ne se propage
   pas (pas de cascade) : les appartements restent actifs sous un parent
   archivé. À trancher : refus (comme pour l'appartement, commit `9ac1234`)
@@ -1235,7 +1267,9 @@ les trois parcours ci-dessus).
     et fuite nominative via un champ optionnel non vérifié bien que la
     donnée elle-même reste correctement scopée (Candidats, Messagerie,
     EvenementsCalendrier — aggravé par la republication via le flux ICS
-    public —, Sinistres).
+    public —, Sinistres). Deux créations avaient été oubliées
+    (`POST /bail-locataires`, `POST /etats-des-lieux`) : corrigées après
+    coup le 2026-11-22 (`ce981f9`, voir « Petites suites »).
 
   `alertes` (aucune colonne ni FK vers organisation) : traité après coup
   (audit puis implémentation, 2026-10-03) — résolution polymorphe via
@@ -1943,6 +1977,212 @@ les trois parcours ci-dessus).
 
 ---
 
+## Petites suites (2026-11-22 au 2026-12-01)
+
+Suites de l'audit du 2026-11-22 (toutes les recommandations acceptées par
+Jimmy), en quatorze commits, de `ce981f9` à `68997d2`. Les décisions de
+Jimmy sont reprises dans les entrées ; les questions juridiques encore
+ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
+
+### Résolu
+
+- **Cloisonnement (`ce981f9`, CI n° 193).** Deux créations sans contrôle
+  d'appartenance, oubliées par la Catégorie E du chantier de septembre :
+  `POST /bail-locataires` (bail et locataire non vérifiés ; un locataire
+  étranger rattaché à son propre bail remontait par PowerSync ; bail ou
+  locataire inexistant → 500 au lieu de 404) et `POST /etats-des-lieux`
+  (création possible sur un bail étranger, 409 « existe déjà » révélant
+  son existence). Même commit : quittance (400 avant le 404, entrée
+  ci-dessus), `remplacerDocument` (409 « catégorie réservée » avant le
+  404) et compteur `alertesActives` du tableau de bord (non cloisonné).
+- **Bornes des montants saisis (`81fdd6c`, CI n° 194).** Règle commune
+  `verifierMontantSaisi` (core) et décorateur `MontantSaisi` (backend) sur
+  tous les DTO de montant : strictement > 0 pour versement, paiement,
+  montant d'origine, loyer, nouveau loyer, dépense ; >= 0 pour montant
+  remboursé, provisions, dépôt de garantie, honoraires, loyer de
+  référence, énergie, valeurs du bien, montants de sinistre, lignes de
+  l'annexe 1, montants des candidats (décision 3). Deux décimales au plus
+  (refus, jamais d'arrondi) et plafond de la colonne. `activer()` refuse
+  un loyer <= 0. Remboursement de trop-perçu à 0 € refusé (0 € réservé à
+  la retenue totale sur dépôt de garantie). Les formulaires desktop
+  affichent le message du serveur.
+- **Fiches archivées (`fad604e`, CI n° 195).** 409 « Déjà archivé le
+  JJ/MM/AAAA. » et 409 « Cette fiche est archivée : elle ne peut plus être
+  modifiée. » sur 18 entités ; condition `archived_at IS NULL` dans
+  l'UPDATE (`mettreAJourFicheNonArchiveeAvecAudit`, packages/db).
+  Versement déjà annulé : « Déjà annulé le … ». Conversion d'un candidat
+  archivé refusée. Remplacement d'un document : archivage de l'ancienne
+  version conditionnel et en premier dans la transaction (jamais deux
+  versions courantes).
+- **Aucune écriture financière sur une échéance archivée (`dae6cc5`, CI
+  n° 196).** Ni versement (rapprochement CSV compris) ni remboursement lié
+  sur une échéance archivée (un remboursement sur un **bail** archivé reste
+  permis) ; statut d'une échéance archivée jamais recalculé ; archivage et
+  modification d'une échéance, ajout et annulation de versement, création
+  de remboursement sous le verrou du bail ; plafond « total remboursé ≤
+  reçu » recalculé sous ce verrou ; `activer()` sous `FOR UPDATE` (un bail
+  archivé pendant son activation n'est plus réactivé) ; `archive()` d'un
+  bail : statut repris dans la condition de l'UPDATE.
+- **Bien et SCI non archivables (`2063880`, CI n° 197).** Voir l'entrée
+  ci-dessus. Aucune création sous un parent archivé (appartement dans un
+  bien archivé, bien dans une SCI archivée, bail sur un appartement
+  archivé) ; course archivage d'un appartement / activation d'un bail
+  fermée.
+- **Archivage d'un bail brouillon et d'un remboursement (`a2aadb2`, CI
+  n° 198 ; `1b49f31`, CI n° 199).** Annuler un versement est refusé (409)
+  s'il ferait dépasser le total remboursé au-delà du reçu (« archivez
+  d'abord le remboursement ») ; une échéance qui porte des remboursements
+  actifs n'est pas archivable ; mention légale du loyer du précédent
+  locataire : seul un bail réellement occupé (`date_activation` OU
+  `date_resiliation`) est retenu. Remboursements visibles et archivables
+  depuis la fiche du bail (tout statut) et « Historique des baux ».
+- **Carte « Préavis à régulariser » (`9943769`, CI n° 200).** Voir les
+  entrées « Aucune alerte… » ci-dessus. Test manuel non fait (décision de
+  Jimmy, cas couverts par les tests) : à vérifier au premier préavis réel.
+- **Régularisation des charges : jour frontière compté deux fois
+  (`7ecbca9`, CI n° 201).** Voir `docs/error-log.md`. Période suivante au
+  lendemain du dernier bilan ; déclenchement manuel refusé (409) s'il
+  chevauche un bilan ou si la fin n'est pas au plus tard la veille (Paris).
+- **Réparation des préavis incohérents (`a09d573`, CI n° 202 ; `271950d`,
+  CI n° 203).** Bouton « Réparer le préavis » pour les trois formes, avec
+  aperçu des échéances créées ; règles Q1 à Q11 (rattrapage plafonné à 12
+  mois, refus en cas de révision de loyer pendant la période, refus Q10
+  limité au cas à risque).
+- **Désarchivage (`9f7a609`, CI n° 204).** SCI, bien, appartement,
+  équipement, candidat, sinistre, événement, locataire, contact ; jamais
+  bail, paiement, versement, remboursement, document, état des lieux,
+  préavis. Parent relu en `FOR KEY SHARE` ; statut rétabli (locataire
+  `actif` ou `ancien`, appartement `vacant`, refusé s'il a un bail actif
+  ou en préavis).
+- **Remise des clés et restitution du dépôt (`5fe49ba`, CI n° 205).** Voir
+  l'entrée « Dépôt de garantie » ci-dessus et `docs/data-dictionary.md`,
+  section `bail_sortie`.
+- **Régularisation des charges de sortie (`68997d2`, CI n° 206).** Voir
+  l'entrée « Régularisation des charges » ci-dessus.
+
+### Ouvert
+
+**Cloisonnement et montants**
+- Routes `executer-job` (alertes, indices IRL, tâches, synchronisation de
+  la messagerie) lançables par tout utilisateur connecté : traitements
+  globaux sur toutes les organisations ; à réserver avant la
+  commercialisation.
+- Contraintes CHECK sur les montants (chantier séparé, décision 3).
+  Préalable : deux dépenses à 0 € en base de dev (aucune route ne permet de
+  modifier une dépense) ; comptage à refaire en production.
+- Remboursement saisi au niveau du bail sans `paiementId` : aucun plafond
+  (ni « ≤ montant d'origine », ni « ≤ reçu ») ; c'est aussi le seul chemin
+  pour rembourser le trop-perçu d'une échéance archivée à la main.
+- Loyer + provisions pouvant dépasser `decimal(10,2)` alors que chaque
+  champ est sous son plafond (théorique).
+
+**Fiches archivées**
+- Laissés tels quels (décision du 2026-11-22 soir) : date d'effet du congé
+  modifiable sur un rattachement retiré ; désarchivage des messages
+  (existant, hors liste).
+- Actions sur les enfants d'une fiche archivée (garant d'un bail archivé,
+  compte bancaire d'une SCI archivée, annexe 1 d'un bien archivé…).
+- `convertirEnLocataire` sans transaction ni condition dans l'UPDATE final :
+  deux conversions simultanées, ou une conversion et un archivage
+  simultanés, peuvent créer un locataire en trop.
+- Désarchivage d'un garant, d'un rattachement locataire–bail, d'une règle
+  de catégorisation : non demandés.
+- `activer()` et `resilier()` se fient au statut de l'appartement, pas à
+  `archived_at` : un appartement archivé resté `loue` (données d'avant la
+  règle du 2026-11-12) deviendrait « archivé + vacant » à la résiliation.
+- Mineurs du désarchivage : locataire seulement rattaché à un bail
+  brouillon désarchivé en `ancien` ; désarchivage d'un locataire sans
+  verrou (statut éventuellement périmé si un lien est retiré au même
+  instant) ; pas de test de bout en bout « résilier puis désarchiver » ; le
+  désarchivage d'un bien ou d'un appartement change les calculs de
+  l'écran Fiscalité des années passées (dit dans la confirmation).
+
+**Remboursements et échéances**
+- Règle « reçu net ou non » non tranchée (un remboursement réellement
+  versé compte-t-il en déduction du reçu d'une échéance ?). Tant qu'elle ne
+  l'est pas : le préavis refuse de reculer la date de fin d'un mois dont un
+  trop-perçu a été remboursé ; archiver un remboursement réellement versé
+  pour lever un refus ferait réapparaître l'échéance comme payée.
+- Messages 409 de `VersementsService.annuler` et `PaiementsService.archive`
+  : « archivez d'abord le remboursement » sans dire où.
+- Retenue de dépôt à 0 € rattachée à une échéance de loyer d'un mois après
+  la fin : `resilier()` et le réalignement du préavis archivent cette
+  échéance sans regarder ses remboursements (quasi théorique).
+- Paiements saisis par l'API sur un bail brouillon : restent actifs après
+  son archivage ; `PaiementsService.create` ne vérifie pas le statut du
+  bail.
+- Bail précédent (mention art. 3 du bail généré) : baux activés avant la
+  migration 0007 ET résiliés avant la 0013 ignorés ; document d'un bail
+  ancien généré alors qu'un bail postérieur est déjà résilié ;
+  `update()` permet de modifier `date_fin` d'un bail résilié non archivé ;
+  « date de versement » imprimée = dernier versement de loyer actif, toutes
+  échéances confondues.
+- Aucun test du blocage de la création et des lignes « en attente » hors
+  bail résilié (`RemboursementsSection`).
+
+**Préavis et réparation**
+- Historiser les modifications manuelles du loyer et des provisions, avec
+  date d'effet (aujourd'hui `PATCH /baux/:id` ne laisse ni ancienne valeur
+  ni date) ; contrôle des révisions (Q8/Q9) et du refus Q10 pour
+  `annuler()`/`corriger()`.
+- Relecture de l'outil de réparation (M-1 à M-4) : avance avec un mois de
+  fin payé non contrôlée pour les révisions ; ordre réel des refus ;
+  ancienne fin antérieure à l'entrée dans les lieux en 2b ou en clôture →
+  500 au lieu de 409 ; tests Q10 limités au cas 2b.
+- Autres points de la relecture : recul qui remonte un mois payé sans rien
+  créer (non bloqué par Q10) ; Q5 ne contrôle que les mois créés ; révision
+  appliquée en retard acceptée ; mois sautés pendant une période où
+  `baux.date_fin` était vide puis remplie à une date divergente ; hausse du
+  mois de fin sans contrôle des remboursements sur des données
+  incohérentes ; répartition loyer/charges non comparée avec l'aperçu.
+
+**Régularisation des charges**
+- Rattrapage des jours non couverts avant un bilan manuel ou entre deux
+  bilans (décision métier plus tard).
+- Bail commencé un 29 février : régularisation automatique une année sur
+  quatre seulement.
+- Rattachement des provisions par date de versement et des dépenses par
+  date de dépense : à relire avec l'art. 23 (question ADIL n° 12).
+- `bilan_regularisation_charges.updated_by` jamais renseigné.
+- Bilans existants qui se chevauchent, ou qui finissent après leur date de
+  calcul : non corrigés (requêtes de contrôle passées en production avant
+  le déploiement).
+- Alerte « saisie dans une période déjà régularisée » (versement ou
+  dépense antidatés dans une période close).
+- Job quotidien des tâches daté en UTC, déclenchement manuel en heure de
+  Paris ; risque théorique d'épuisement du pool de connexions (aucun
+  `lock_timeout`).
+
+**Sortie du locataire et dépôt de garantie**
+- Mineurs de la relecture du commit 11 : préremplissage après une retenue
+  partielle sans ligne « provision » ; seconde retenue « provision » non
+  refusée (sans `paiementId`) ; reste à restituer non affiché après un
+  versement partiel ; ordre 400 « motif et justificatif requis » avant 409
+  « aucune provision » ; provision effacée sans avertissement si le bien
+  est passé en « individuel ».
+- Plusieurs échéances `depot_garantie` actives : versements additionnés,
+  rattachement à la plus ancienne.
+- Bail résilié sans remise des clés saisie : rien n'est signalé (décision
+  Q7).
+- Colocataire qui part seul (décision 11.4) ; mutation des locaux
+  (art. 22, dernier alinéa, décision 11.17) ; art. 25-6 (meublé) à copier.
+- Régularisation de sortie, points à surveiller de la relecture du commit
+  8 : bail en préavis, clés remises, date de fin à venir (période affichée
+  jusqu'à une date future ; mention « calculable à partir du … » à
+  décider) ; seul le dernier bilan compte (un trou au milieu n'est pas vu ;
+  bail ancien sans bilan dans Briky : période depuis le début du bail) ;
+  sortie active sans date de fin (préavis incohérent) : aucun signalement ;
+  situation incalculable : « définitive à faire » reste affichée ; tests
+  manquants (provisions remises à 0 en intégration, tri d'une ligne sans
+  restitution).
+- Échéances de loyer anciennes sans décomposition (charges NULL) non
+  comptées pour « bail ayant eu des provisions » (cohérent avec le bilan).
+- Forfait de charges en meublé (art. 25-10, 2°) non géré : les meublés de
+  Jimmy sont à provisions ; modèle de bail meublé « provisions ou
+  forfait » à clarifier en « provisions » (question ADIL n° 15).
+
+---
+
 ## Déploiement de l'étape 4
 
 Checklist de déploiement du chantier PDF étape 4/4b (génération et
@@ -2416,8 +2656,9 @@ Sinon, avec l'ancien code :
   brut) ;
 - **la résiliation** accepte une date après la fin du préavis et n'archive
   pas la ligne active de `bail_preavis` (de retour sur le nouveau code, un
-  bail résilié garde une ligne active, sans effet sur l'affichage mais
-  fausse dans l'historique). Résilié à la fin du préavis ou avant, la
+  bail résilié garde une ligne active : depuis `9943769`, ce bail apparaît
+  sur la carte « Préavis à régulariser », forme 3, et se répare avec
+  « Réparer le préavis », `a09d573`). Résilié à la fin du préavis ou avant, la
   conception 1 archive bien les mois générés en trop sans versement ;
 - **« Modifier »** envoie de nouveau `dateFin` : une date changée
   désaligne `baux.date_fin` de `bail_preavis`, et le nouveau code refuse

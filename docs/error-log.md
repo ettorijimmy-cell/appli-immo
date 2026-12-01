@@ -33,6 +33,69 @@ Copier ce modèle pour chaque entrée, la plus récente en premier.
 
 ## Entrées
 
+### [2026-11-29] Bail en préavis sans date de fin : le job des échéances le saute chaque mois
+
+**Symptôme** : pour un bail au statut `preavis` dont `baux.date_fin` est
+vide (donnée incohérente : écriture à la main, retour arrière), le job
+mensuel lève « Bail en préavis sans date de fin. » et passe au bail
+suivant : aucune échéance n'est créée pour ce bail, mois après mois, sans
+signal dans l'application.
+
+**Contexte** : petites suites, commit 9 (réparation des préavis
+incohérents) ; prouvé par un test d'intégration.
+
+**Cause** : le job s'arrête au mois de `baux.date_fin` pour un bail en
+préavis ; sans date, il ne peut pas décider et refuse le bail entier.
+
+**Solution** : le bail apparaît sur la carte « Préavis à régulariser »
+(`9943769`) ; « Réparer le préavis » (`a09d573`, `271950d`) recrée les mois
+sautés (`echeancesSauteesACreer`, packages/core) : départ après la
+dernière échéance de loyer non archivée, mois déjà couverts sautés,
+plafond de 12 mois (409 au-delà), mois listés dans la confirmation avec
+l'avertissement « Elles seront créées impayées : rapprochez les paiements
+déjà reçus pour ces mois. ».
+
+**Fichiers concernés** : `packages/core/src/baux/preavis.ts`,
+`apps/backend/src/baux/preavis.service.ts`,
+`apps/desktop/src/renderer/src/patrimoine/PreavisSection.tsx`.
+
+**À surveiller** : tout chemin qui écrirait `statut = 'preavis'` sans
+`date_fin` (seul `PreavisService` le fait, avec la date).
+
+### [2026-11-28] Régularisation des charges : jour frontière compté dans deux bilans
+
+**Symptôme** : deux bilans consécutifs d'un même bail comptaient chacun
+les provisions et les dépenses du jour où l'un finit et l'autre commence
+(test : 80 € de provisions et 100 € de charges du jour anniversaire,
+comptés dans les deux bilans). Cas réel en base de dev : deux bilans
+manuels qui se chevauchent d'un jour (un versement, une dépense comptés
+deux fois).
+
+**Contexte** : petites suites, commit 7 ; défaut relevé par l'audit du
+2026-11-22, prouvé par un test d'intégration avant correction.
+
+**Cause** : bornes incluses des deux côtés (`gte`/`lte`) dans
+`calculerBilanPourBail`, alors que la période suivante reprenait LE jour
+de fin du bilan précédent (écran Charges et déclenchement automatique,
+anniversaire précédent → anniversaire du jour). La phrase « évite … tout
+double comptage » du dictionnaire de données était donc fausse.
+
+**Solution** (`7ecbca9`) : période suivante au lendemain de la fin du
+dernier bilan (`debutPeriodeRegularisationApres`, packages/core) ;
+déclenchement automatique jusqu'à la veille de l'anniversaire ;
+déclenchement manuel refusé (409) s'il chevauche un bilan existant ou si
+sa fin n'est pas au plus tard la veille (Paris). Les bilans déjà
+enregistrés ne sont pas corrigés (requêtes de contrôle passées en
+production avant le déploiement).
+
+**Fichiers concernés** : `packages/core/src/charges/periode-regularisation.ts`,
+`apps/backend/src/regularisation-charges/regularisation-charges.service.ts`,
+`apps/backend/src/taches/taches-job.service.ts`,
+`apps/desktop/src/renderer/src/charges/periode-par-defaut.ts`.
+
+**À surveiller** : toute nouvelle période calculée à partir d'un bilan
+(régularisation de sortie, `68997d2`, utilise la même fonction).
+
 ### [2026-11-08] pg_restore ne trouve pas le dump copié dans le conteneur — Git Bash convertit les chemins commençant par /
 
 **Symptôme** : pendant la bascule de la base de dev de PostgreSQL 16 à 17.11, `docker compose cp` copie bien le dump dans `/tmp/avant_pg17.dump` du conteneur, mais `docker compose exec -T postgres pg_restore … /tmp/avant_pg17.dump` échoue (code de sortie 1) : `pg_restore: error: could not open input file "C:/Users/jimmy/AppData/Local/Temp/avant_pg17.dump": No such file or directory`.

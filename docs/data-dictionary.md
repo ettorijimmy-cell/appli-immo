@@ -8,6 +8,73 @@ Règles communes à toutes les tables métier : `id` (UUID v7), `created_at`,
 `updated_at`, `updated_by`, `version`, `archived_at` (nullable). Aucune ligne
 n'est jamais supprimée physiquement.
 
+## Règles transverses des petites suites (2026-11-22 au 2026-12-01)
+
+Commits `ce981f9` à `68997d2` ; détail dans `docs/backlog.md`, section
+« Petites suites ».
+
+**Montants saisis** (`81fdd6c`, décision 3) : chaque champ de montant d'un
+DTO passe par le décorateur `MontantSaisi` (backend), qui applique la
+règle pure `verifierMontantSaisi` (packages/core) : virgule ou point,
+deux décimales au plus (refus, jamais d'arrondi), plafond de la colonne
+(99 999 999,99 € ; 9 999 999 999,99 € pour `bien.valeur_acquisition`),
+message en français qui nomme le champ. Strictement > 0 : versement,
+échéance (création et modification), montant d'origine d'un
+remboursement, loyer mensuel, nouveau loyer d'une révision, dépense. >= 0 :
+montant remboursé (0 € seulement pour une retenue totale sur dépôt de
+garantie ; un remboursement de trop-perçu est > 0), provisions, dépôt de
+garantie, honoraires, loyer de référence, énergie, valeurs du bien,
+montants de sinistre, lignes de l'annexe 1, montants des candidats,
+provision conservée de `bail_sortie`. Aucune contrainte CHECK en base pour
+l'instant (chantier séparé).
+
+**Fiches archivées** (`fad604e`) : une fiche archivée est en lecture
+seule. Archiver une fiche déjà archivée → 409 « Déjà archivé le
+JJ/MM/AAAA. » (« Déjà annulé le … » pour un versement) ; la modifier → 409
+« Cette fiche est archivée : elle ne peut plus être modifiée. » ; aucune
+écriture dans les deux cas. La condition `archived_at IS NULL` est dans
+l'UPDATE lui-même (`mettreAJourFicheNonArchiveeAvecAudit`, packages/db).
+Le contrôle d'appartenance (404) passe toujours avant. Exceptions laissées
+telles quelles : date d'effet du congé d'un rattachement retiré ; fiches
+enfants d'une fiche archivée.
+
+**Aucune création sous un parent archivé** (`2063880`) : appartement
+dans un bien archivé, bien dans une SCI archivée, bail (même brouillon)
+sur un appartement archivé → 409, message qui invite à désarchiver
+d'abord. Archivage d'un bien refusé (409) s'il a un bail actif ou en
+préavis ou des appartements non archivés ; d'une SCI, s'il reste un bail
+actif ou en préavis sur ses biens ou des biens non archivés.
+
+**Désarchivage** (`9f7a609`) : `POST /<ressource>/:id/desarchiver` pour
+SCI, bien, appartement, équipement, candidat, sinistre, événement du
+calendrier, locataire, contact — jamais bail, paiement, versement,
+remboursement, document, état des lieux, préavis. Ordre : 404
+d'appartenance → 409 « Cette fiche n'est pas archivée. » → 409 si le parent
+est archivé (parent relu en `FOR KEY SHARE`, message qui le nomme ;
+parents : bien ← SCI, appartement ← bien, équipement ← appartement,
+candidat ← appartement visé, sinistre et événement ← bien ou appartement ;
+un lien vers un contact, un candidat ou un sinistre archivé ne bloque pas)
+→ UPDATE conditionnel. Jamais de cascade. Statut rétabli : SCI `active`,
+bien `actif`, appartement `vacant` (409 « Cet appartement a un bail actif
+ou en préavis : il ne peut pas être désarchivé au statut « vacant ».
+Résiliez d'abord ce bail, puis désarchivez l'appartement. » s'il en a un),
+locataire `actif` s'il a un lien `bail_locataires` non retiré vers un bail
+actif ou en préavis, sinon `ancien` s'il a déjà eu un lien (retiré
+compris), sinon `actif` ; autres fiches : statut inchangé. Trace
+`journal_audit` (action `modification`, `donnees_apres.action` =
+`desarchivage`).
+
+**Ordre des verrous** (`dae6cc5`, `2063880`) : toutes les écritures
+financières sur une échéance (ajout et annulation de versement, création
+de remboursement lié, modification et archivage d'échéance, résiliation,
+préavis et sa réparation, job des échéances, activation, sortie du
+locataire) prennent d'abord le verrou de la ligne du bail
+(`SELECT … FOR UPDATE`), puis l'appartement (activation, résiliation) ou
+l'échéance. L'archivage d'un appartement, d'un bien ou d'une SCI ne
+verrouille que sa propre ligne (`FOR UPDATE`) ; les créations et les
+désarchivages lisent leur parent en `FOR KEY SHARE` (même verrou que la
+clé étrangère).
+
 ## organisations
 | Champ | Type | Description |
 |---|---|---|
@@ -232,8 +299,8 @@ l'existence du bail compte, jamais le chemin par lequel il y est arrivé.
 | provisions_charges | decimal, nullable | Provisions mensuelles pour charges, en plus du loyer HC. `null` traité comme `0` dans tout calcul (jamais de distinction "pas de charges" vs "charges non renseignées" au niveau calcul, seulement au niveau saisie) |
 | jour_echeance | integer, nullable, 1-28 | Jour du mois auquel une échéance de loyer **récurrente** (2e mois et suivants) tombera, une fois le job du Module 6 construit. **N'a aucun effet sur la première échéance** (ni son montant, ni sa date d'exigibilité — voir décision ci-dessous) : c'est précisément la confusion qui causait le bug d'origine (échéance d'entrée calculée sur le jour d'activation au lieu de `date_debut`). Borné à 28 pour rester valide sur tous les mois. Renseignable progressivement comme `loyer_mensuel`/`depot_garantie`, mais **obligatoire pour activer** un bail (`BauxService.activer()` refuse si `null`) — uniquement pour ne jamais activer un bail qui ne pourrait plus jamais être facturé une fois le Module 6 construit, pas pour la première échéance elle-même |
 | date_signature | date, nullable | Date de signature du bail, distincte de `date_debut` (un bail est souvent signé plusieurs semaines avant sa prise d'effet). Modifiable via `CreateBailDto`/`UpdateBailDto`, contrairement à `date_activation`/`date_resiliation`. Sert de référence pour déterminer le régime de clause résolutoire applicable (décret n° 2026-596, la loi parle de contrats "conclus" à telle date) et pour la mention "Fait à..., le" du document généré — **repli documenté sur `date_debut`** tant qu'elle n'est pas renseignée (baux créés avant l'introduction de ce champ, migration 0018, ou simplement pas encore saisie) |
-| date_activation | date, nullable | Posée une seule fois par `BauxService.activer()`, jamais modifiée ensuite (absente d'`UpdateBailDto`). Trace historique du moment administratif de l'activation — **n'entre plus dans aucun calcul financier** (ni la première échéance, ni la résiliation, voir décisions ci-dessous). `null` pour les baux passés à `actif` avant l'introduction de cette colonne (migration 0007, sans backfill) |
-| date_resiliation | timestamp with time zone, nullable | Posée une seule fois par `BauxService.resilier()`, jamais modifiée ensuite (absente d'`UpdateBailDto`) — même principe d'immutabilité que `date_activation`. **N'entre dans aucun calcul financier** : sert uniquement au frontend (`BailActuelTab`) pour identifier, parmi **plusieurs baux résiliés sur un même appartement** (historique de locataires successifs), celui qui vient d'être résilié à l'instant, afin d'y donner accès au dépôt de garantie et aux remboursements (section "versements & remboursements" ci-dessous). Timestamp (pas une simple date) : contrairement à `date_fin` (date métier de fin d'occupation), qui peut coïncider entre deux baux différents et ne départage donc pas de façon fiable, `date_resiliation` est toujours strictement croissante d'une résiliation à l'autre. `null` pour les baux résiliés avant l'introduction de cette colonne (migration 0013, sans backfill) — **repli explicite sur `updated_at` pour ces seuls cas legacy**, jamais la méthode de tri normale (bug réel constaté : sans tri du tout, un ordre de scan SQL non garanti pouvait faire apparaître le bail résilié d'un ancien locataire à la place de celui qu'on venait de résilier) |
+| date_activation | date, nullable | Posée une seule fois par `BauxService.activer()`, jamais modifiée ensuite (absente d'`UpdateBailDto`). Trace historique du moment administratif de l'activation — **n'entre plus dans aucun calcul financier** (ni la première échéance, ni la résiliation, voir décisions ci-dessous). Sert, avec `date_resiliation`, à choisir le bail du précédent locataire pour la mention du loyer précédent (art. 3) du bail généré : un bail n'est retenu que si l'une des deux est renseignée (seuls `activer()` et `resilier()` les posent, jamais un brouillon ; `a2aadb2`). `null` pour les baux passés à `actif` avant l'introduction de cette colonne (migration 0007, sans backfill) |
+| date_resiliation | timestamp with time zone, nullable | Posée une seule fois par `BauxService.resilier()`, jamais modifiée ensuite (absente d'`UpdateBailDto`) — même principe d'immutabilité que `date_activation`. **N'entre dans aucun calcul financier**. Sert au backend pour le bail du précédent locataire (mention art. 3 du bail généré, `a2aadb2`) : retenu si `date_activation` OU `date_resiliation` est renseignée, tri `date_fin` décroissante puis `date_resiliation` décroissante (un bail sans `date_resiliation` passe en dernier à date de fin égale) ; trou connu : bail activé avant la migration 0007 ET résilié avant la 0013, jamais retenu. Sert aussi au frontend (`BailActuelTab`) pour identifier, parmi **plusieurs baux résiliés sur un même appartement** (historique de locataires successifs), celui qui vient d'être résilié à l'instant, afin d'y donner accès au dépôt de garantie et aux remboursements (section "versements & remboursements" ci-dessous). Timestamp (pas une simple date) : contrairement à `date_fin` (date métier de fin d'occupation), qui peut coïncider entre deux baux différents et ne départage donc pas de façon fiable, `date_resiliation` est toujours strictement croissante d'une résiliation à l'autre. `null` pour les baux résiliés avant l'introduction de cette colonne (migration 0013, sans backfill) — **repli explicite sur `updated_at` pour ces seuls cas legacy**, jamais la méthode de tri normale (bug réel constaté : sans tri du tout, un ordre de scan SQL non garanti pouvait faire apparaître le bail résilié d'un ancien locataire à la place de celui qu'on venait de résilier) |
 | travaux_realises | text, nullable | Mention obligatoire du contrat-type ("travaux effectués depuis le dernier bail") — texte libre par nature, aucun vocabulaire fermé possible côté décret. Modifiable via `UpdateBailDto`, contrairement à `date_activation`/`date_resiliation` (docs/backlog.md, section "Édition d'un bail") |
 | honoraires_bailleur, honoraires_locataire | decimal, nullable (les deux) | Section IX du contrat-type ("Honoraires de location"). Rattachés au bail, pas à la SCI/organisation : un même bailleur peut ou non recourir à un professionnel selon la location. Les deux `null` → section affichée "néant" dans le document généré. Sans objet dans l'usage actuel (particulier/SCI gérant en direct), prêt sans changement de code le jour où un professionnel intervient |
 | trimestre_reference_revision | integer, nullable, 1-4 | Trimestre IRL de référence de la clause d'indexation (Module Tâches, Étape 5, 2026-08-30) — propre à chaque contrat, **non déductible automatiquement de façon fiable**, jamais deviné en silence : `null` tant que non renseigné explicitement, aucune révision de loyer générée pour ce bail dans ce cas. `CHECK` en base (`baux_trimestre_reference_revision_valide`) en plus de la validation applicative |
@@ -460,6 +527,35 @@ Garanties portées par la base (triggers posés à la main dans la migration
 unique partiel `bail_preavis_actif_unique` : un seul préavis actif par bail ;
 index `bail_preavis_historique_idx` sur `bail_id`.
 
+**Cohérence contrôlée par la carte « Préavis à régulariser »**
+(`GET /tableau-de-bord/preavis-a-regulariser`, `9943769`, 2026-11-28) : un
+bail est en préavis si et seulement s'il a une ligne active, et
+`baux.date_fin` = sa `date_fin`. Motifs calculés par
+`classerPreavisARegulariser` (packages/core) : « préavis incohérent »
+(prioritaire ; forme 1 sans préavis actif, forme 2 dates divergentes,
+forme 3 préavis resté ouvert hors préavis) et « préavis échu » (lendemain
+de la date de fin, bail en préavis cohérent). Pas de type d'alerte ni de
+tâche ; un bail sort de la liste à la résiliation ou quand les données
+redeviennent cohérentes.
+
+**Réparation d'un préavis incohérent** (`POST /baux/:id/preavis/reparer`,
+`a09d573` et `271950d`, 2026-11-29/30) : ordre 404 → 400 → verrou du
+bail → reclassement (409 si la forme ou une date vue à l'écran a changé).
+Forme 1 : nouvelle ligne (date de fin d'origine reprise de la dernière
+ligne archivée). Forme 2 : `baux.date_fin` alignée (2a), ou ligne archivée
+`corrige` et nouvelle ligne à la date du bail (2b). Forme 3 : clôture avec
+`annule` (bail actif ou brouillon) ou `resilie` (résilié ; archivé si
+`date_resiliation`) ; sur un bail **actif**, échéances réalignées comme une
+annulation. Mois sautés pendant une date de fin vide recréés
+(`echeancesSauteesACreer`), plafond de 12 créations ; refus en cas de
+révision de loyer pendant la période (Q8/Q9) ou d'une échéance payée
+datée après la nouvelle fin quand la réparation crée un mois (Q10).
+Aperçu en lecture seule `POST /baux/:id/preavis/reparer/apercu` ; la
+réparation reçoit la liste vue (`echeancesACreerVues`) et répond 409 « Les
+échéances à créer ont changé depuis l'affichage : rechargez la fiche. » si
+elle a changé. Trace d'audit `reparation` (échéances créées). Aucune
+nouvelle valeur d'enum.
+
 ## bail_sortie
 Sortie du locataire : remise des clés et restitution du dépôt de garantie
 (2026-11-30, migration 0080, petites suites, commit 11, décisions de Jimmy
@@ -510,9 +606,35 @@ date limite (décisions 11.12 à 11.14), total arrondi au centime supérieur.
 Loyer non renseigné : délais et montants calculés, seule la majoration est
 retirée (message). Situation incalculable (donnée devenue incohérente) :
 message affiché, jamais d'erreur 500.
-Carte calculée « Dépôts à restituer » au tableau de bord
-(`GET /tableau-de-bord/depots-a-restituer`, décision 11.16) : une anomalie
+Carte calculée « Sorties à régulariser » au tableau de bord
+(`GET /tableau-de-bord/sorties-a-regulariser`, décision 11.16, élargie et
+renommée au commit 8, `68997d2`) : une ligne par bail tant qu'une
+restitution est due OU qu'une régularisation des charges de sortie est à
+faire (`{ restitution, regularisationCharges, anomalie }`) ; une anomalie
 garde la ligne (date limite et message), jamais retirée en silence.
+
+**Régularisation des charges de sortie** (`68997d2`, décisions de Jimmy
+du 2026-12-01) : champ `regularisationCharges` de `GET /baux/:id/sortie`,
+calculé par `regularisationSortieAFaire` (packages/core), jamais stocké,
+sans tâche ni type :
+- rien sans sortie active (bail résilié sans remise des clés saisie) ni
+  sans date de fin ;
+- `sans_provisions` si le bail n'a jamais eu de provisions
+  (`bailAEuDesProvisions` : `baux.provisions_charges` > 0, ou une échéance
+  de loyer non archivée à part de charges figée > 0, ou une échéance
+  `charges` non archivée de montant > 0 — mêmes échéances que le calcul
+  du bilan ; une échéance de loyer sans décomposition ne compte pas) ;
+- `a_faire` tant que le dernier bilan du bail est absent ou antérieur à
+  `baux.date_fin` : période du lendemain du dernier bilan (ou du début du
+  bail) à la date de fin, avec la date limite de restitution du dépôt ;
+  nature « provisoire » en immeuble collectif avec une provision conservée
+  (et sans solde immédiat convenu), « unique » sinon ;
+- `definitive_a_faire` (immeuble collectif avec provision, bilan
+  provisoire fait) tant que le solde du dépôt n'est pas réglé : la
+  régularisation définitive se saisit comme solde du dépôt (remboursement
+  existant), au plus tard un mois après l'approbation des comptes, ou
+  « Date d'approbation des comptes à saisir » ;
+- `faite` sinon (calculer le bilan suffit à fermer le signalement).
 
 Garanties portées par la base (posées à la main dans la migration 0080) :
 aucune suppression ni vidage (triggers `BEFORE DELETE` et
@@ -782,7 +904,7 @@ plutôt que d'édition a posteriori.
 | Champ | Type | Description |
 |---|---|---|
 | categorie | enum `depense_categorie` | `frais_gestion` \| `assurance` \| `reparation_entretien` \| `impots_taxes` \| `charges_copropriete` \| `interets_emprunt` \| `autre` — mappe directement les groupes du Plan Comptable Général alimentant le tableau VII (Annexe 1, revenus fonciers) du formulaire 2072, pas une nomenclature arbitraire |
-| montant | decimal | **Toujours positif** — `CreateDepenseDto` rejette explicitement un signe négatif (`@Matches`, revue financial-logic-reviewer, 2026-09-07). Attention : `parserReleveCsv` (packages/core) renvoie une ligne de débit en montant **négatif** (convention du rapprochement bancaire, `paiements`/`versements`) — domaine différent, jamais la même convention de signe. `ImportCsvDepensesView` applique `valeurAbsolueMontant` (packages/core) avant tout appel `POST /depenses` pour cette raison |
+| montant | decimal | **Strictement positif** — `CreateDepenseDto`, décorateur `MontantSaisi` (décision 3 des petites suites, `81fdd6c` ; une dépense à 0 € est refusée). Attention : `parserReleveCsv` (packages/core) renvoie une ligne de débit en montant **négatif** (convention du rapprochement bancaire, `paiements`/`versements`) — domaine différent, jamais la même convention de signe. `ImportCsvDepensesView` applique `valeurAbsolueMontant` (packages/core) avant tout appel `POST /depenses` pour cette raison |
 | date_depense | date | |
 | libelle | text | |
 | recuperable | boolean, NOT NULL, défaut `false` | **Module Régularisation des charges, Sous-commit E (2026-10-03).** Récupérable auprès du locataire au sens du décret n° 87-713 du 26 août 1987 — dépend de la **nature précise** de la dépense, jamais de `categorie` : une même catégorie PCG peut contenir une charge récupérable et une non récupérable (ex. `reparation_entretien` : réparation courante récupérable vs grosse réparation non récupérable). Aucun mapping automatique catégorie → récupérable n'est fiscalement fiable, d'où cet indicateur saisi dépense par dépense, jamais déduit. Défaut à `false` (décision actée) : une dépense non cochée explicitement n'entre jamais dans le bilan de régularisation. **Aucun impact sur la déductibilité fiscale** (Annexe 1/2044) — une charge reste déductible l'année de son paiement quelle que soit sa récupérabilité locative, `FiscaliteService` ne filtre jamais sur ce champ (voir section "Répartition des charges..." plus bas pour la preuve par test) |
@@ -1423,6 +1545,29 @@ itération (pas de vue annuelle — composant substantiellement différent,
 itération future si le besoin se confirme).
 
 ## versements & remboursements — décisions de conception (chantier terminé)
+
+**Compléments des petites suites (2026-11-22 au 2026-12-01)** :
+- une échéance archivée n'accepte ni versement (rapprochement CSV compris)
+  ni remboursement lié (409) ; son statut n'est plus jamais recalculé ; un
+  remboursement sur un **bail** archivé reste permis (`dae6cc5`) ;
+  l'annulation d'un versement resté actif sur une échéance archivée (cas
+  hérité) reste permise et ne touche pas l'échéance ;
+- le plafond « total remboursé ≤ reçu » d'une échéance est vérifié sous le
+  verrou du bail au moment de l'insertion (`dae6cc5`) ;
+- `montant_rembourse` > 0 pour un `trop_percu`, >= 0 pour un
+  `depot_garantie` (0 € = retenue totale, motif et justificatif exigés ;
+  `81fdd6c`) ;
+- annuler un versement est refusé (409) s'il ferait dépasser le total
+  remboursé lié à l'échéance au-delà du reçu restant (« archivez d'abord le
+  remboursement ») ; une échéance qui porte des remboursements actifs
+  n'est pas archivable (409, `a2aadb2`) ; un remboursement archivé ne
+  compte plus (reste à rembourser, plafond, carte « Remboursements en
+  attente »), son justificatif reste en stockage ; les remboursements
+  restent visibles et archivables depuis la fiche du bail (tout statut) et
+  « Historique des baux » (`1b49f31`) ;
+- motif `provision_immeuble_collectif` et définition de « réglé » au
+  locataire : voir section `bail_sortie` et « Motif de retenue » ci-dessous
+  (`5fe49ba`).
 
 Corrige la limite ci-dessus (versements multiples non représentables) et
 modélise pour la première fois le remboursement (trop-perçu à la
@@ -2103,8 +2248,13 @@ depuis le job planifié).
 `TachesJobService.genererTachesRegularisationCharges(dateReference)`** :
 même pattern "date anniversaire" que `genererTachesRevisionLoyer` (mois/jour
 de `baux.dateDebut` comparé à `dateReference`, bail `actif` uniquement).
-Calcule le bilan sur la période écoulée (anniversaire précédent →
-anniversaire du jour) ; crée une tâche `type='regularisation_charges'`,
+Calcule le bilan sur la période écoulée : de l'anniversaire précédent
+(inclus) à la **veille** de l'anniversaire (incluse), bornes incluses des
+deux côtés ; si un bilan déjà enregistré couvre une partie de cette année,
+la période reprend au lendemain de sa fin, et rien n'est calculé si l'année
+est déjà couverte (`7ecbca9`, jour frontière ; `periode_recurrence` au
+format `2025-03-15_2026-03-14`). Le job relit le statut du bail sous son
+verrou ; crée une tâche `type='regularisation_charges'`,
 `origine='planifiee'` **uniquement si `sens='faveur_proprietaire'`** — rien
 n'est créé si `faveur_locataire`/`equilibre` (affichage seul, décision
 produit explicite). Résout la notification au moment de la génération (même
@@ -2190,13 +2340,22 @@ période inchangée). Effet de bord : `resoudreDepuisBail` (résolution de
 quand `sens='faveur_proprietaire'` — un bail non résolvable (appartement/
 bien introuvable) est donc rejeté de façon uniforme quel que soit le sens,
 là où il pouvait auparavant retourner silencieusement un résultat sans
-tâche pour `faveur_locataire`/`equilibre`. Un second déclenchement manuel
-sur la même période persiste une **deuxième** ligne de bilan (le calcul a
-réellement été refait) sans jamais dupliquer la tâche.
+tâche pour `faveur_locataire`/`equilibre`. Depuis `7ecbca9`
+(2026-11-28), un déclenchement manuel dont la période **chevauche** un bilan
+existant du même bail est refusé (409, message avec la période du bilan et
+la date de reprise, lendemain du dernier bilan), ainsi qu'une fin qui
+n'est pas au plus tard la veille (Paris) : « La fin de période doit être au
+plus tard hier (JJ/MM/AAAA) : les versements et dépenses du jour peuvent
+encore être saisis. » Ordre : 404 d'appartenance → refus → calcul. Dates
+au format AAAA-MM-JJ strict (400 sinon).
 
-**Limite connue, non bloquante (revue financial-logic-reviewer,
-2026-10-05)** : l'INSERT de la tâche et l'INSERT du bilan ne sont PAS
-enveloppés dans une transaction commune. Un `this.db.transaction(...)`
+**Limite levée le 2026-11-28 (`7ecbca9`)** : contrôle et enregistrement
+(bilan et tâche) se font désormais sous la transaction du verrou du bail,
+l'insertion de la tâche sous point de sauvegarde ; le déclenchement
+automatique passe lui aussi sous ce verrou. Un bilan n'enregistre pas son
+auteur (`updated_by` vide). Limite d'origine (revue financial-logic-reviewer,
+2026-10-05), pour mémoire : l'INSERT de la tâche et l'INSERT du bilan
+n'étaient PAS enveloppés dans une transaction commune. Un `this.db.transaction(...)`
 naïf casserait la récupération déjà en place sur l'INSERT concurrent
 (`estViolationIndexRegularisationActiveUnique`) : Postgres passe toute la
 transaction en état "aborted" après une violation de contrainte, ce qui
@@ -2214,8 +2373,8 @@ lecture seule, ne déclenche jamais aucun calcul ni création de tâche
 (contrairement à la méthode ci-dessus). Trié par `periode_fin` puis
 `created_at` décroissants : « le plus récent » reflète la période la plus
 proche d'aujourd'hui, pas forcément le dernier calcul effectué dans le
-temps (un recalcul manuel d'une période passée reste possible sans
-remonter artificiellement en tête de liste).
+temps (depuis `7ecbca9`, un recalcul d'une période déjà couverte est refusé
+s'il la chevauche).
 
 **`GET /baux/:id/regularisation-charges/historique`**
 (`BauxRegularisationChargesController.historique`, même contrôleur que
@@ -2229,8 +2388,12 @@ docs/app-spec.md) :
 - Sélecteur de bail : liste simple (pas de composant de sélection de bail
   réutilisable existant dans le projet — même pattern ad hoc que
   `FinancesListView`/`TransactionsView`), limitée aux statuts `actif`,
-  `preavis` et `resilie` (jamais `brouillon`, sans mouvement possible ; ni
-  `archive`, déjà définitivement traité) — `resilie` reste inclus
+  `preavis` et `resilie` (jamais `brouillon`, sans mouvement possible), plus
+  les baux `archive` qui ont une sortie du locataire active (`68997d2` :
+  un bail résilié peut être archivé avant sa régularisation de sortie ;
+  sorties lues par l'API, erreur affichée si une lecture échoue). Bail
+  présélectionné par `/charges?bailId=…` (lien « Ouvrir l'écran Charges »)
+  s'il est dans la liste — `resilie` reste inclus
   volontairement : un départ anticipé de locataire déclenche justement le
   calcul final APRÈS la résiliation. Libellés construits via
   `chargerContexteBail`/`creerCachesContexteBail` (réutilisés depuis
@@ -2244,15 +2407,17 @@ docs/app-spec.md) :
   bilan maintenant » → `POST /baux/:id/regularisation-charges` avec les
   valeurs courantes de ces deux champs (telles qu'éditées, pas forcément
   les valeurs par défaut).
-  - `periodeDebut` par défaut : fin de la dernière période déjà couverte
-    par un bilan (quel que soit son sens — une période en équilibre a
-    quand même été réellement couverte), ou le début du bail si aucun
-    bilan n'existe encore. Reprendre exactement où le dernier calcul s'est
-    arrêté évite tout angle mort (mois jamais couverts) et tout double
-    comptage (période recouvrante).
-  - `periodeFin` par défaut : `bail.dateFin` si le bail a été résilié
-    (posée une seule fois par `BauxService.resilier()`), sinon la date du
-    jour. **Jamais "aujourd'hui" sans condition** : `calculerBilanPourBail`
+  - `periodeDebut` par défaut : **lendemain** de la fin de la dernière
+    période déjà couverte par un bilan (quel que soit son sens — une
+    période en équilibre a quand même été réellement couverte), ou le
+    début du bail si aucun bilan n'existe encore
+    (`debutPeriodeRegularisationApres`, packages/core). Bornes incluses des
+    deux côtés : avant `7ecbca9` (2026-11-28), la période reprenait LE jour
+    de fin du bilan précédent, compté alors dans les deux bilans (voir
+    `docs/error-log.md`). Si tout est déjà régularisé, un message remplace
+    le formulaire.
+  - `periodeFin` par défaut : `bail.dateFin` si elle est antérieure à hier,
+    sinon hier (Paris) — le serveur refuse une fin à partir d'aujourd'hui. **Jamais "aujourd'hui" sans condition** : `calculerBilanPourBail`
     filtre les charges par `appartementId`, pas par `bailId` — si un
     nouveau locataire occupe déjà le même logement, couvrir jusqu'à
     aujourd'hui inclurait à tort ses propres charges dans la régularisation

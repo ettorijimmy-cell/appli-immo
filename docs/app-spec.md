@@ -121,6 +121,53 @@ Périmètre fonctionnel du MVP :
   automatique
 - Tableau de bord, navigation à 6 entrées + palette de commandes (Ctrl+K)
 
+### 4bis. Compléments des petites suites (2026-11-22 au 2026-12-01)
+
+Écrans et comportements ajoutés après l'audit du 2026-11-22 (règles et
+messages : `docs/data-dictionary.md`, « Règles transverses des petites
+suites » ; suivi : `docs/backlog.md`, « Petites suites ») :
+
+- **Archivage et désarchivage** : une fiche archivée est en lecture seule
+  (mention « Fiche archivée » à la place de Modifier). Neuf fiches ont un
+  bouton « Désarchiver » avec confirmation (SCI, bien, appartement,
+  équipement, candidat, sinistre, événement, locataire, contact) ; bail,
+  paiement, versement, remboursement, document, état des lieux et préavis
+  ne se désarchivent jamais. Un bien ou une SCI ne s'archive pas tant
+  qu'il reste un bail en cours ou des fiches enfants actives.
+- **Tableau de bord** : deux cartes calculées, masquées si vides, sans
+  type d'alerte ni tâche :
+  - « Préavis à régulariser » : préavis échus non résiliés et préavis
+    incohérents, lien vers le bail concerné ;
+  - « Sorties à régulariser » : dépôt de garantie à restituer (date
+    limite, majoration indicative) et régularisation des charges de sortie
+    à faire, avec les liens « Ouvrir » (fiche du bail) et « Ouvrir l'écran
+    Charges ».
+- **Fiche du bail** :
+  - « Réparer le préavis » pour un préavis incohérent (confirmation qui
+    décrit ce qui sera écrit, échéances créées listées) ;
+  - section « Sortie du locataire » (bail en préavis ou résilié) : remise
+    des clés (mode, date — « date de réception » pour une lettre
+    recommandée, avec l'aide « en cas de doute, retenez la plus
+    ancienne » —, état des lieux de sortie déclaré, nouvelle adresse
+    préremplie depuis l'état des lieux, provision et approbation des
+    comptes en immeuble collectif) ; résumé avec la date limite de
+    restitution et la phrase de l'art. 22 ; majoration « indicatif »,
+    jamais enregistrée ; bouton « Restituer le dépôt » qui préremplit le
+    formulaire de remboursement ; signalement « Régularisation des charges
+    de sortie à faire (période du … au …) » ;
+  - remboursements visibles et archivables quel que soit le statut du
+    bail, et depuis « Historique des baux ».
+- **Écran Charges** : période proposée du lendemain du dernier bilan à la
+  date de fin du bail (au plus tard hier) ; calcul refusé s'il chevauche un
+  bilan ou finit aujourd'hui ou plus tard ; bail présélectionné par le lien
+  « Ouvrir l'écran Charges » ; baux archivés proposés s'ils ont une sortie
+  du locataire active.
+- **Montants** : toute saisie de montant est contrôlée par le serveur
+  (deux décimales au plus, bornes par champ), dont le message s'affiche
+  dans le formulaire.
+
+Questions juridiques encore ouvertes : `docs/questions-adil-sortie-et-preavis.md`.
+
 ## 5. Explicitement hors périmètre MVP
 
 - Calcul et régularisation de charges (Module 6)
