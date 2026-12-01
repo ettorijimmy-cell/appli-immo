@@ -55,14 +55,18 @@ export type RemboursementMotifRetenue =
   | "reparations_locatives_non_effectuees"
   | "charges_impayees"
   | "loyers_impayes"
-  | "autre";
+  | "autre"
+  | "provision_immeuble_collectif";
 
 export const REMBOURSEMENT_MOTIFS_RETENUE: { value: RemboursementMotifRetenue; libelle: string }[] = [
   { value: "degradation_locative", libelle: "Dégradation locative" },
   { value: "reparations_locatives_non_effectuees", libelle: "Réparations locatives non effectuées" },
   { value: "charges_impayees", libelle: "Charges impayées" },
   { value: "loyers_impayes", libelle: "Loyers impayés" },
-  { value: "autre", libelle: "Autre" }
+  { value: "autre", libelle: "Autre" },
+  // Petites suites, commit 11, décision 11.9 : justificatif obligatoire ;
+  // montant égal à la provision enregistrée dans la sortie du locataire.
+  { value: "provision_immeuble_collectif", libelle: "Provision immeuble collectif (art. 22)" }
 ];
 
 export interface Remboursement {

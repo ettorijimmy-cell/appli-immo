@@ -5,6 +5,7 @@ import { AccesRapidesView } from "../tableau-de-bord/AccesRapidesView";
 import { getRevenusLocatifs, type RevenusLocatifs } from "../tableau-de-bord/api";
 import { CartesSyntheseView } from "../tableau-de-bord/CartesSyntheseView";
 import { ChecklistDocumentaireCard } from "../tableau-de-bord/ChecklistDocumentaireCard";
+import { DepotsARestituerCard } from "../tableau-de-bord/DepotsARestituerCard";
 import { DerniereSauvegardeView } from "../tableau-de-bord/DerniereSauvegardeView";
 import { EnTeteView } from "../tableau-de-bord/EnTeteView";
 import { PreavisARegulariserCard } from "../tableau-de-bord/PreavisARegulariserCard";
@@ -31,6 +32,7 @@ export function TableauDeBordPage(): React.JSX.Element {
 
       <EnTeteView />
       <PreavisARegulariserCard />
+      <DepotsARestituerCard />
       <RemboursementsEnAttenteView />
       <ChecklistDocumentaireCard />
       <CartesSyntheseView />

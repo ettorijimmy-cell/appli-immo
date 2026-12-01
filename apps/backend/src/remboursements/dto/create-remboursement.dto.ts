@@ -8,7 +8,12 @@ const REMBOURSEMENT_MOTIFS_RETENUE = [
   "reparations_locatives_non_effectuees",
   "charges_impayees",
   "loyers_impayes",
-  "autre"
+  "autre",
+  // Provision conservée sur le dépôt, immeuble collectif (loi n° 89-462,
+  // art. 22, al. 5 ; petites suites, commit 11, décision 11.9) : justificatif
+  // obligatoire comme toute retenue, montant égal à la provision enregistrée
+  // dans la sortie du locataire (RemboursementsService.create()).
+  "provision_immeuble_collectif"
 ] as const;
 export type RemboursementMotifRetenue = (typeof REMBOURSEMENT_MOTIFS_RETENUE)[number];
 

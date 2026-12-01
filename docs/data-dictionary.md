@@ -460,6 +460,66 @@ Garanties portées par la base (triggers posés à la main dans la migration
 unique partiel `bail_preavis_actif_unique` : un seul préavis actif par bail ;
 index `bail_preavis_historique_idx` sur `bail_id`.
 
+## bail_sortie
+Sortie du locataire : remise des clés et restitution du dépôt de garantie
+(2026-11-30, migration 0080, petites suites, commit 11, décisions de Jimmy
+du même jour ; loi n° 89-462, art. 22, applicable au meublé par
+l'art. 25-3). **Hors publication et hors PowerSync**, lue et écrite par
+l'API uniquement (`/baux/:id/sortie`). Une ligne active par bail, corrigée
+en place avec contrôle de version, archivée sans désarchivage.
+**Rien de calculé n'est stocké** : date limite de restitution, plafond de la
+provision, date limite du solde et majoration sont recalculés à chaque
+lecture par packages/core (`baux/restitution-depot.ts`,
+`baux/restitution-depot-entrees.ts`). La majoration n'est qu'**indicative** :
+affichée, jamais écrite (décision 11.15).
+| Champ | Type | Description |
+|---|---|---|
+| bail_id | uuid, FK `baux` | |
+| organisation_id | uuid, FK `organisations` | Dénormalisé (scoping sans jointure), comme `bail_preavis` |
+| date_remise_cles | date, NOT NULL | Point de départ du délai de restitution. Pour une LRAR : date de réception, saisie librement (décision 11.1 ; à l'écran « en cas de doute, retenez la plus ancienne ») |
+| mode_remise_cles | enum `bail_sortie_mode_remise_cles`, NOT NULL | `main_propre` | `lrar` |
+| nouvelle_adresse_locataire | text, nullable | Préremplie à l'écran depuis `etats_des_lieux.nouvelle_adresse_locataire`, modifiable. Jamais copiée en clair dans `journal_audit` (seulement sa présence) |
+| adresse_transmise_le | date, nullable | Sert seulement à **signaler** que la majoration peut ne pas être due (al. 7, 2ᵉ phrase ; décision 11.2). CHECK `bail_sortie_adresse_transmise_avec_adresse` : jamais sans adresse |
+| etat_des_lieux_sortie | enum `bail_sortie_etat_des_lieux`, NOT NULL, défaut `non_renseigne` | `conforme` | `non_conforme` | `non_renseigne` — **déclaré** par Jimmy, jamais calculé. Délai d'un mois seulement si `conforme`, sinon deux mois (décision 11.6) |
+| provision_conservee | decimal(10,2), nullable | Immeuble collectif seulement (`bien.type_habitat = 'collectif'`, décision 11.7), au plus 20 % du dépôt **réellement reçu** (versements actifs des échéances `depot_garantie`, décision 11.8), plafond arrondi au centime inférieur. Contrôlé par le service sous le verrou du bail (une CHECK ne lit pas les versements). CHECK `bail_sortie_provision_positive` : ≥ 0 |
+| date_approbation_comptes_immeuble | date, nullable | Point de départ du délai du solde (un mois) ; vide : « Date d'approbation des comptes à saisir » (décision 11.10) |
+| solde_immediat_convenu | boolean, NOT NULL, défaut `false` | « les parties peuvent amiablement convenir de solder immédiatement l'ensemble des comptes » (al. 5). CHECK `bail_sortie_solde_immediat_sans_provision` : pas de provision dans ce cas |
+
+**Règles du service** (`SortieLocataireService`) : 404 si le bail n'est pas
+dans l'organisation ; puis, sous le verrou du bail (`SELECT … FOR UPDATE`),
+409 si le bail n'est ni en préavis ni résilié (enregistrer) ou ni en
+préavis, ni résilié, ni archivé (modifier : un bail archivé avant
+l'approbation des comptes doit pouvoir recevoir cette date), si
+une sortie active existe déjà (enregistrer), s'il n'y en a pas (modifier,
+archiver) ou si la version envoyée n'est plus la bonne (modifier) ; puis 400
+pour une saisie incohérente (remise des clés dans le futur ou avant le début
+du bail, date de transmission sans adresse, provision refusée par
+`verifierProvision`). L'archivage est permis quel que soit le statut du bail.
+
+**Situation de restitution** (lecture `GET /baux/:id/sortie`) : principal =
+dépôt reçu − provision, dû au plus tard à la remise + 1 ou 2 mois (même
+quantième, sinon dernier jour du mois, décision 11.5) ; solde = provision,
+dû un mois après l'approbation des comptes. « Réglé » = remboursé + retenues
+justifiées hors provision (remboursements `depot_garantie` non archivés) ;
+la date de règlement est le jour où le cumul atteint la somme due.
+Majoration indicative : 10 % du loyer hors charges en vigueur à la remise
+des clés (`baux.loyer_mensuel`, ou le « loyer avant » de la première
+révision prenant effet après la remise ; décision 11.11) par période
+mensuelle commencée en retard, la première commençant le lendemain de la
+date limite (décisions 11.12 à 11.14), total arrondi au centime supérieur.
+Loyer non renseigné : délais et montants calculés, seule la majoration est
+retirée (message). Situation incalculable (donnée devenue incohérente) :
+message affiché, jamais d'erreur 500.
+Carte calculée « Dépôts à restituer » au tableau de bord
+(`GET /tableau-de-bord/depots-a-restituer`, décision 11.16) : une anomalie
+garde la ligne (date limite et message), jamais retirée en silence.
+
+Garanties portées par la base (posées à la main dans la migration 0080) :
+aucune suppression ni vidage (triggers `BEFORE DELETE` et
+`BEFORE TRUNCATE`, fonction `bail_sortie_interdire_suppression`). Index
+unique partiel `bail_sortie_active_unique` : une seule sortie active par
+bail ; index `bail_sortie_historique_idx` sur `bail_id`.
+
 ## bail_locataires
 Table de liaison pour gérer la colocation.
 | Champ | Type | Description |
@@ -1478,6 +1538,16 @@ décisions tranchées avec l'utilisateur avant tout code.
   `reparations_locatives_non_effectuees` (même fondement juridique : entretien
   courant à la charge du locataire, pas une dégradation) plutôt qu'une valeur
   séparée.
+- **`provision_immeuble_collectif`** (ajouté le 2026-11-30, migration 0080,
+  petites suites, commit 11, décision 11.9) : provision conservée sur le
+  dépôt en immeuble collectif (art. 22, al. 5). Justificatif obligatoire
+  comme toute retenue ; la provision doit d'abord être enregistrée dans
+  `bail_sortie` (409 sinon) et la retenue lui être égale (400 sinon). Saisie :
+  restitution provisoire (`montant_origine` = reçu, `montant_rembourse` =
+  reçu − provision), puis solde en second remboursement de
+  `montant_origine` = provision. Cette retenue n'est **pas** comptée comme
+  réglée au locataire (le solde reste dû) ; toute autre retenue justifiée
+  l'est.
 - **Pièce jointe : 4 colonnes dédiées sur `remboursements`**
   (`piece_justificative_chemin/nom_fichier/mime_type/taille_octets`), pas une
   7e cible sur le lien polymorphe `documents`. Choix délibéré : relation 1:1

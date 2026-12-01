@@ -561,6 +561,13 @@
       "when": 1794758295813,
       "tag": "0079_left_raza",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796061893687,
+      "tag": "0080_soft_gargoyle",
+      "breakpoints": true
     }
   ]
 }

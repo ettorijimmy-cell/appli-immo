@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CreateAppartementDto } from "../appartements/dto/create-appartement.dto";
 import { UpdateAppartementDto } from "../appartements/dto/update-appartement.dto";
 import { CreateBailDto } from "../baux/dto/create-bail.dto";
+import { EnregistrerSortieDto, ModifierSortieDto } from "../baux/dto/sortie-locataire.dto";
 import { UpdateBailDto } from "../baux/dto/update-bail.dto";
 import { CreateBienDto } from "../bien/dto/create-bien.dto";
 import { UpdateBienDto } from "../bien/dto/update-bien.dto";
@@ -47,6 +48,8 @@ const CAS: CasMontant[] = [
   // >= 0
   { dto: CreateRemboursementDto, champ: "montantRembourse", regle: "positif_ou_nul", libelle: "montant remboursé" },
   { dto: CreateBailDto, champ: "provisionsCharges", regle: "positif_ou_nul", libelle: "provisions pour charges" },
+  { dto: EnregistrerSortieDto, champ: "provisionConservee", regle: "positif_ou_nul", libelle: "provision conservée" },
+  { dto: ModifierSortieDto, champ: "provisionConservee", regle: "positif_ou_nul", libelle: "provision conservée" },
   { dto: UpdateBailDto, champ: "provisionsCharges", regle: "positif_ou_nul", libelle: "provisions pour charges" },
   { dto: CreateBailDto, champ: "depotGarantie", regle: "positif_ou_nul", libelle: "dépôt de garantie" },
   { dto: UpdateBailDto, champ: "depotGarantie", regle: "positif_ou_nul", libelle: "dépôt de garantie" },

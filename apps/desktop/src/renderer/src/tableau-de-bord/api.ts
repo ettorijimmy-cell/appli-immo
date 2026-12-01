@@ -1,4 +1,4 @@
-import type { PreavisARegulariser } from "core";
+import type { ObligationEnAttente, PreavisARegulariser } from "core";
 import { authenticatedFetch } from "../lib/authenticated-fetch";
 
 export interface EnTete {
@@ -113,6 +113,26 @@ export type LignePreavisARegulariser = {
 
 export function getPreavisARegulariser(): Promise<LignePreavisARegulariser[]> {
   return authenticatedFetch<LignePreavisARegulariser[]>("/tableau-de-bord/preavis-a-regulariser");
+}
+
+// Carte « Dépôts à restituer » (petites suites, commit 11, décision 11.16) :
+// une ligne par bail dont une restitution reste due (la plus proche),
+// calculée à chaque appel côté backend (packages/core), jamais stockée.
+export type LigneDepotARestituer = {
+  bailId: string;
+  appartementId: string;
+  appartementNumero: string;
+  bienId: string;
+  bienNom: string | null;
+  bienAdresse: string;
+} & ObligationEnAttente & {
+  // Situation incalculable ou majoration non calculable : message affiché,
+  // la ligne reste (un délai légal ne disparaît jamais en silence).
+  anomalie: string | null;
+};
+
+export function getDepotsARestituer(): Promise<LigneDepotARestituer[]> {
+  return authenticatedFetch<LigneDepotARestituer[]>("/tableau-de-bord/depots-a-restituer");
 }
 
 export interface ChecklistAppartement {

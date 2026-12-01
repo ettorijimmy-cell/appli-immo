@@ -1,4 +1,13 @@
-import type { ChoixReparationPreavis, FinEngagementColocation, FormeIncoherencePreavis, ModeRemiseBail } from "core";
+import type {
+  ChoixReparationPreavis,
+  FinEngagementColocation,
+  FormeIncoherencePreavis,
+  ModeRemiseBail,
+  ObligationEnAttente,
+  PreremplissageRestitution,
+  SituationRestitution,
+  TypeHabitat
+} from "core";
 import { authenticatedFetch, authenticatedFetchBlob } from "../lib/authenticated-fetch";
 
 export type LocataireStatut = "actif" | "ancien" | "archive";
@@ -391,6 +400,80 @@ export function corrigerPreavis(bailId: string, input: DeclarationPreavisInput):
 
 export function annulerPreavis(bailId: string): Promise<ResultatActionPreavis> {
   return authenticatedFetch<ResultatActionPreavis>(`/baux/${bailId}/preavis/annuler`, { method: "PATCH" });
+}
+
+// Sortie du locataire : remise des clés et restitution du dépôt de garantie
+// (petites suites, commit 11, API : apps/backend/src/baux/
+// sortie-locataire.service.ts). Lue par l'API seulement (table bail_sortie
+// non synchronisée). Montants du contexte et de la situation en centimes ;
+// délais et majoration INDICATIVE calculés par packages/core.
+export type ModeRemiseCles = "main_propre" | "lrar";
+export type EtatDesLieuxSortie = "conforme" | "non_conforme" | "non_renseigne";
+
+export interface SortieLocataire {
+  id: string;
+  bailId: string;
+  dateRemiseCles: string;
+  modeRemiseCles: ModeRemiseCles;
+  nouvelleAdresseLocataire: string | null;
+  adresseTransmiseLe: string | null;
+  etatDesLieuxSortie: EtatDesLieuxSortie;
+  provisionConservee: string | null;
+  dateApprobationComptesImmeuble: string | null;
+  soldeImmediatConvenu: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface ContexteSortie {
+  statutBail: BailStatut;
+  dateDebutBail: string;
+  typeHabitat: TypeHabitat | null;
+  provisionPossible: { possible: boolean; message: string | null };
+  depotRecuCentimes: number;
+  plafondProvisionCentimes: number;
+  loyerHorsChargesCentimes: number | null;
+  adresseEtatDesLieux: string | null;
+  paiementDepotId: string | null;
+}
+
+export interface SortieDuBail {
+  actif: SortieLocataire | null;
+  historique: SortieLocataire[];
+  contexte: ContexteSortie;
+  situation: SituationRestitution | null;
+  anomalie: string | null;
+  enAttente: ObligationEnAttente[];
+  preremplissage: PreremplissageRestitution | null;
+}
+
+export interface SaisieSortieInput {
+  dateRemiseCles: string;
+  modeRemiseCles: ModeRemiseCles;
+  nouvelleAdresseLocataire: string | null;
+  adresseTransmiseLe: string | null;
+  etatDesLieuxSortie: EtatDesLieuxSortie;
+  provisionConservee: string | null;
+  dateApprobationComptesImmeuble: string | null;
+  soldeImmediatConvenu: boolean;
+}
+
+export function consulterSortie(bailId: string): Promise<SortieDuBail> {
+  return authenticatedFetch<SortieDuBail>(`/baux/${bailId}/sortie`);
+}
+
+export function enregistrerSortie(bailId: string, input: SaisieSortieInput): Promise<SortieDuBail> {
+  return authenticatedFetch<SortieDuBail>(`/baux/${bailId}/sortie`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function modifierSortie(bailId: string, input: SaisieSortieInput & { version: number }): Promise<SortieDuBail> {
+  return authenticatedFetch<SortieDuBail>(`/baux/${bailId}/sortie`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function archiverSortie(bailId: string): Promise<SortieDuBail> {
+  return authenticatedFetch<SortieDuBail>(`/baux/${bailId}/sortie/archiver`, { method: "PATCH" });
 }
 
 // Réparation d'un préavis incohérent (commit 9 des petites suites) : forme

@@ -1,4 +1,11 @@
-import { calculerMontantRecuTotal, centimesVersMontant, formaterDateCourteFr, libelleStatutBail, montantEnCentimes } from "core";
+import {
+  calculerMontantRecuTotal,
+  centimesVersMontant,
+  formaterDateCourteFr,
+  libelleStatutBail,
+  montantEnCentimes,
+  type ObligationEnAttente
+} from "core";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchivee } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
@@ -30,7 +37,14 @@ import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { texteResiliationBail, texteResultatResiliation, texteRetraitGarant } from "../lib/textes-confirmation";
 import { dateMaxResiliation } from "../lib/textes-preavis";
+import {
+  MENTION_INDICATIF,
+  MESSAGE_REMBOURSEMENT_PAR_SORTIE,
+  texteMajoration,
+  texteObligation
+} from "../lib/textes-sortie-locataire";
 import { PreavisSection } from "./PreavisSection";
+import { SortieLocataireSection } from "./SortieLocataireSection";
 import { lignesAvertissementsGaranties } from "./avertissements-garanties";
 import { resoudreAffichageChampManquant } from "./libelles-champs-manquants";
 import { telechargerNoticeInformation } from "../references/api";
@@ -42,6 +56,7 @@ import {
   archiveGarant,
   chargerSuivisCautions,
   consulterPreavis,
+  consulterSortie,
   createBail,
   createBailLocataire,
   genererDocumentBail,
@@ -1121,6 +1136,30 @@ function BailActuelDetail({
 
       <EtatDesLieuxSection bail={bail} appartement={appartement} />
 
+      {/* Sortie du locataire (petites suites, commit 11) : « Restituer le dépôt »
+          préremplit le formulaire de remboursement existant. */}
+      <SortieLocataireSection
+        bail={bail}
+        version={remboursementsVersion}
+        onChanged={() => setRemboursementsVersion((v) => v + 1)}
+        renderRestitution={(restitution, fermer) => (
+          <NewRemboursementDepotForm
+            bailId={bail.id}
+            paiementId={restitution.paiementId}
+            montantOrigine={centimesVersMontant(restitution.preremplissage.montantOrigineCentimes)}
+            suggestion={centimesVersMontant(restitution.preremplissage.montantRembourseCentimes)}
+            motifInitial={restitution.preremplissage.motifRetenue}
+            obligation={restitution.obligation}
+            loyerHorsChargesCentimes={restitution.loyerHorsChargesCentimes}
+            onCreated={() => {
+              fermer();
+              setRemboursementsVersion((v) => v + 1);
+            }}
+            onCancel={fermer}
+          />
+        )}
+      />
+
       <DepotGarantieSection
         bail={bail}
         version={remboursementsVersion}
@@ -1240,8 +1279,24 @@ function DepotGarantieSection({
   const [montantRecu, setMontantRecu] = useState("0.00");
   const [remboursementsActifs, setRemboursementsActifs] = useState<Remboursement[]>([]);
   const [showForm, setShowForm] = useState(false);
+  // Date limite et majoration indicative de la sortie du locataire, si
+  // elle est enregistrée (petites suites, commit 11).
+  const [restitutionEnAttente, setRestitutionEnAttente] = useState<{
+    sortieActive: boolean;
+    obligation: ObligationEnAttente | null;
+    loyerHorsChargesCentimes: number | null;
+  }>({ sortieActive: false, obligation: null, loyerHorsChargesCentimes: null });
 
   const refresh = useCallback(async () => {
+    void consulterSortie(bail.id)
+      .then((sortie) =>
+        setRestitutionEnAttente({
+          sortieActive: sortie.actif !== null,
+          obligation: sortie.enAttente[0] ?? null,
+          loyerHorsChargesCentimes: sortie.contexte.loyerHorsChargesCentimes
+        })
+      )
+      .catch(() => setRestitutionEnAttente({ sortieActive: false, obligation: null, loyerHorsChargesCentimes: null }));
     const paiements = await listPaiements({ bailId: bail.id });
     const depot = paiements.find((p) => p.type === "depot_garantie") ?? null;
     setPaiementDepot(depot);
@@ -1290,13 +1345,17 @@ function DepotGarantieSection({
         </ul>
       )}
 
-      {montantEnCentimes(resteARembourser) > 0 ? (
+      {montantEnCentimes(resteARembourser) > 0 && restitutionEnAttente.sortieActive ? (
+        <p className="text-sm text-slate-600">{MESSAGE_REMBOURSEMENT_PAR_SORTIE}</p>
+      ) : montantEnCentimes(resteARembourser) > 0 ? (
         showForm ? (
           <NewRemboursementDepotForm
             bailId={bail.id}
             paiementId={paiementDepot.id}
             montantOrigine={montantRecu}
             suggestion={resteARembourser}
+            obligation={restitutionEnAttente.obligation}
+            loyerHorsChargesCentimes={restitutionEnAttente.loyerHorsChargesCentimes}
             onCreated={() => {
               setShowForm(false);
               void refresh();
@@ -1622,6 +1681,9 @@ function NewRemboursementDepotForm({
   paiementId,
   montantOrigine,
   suggestion,
+  motifInitial = null,
+  obligation = null,
+  loyerHorsChargesCentimes = null,
   onCreated,
   onCancel
 }: {
@@ -1629,6 +1691,14 @@ function NewRemboursementDepotForm({
   paiementId: string;
   montantOrigine: string;
   suggestion: string;
+  // Préremplissage depuis « Restituer le dépôt » (sortie du locataire,
+  // petites suites, commit 11) : motif « provision immeuble collectif »
+  // pour la restitution provisoire.
+  motifInitial?: RemboursementMotifRetenue | null;
+  // Restitution encore due : date limite et majoration INDICATIVE, affichées
+  // seulement, jamais enregistrées (décision 11.15).
+  obligation?: ObligationEnAttente | null;
+  loyerHorsChargesCentimes?: number | null;
   onCreated: () => void;
   onCancel: () => void;
 }): React.JSX.Element {
@@ -1636,7 +1706,7 @@ function NewRemboursementDepotForm({
   const [dateRemboursement, setDateRemboursement] = useState(new Date().toISOString().slice(0, 10));
   const [mode, setMode] = useState<PaiementMode>("virement");
   const [commentaire, setCommentaire] = useState("");
-  const [motifRetenue, setMotifRetenue] = useState<RemboursementMotifRetenue | "">("");
+  const [motifRetenue, setMotifRetenue] = useState<RemboursementMotifRetenue | "">(motifInitial ?? "");
   const [pieceJustificative, setPieceJustificative] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1685,6 +1755,22 @@ function NewRemboursementDepotForm({
       }}
       className="space-y-3 rounded-md border border-slate-200 p-3"
     >
+      {obligation && (
+        <div className="space-y-1 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          <p>{texteObligation(obligation)}</p>
+          <p className="text-xs text-slate-500">Montant reçu à l'origine (base de ce remboursement) : {montantOrigine} €.</p>
+          {obligation.majoration && loyerHorsChargesCentimes !== null && (
+            <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">
+              <p>
+                <span className="mr-1 rounded bg-amber-200 px-1 text-xs font-semibold uppercase">indicatif</span>
+                {texteMajoration(obligation.majoration, loyerHorsChargesCentimes)}
+              </p>
+              {obligation.majoration.signalementAdresse && <p>{obligation.majoration.signalementAdresse}</p>}
+              <p className="text-xs">{MENTION_INDICATIF}</p>
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
           <label htmlFor="remboursement-depot-montant" className="text-xs font-medium text-slate-700">

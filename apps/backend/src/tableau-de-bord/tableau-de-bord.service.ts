@@ -39,6 +39,7 @@ import {
 } from "db";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { AlertesService } from "../alertes/alertes.service";
+import { SortieLocataireService, type LigneDepotARestituer } from "../baux/sortie-locataire.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -152,7 +153,8 @@ export class TableauDeBordService {
     @Inject(DATABASE_CONNECTION) private readonly db: Database,
     private readonly requestContext: RequestContextService,
     private readonly documentsService: DocumentsService,
-    private readonly alertesService: AlertesService
+    private readonly alertesService: AlertesService,
+    private readonly sortieLocataireService: SortieLocataireService
   ) {}
 
   // appartements n'a pas de colonne organisationId directe : le scoping
@@ -545,6 +547,13 @@ export class TableauDeBordService {
         ? `1|${ligne.dateFin}|${ligne.bailId}`
         : `0|${ligne.dateFinBail ?? ligne.dateFinPreavis ?? ""}|${ligne.bailId}`;
     return resultats.sort((a, b) => cleTri(a).localeCompare(cleTri(b)));
+  }
+
+  // Carte « Dépôts à restituer » (petites suites, commit 11, décision
+  // 11.16) : calculée à chaque appel par SortieLocataireService (situation
+  // de restitution, packages/core), jamais stockée, pas de type de tâche.
+  async getDepotsARestituer(): Promise<LigneDepotARestituer[]> {
+    return this.sortieLocataireService.depotsARestituer();
   }
 
   // Checklist documentaire (docs/backlog.md) : calculée à la volée, jamais

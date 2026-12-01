@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { calculerMontantRecuTotal, montantEnCentimes } from "core";
-import { appartements, baux, bien, paiements, remboursements, versements, type Database } from "db";
+import { calculerMontantRecuTotal, formaterMontantChiffres, MOTIF_PROVISION_IMMEUBLE_COLLECTIF, montantEnCentimes } from "core";
+import { appartements, bailSortie, baux, bien, paiements, remboursements, versements, type Database } from "db";
 import { and, eq, isNull } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { AuditService } from "../audit/audit.service";
@@ -162,6 +162,11 @@ export class RemboursementsService {
       );
     }
 
+    // Motif « provision immeuble collectif » (petites suites, commit 11,
+    // décision 11.9) : contrôle anticipé (avant l'écriture de la pièce
+    // jointe), refait sous le verrou du bail au moment de l'insertion.
+    await this.verifierRetenueProvision(this.db, dto);
+
     let pieceJustificative: {
       chemin: string;
       nomFichier: string;
@@ -206,6 +211,7 @@ export class RemboursementsService {
         // la seconde voit le remboursement de la première.
         await this.verifierPlafondRemboursement(tx, dto.paiementId, dto.montantRembourse);
       }
+      await this.verifierRetenueProvision(tx, dto);
 
       const [remboursement] = await tx
         .insert(remboursements)
@@ -259,6 +265,34 @@ export class RemboursementsService {
     if (centimesDejaRembourses + montantEnCentimes(montantRembourse) > montantEnCentimes(montantRecu)) {
       throw new ConflictException(
         "Le total des remboursements ne peut pas dépasser le montant réellement reçu sur ce paiement."
+      );
+    }
+  }
+
+  // Retenue « provision immeuble collectif » : la provision doit d'abord
+  // être enregistrée dans la sortie du locataire (409 sinon, état du bail),
+  // et la retenue lui être égale (400 sinon) — sans quoi la situation de
+  // restitution (packages/core, reglementsDepuisRemboursements) compterait
+  // un principal et un solde faux.
+  private async verifierRetenueProvision(executeur: Pick<Database, "select">, dto: CreateRemboursementDto): Promise<void> {
+    if (dto.motifRetenue !== MOTIF_PROVISION_IMMEUBLE_COLLECTIF) {
+      return;
+    }
+    const [sortie] = await executeur
+      .select({ provisionConservee: bailSortie.provisionConservee })
+      .from(bailSortie)
+      .where(and(eq(bailSortie.bailId, dto.bailId), isNull(bailSortie.archivedAt)))
+      .limit(1);
+    const provision = sortie?.provisionConservee ? montantEnCentimes(sortie.provisionConservee) : 0;
+    if (provision === 0) {
+      throw new ConflictException(
+        "Aucune provision n'est enregistrée dans la sortie du locataire de ce bail : enregistrez-la d'abord (fiche du bail, « Sortie du locataire »)."
+      );
+    }
+    const retenue = montantEnCentimes(dto.montantOrigine) - montantEnCentimes(dto.montantRembourse);
+    if (retenue !== provision) {
+      throw new BadRequestException(
+        `La retenue « provision immeuble collectif » (${formaterMontantChiffres(retenue)} €) doit être égale à la provision enregistrée dans la sortie du locataire (${formaterMontantChiffres(provision)} €).`
       );
     }
   }

@@ -23,7 +23,11 @@ export const remboursementMotifRetenueEnum = pgEnum("remboursement_motif_retenue
   "reparations_locatives_non_effectuees",
   "charges_impayees",
   "loyers_impayes",
-  "autre"
+  "autre",
+  // Provision conservée sur le dépôt, immeuble collectif (loi n° 89-462,
+  // art. 22, al. 5 ; petites suites, commit 11, décision 11.9) : justificatif
+  // obligatoire comme toute retenue (« lorsqu'elle est dûment justifiée »).
+  "provision_immeuble_collectif"
 ]);
 
 export const remboursements = pgTable("remboursements", {
