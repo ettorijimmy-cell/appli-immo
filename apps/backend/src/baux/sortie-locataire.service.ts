@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
+  bailAEuDesProvisions,
   calculerMontantRecuTotal,
   dateLimiteRestitution,
   loyerHorsChargesEnVigueurAuCentimes,
@@ -8,12 +9,15 @@ import {
   plafondProvisionCentimes,
   preremplissageRestitution,
   provisionPossible,
+  regularisationSortieAFaire,
+  regularisationSortieEnAttente,
   reglementsDepuisRemboursements,
   RefusRestitutionDepot,
   situationRestitutionDepot,
   verifierSaisieSortie,
   type ObligationEnAttente,
   type PreremplissageRestitution,
+  type RegularisationSortie,
   type SituationRestitution,
   type TypeHabitat
 } from "core";
@@ -22,6 +26,7 @@ import {
   bailSortie,
   baux,
   bien,
+  bilanRegularisationCharges,
   etatsDesLieux,
   mettreAJourAvecAudit,
   paiements,
@@ -30,7 +35,7 @@ import {
   versements,
   type Database
 } from "db";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
@@ -109,21 +114,32 @@ export interface SortieDuBail {
   anomalie: string | null;
   enAttente: ObligationEnAttente[];
   preremplissage: PreremplissageRestitution | null;
+  // Régularisation des charges de sortie (petites suites, commit 8) :
+  // signalement calculé par packages/core (regularisationSortieAFaire) ;
+  // null sans sortie active ou sans date de fin du bail.
+  regularisationCharges: RegularisationSortie | null;
 }
 
-export type LigneDepotARestituer = {
+// Ligne de la carte « Sorties à régulariser » (commit 8, décision Q1 :
+// carte « Dépôts à restituer » élargie et renommée) : une ligne par bail
+// tant qu'une restitution est due OU qu'une régularisation de sortie est à
+// faire.
+export interface LigneSortieARegulariser {
   bailId: string;
   appartementId: string;
   appartementNumero: string;
   bienId: string;
   bienNom: string | null;
   bienAdresse: string;
-} & ObligationEnAttente & {
+  // Prochaine restitution due (principal, puis solde) ; null si tout est réglé.
+  restitution: ObligationEnAttente | null;
+  // Régularisation des charges de sortie encore à faire ; null sinon.
+  regularisationCharges: RegularisationSortie | null;
   // Situation incalculable (donnée devenue incohérente) ou majoration non
   // calculable : la ligne reste affichée avec ce message (relecture du
   // commit 11, point 1 : un délai légal ne disparaît jamais en silence).
   anomalie: string | null;
-};
+}
 
 function versSortie(ligne: LigneSortie): SortieLocataire {
   return {
@@ -273,11 +289,12 @@ export class SortieLocataireService {
     });
   }
 
-  // Carte « Dépôts à restituer » (décision 11.16) : sorties actives dont
-  // une restitution reste due (principal, puis solde), calculées à chaque
-  // appel, jamais stockées. Cloisonnée par baux → appartements → bien.
-  // Une situation incalculable est tracée et exclue, jamais silencieuse.
-  async depotsARestituer(): Promise<LigneDepotARestituer[]> {
+  // Carte « Sorties à régulariser » (décision 11.16, élargie au commit 8) :
+  // sorties actives dont une restitution reste due (principal, puis solde)
+  // OU dont la régularisation des charges de sortie est à faire, calculées
+  // à chaque appel, jamais stockées. Cloisonnée par baux → appartements →
+  // bien. Une situation incalculable garde la ligne, avec son message.
+  async sortiesARegulariser(): Promise<LigneSortieARegulariser[]> {
     const organisationId = this.requestContext.getOrganisationId();
     const lignes = await this.db
       .select({
@@ -295,7 +312,7 @@ export class SortieLocataireService {
       .innerJoin(bien, eq(bien.id, appartements.bienId))
       .where(and(isNull(bailSortie.archivedAt), ...(organisationId ? [eq(bien.organisationId, organisationId)] : [])));
 
-    const resultats: LigneDepotARestituer[] = [];
+    const resultats: LigneSortieARegulariser[] = [];
     for (const ligne of lignes) {
       const lecture = await this.lire(this.db, ligne.bail, ligne.typeHabitat);
       const identite = {
@@ -306,29 +323,42 @@ export class SortieLocataireService {
         bienNom: ligne.bienNom,
         bienAdresse: ligne.bienAdresse
       };
-      const [prochaine] = lecture.enAttente;
-      if (prochaine) {
-        resultats.push({ ...identite, ...prochaine, anomalie: lecture.anomalie });
-      } else if (lecture.situation === null && lecture.anomalie && lecture.actif && lecture.contexte.depotRecuCentimes > 0) {
+      let restitution: ObligationEnAttente | null = lecture.enAttente[0] ?? null;
+      if (!restitution && lecture.situation === null && lecture.anomalie && lecture.actif && lecture.contexte.depotRecuCentimes > 0) {
         // Situation incalculable : la date limite du dépôt reste connue
         // (elle ne dépend que de la remise des clés) ; montant affiché =
         // tout le dépôt reçu, par prudence.
         this.logger.warn(`Bail ${ligne.bail.id} : situation de restitution incalculable (${lecture.anomalie}).`);
-        resultats.push({
-          ...identite,
+        restitution = {
           nature: "principal",
           montantDuCentimes: lecture.contexte.depotRecuCentimes,
           dateLimite: dateLimiteRestitution(lecture.actif.dateRemiseCles, lecture.actif.etatDesLieuxSortie),
           libelleDateManquante: null,
           dateReglement: null,
-          majoration: null,
-          anomalie: lecture.anomalie
-        });
+          majoration: null
+        };
+      }
+      const regularisationCharges = regularisationSortieEnAttente(lecture.regularisationCharges) ? lecture.regularisationCharges : null;
+      if (restitution || regularisationCharges) {
+        resultats.push({ ...identite, restitution, regularisationCharges, anomalie: lecture.anomalie });
       }
     }
-    // Date limite la plus proche d'abord ; sans date (solde à approbation
-    // inconnue) en dernier.
-    const cle = (ligne: LigneDepotARestituer) => `${ligne.dateLimite ?? "9999-99-99"}|${ligne.bailId}`;
+    // Date limite la plus proche d'abord (restitution, sinon régularisation
+    // définitive) ; sans date en dernier.
+    const dateDe = (ligne: LigneSortieARegulariser): string => {
+      if (ligne.restitution?.dateLimite) {
+        return ligne.restitution.dateLimite;
+      }
+      const regularisation = ligne.regularisationCharges;
+      if (regularisation?.etat === "a_faire") {
+        return regularisation.dateLimiteRestitution;
+      }
+      if (regularisation?.etat === "definitive_a_faire" && regularisation.dateLimite) {
+        return regularisation.dateLimite;
+      }
+      return "9999-99-99";
+    };
+    const cle = (ligne: LigneSortieARegulariser) => `${dateDe(ligne)}|${ligne.bailId}`;
     return resultats.sort((a, b) => cle(a).localeCompare(cle(b)));
   }
 
@@ -366,7 +396,8 @@ export class SortieLocataireService {
       situation: null,
       anomalie: null,
       enAttente: [],
-      preremplissage: null
+      preremplissage: null,
+      regularisationCharges: null
     };
     if (!active) {
       return resultat;
@@ -428,7 +459,44 @@ export class SortieLocataireService {
       }
       resultat.anomalie = erreur.message;
     }
+    resultat.regularisationCharges = await this.lireRegularisationCharges(executeur, bail, active, typeHabitat, resultat.situation);
     return resultat;
+  }
+
+  // Régularisation des charges de sortie (petites suites, commit 8) : le
+  // dernier bilan du bail (tous les bilans, comme l'écran Charges, le
+  // contrôle de chevauchement et le job — relecture du commit 8, S-6) et
+  // les parts de charges FIGÉES des
+  // échéances de loyer (bail ayant eu des provisions, plan B.5) ; la règle
+  // est dans packages/core (regularisationSortieAFaire).
+  private async lireRegularisationCharges(
+    executeur: Database,
+    bail: LigneBail,
+    active: LigneSortie,
+    typeHabitat: TypeHabitat | null,
+    situation: SituationRestitution | null
+  ): Promise<RegularisationSortie | null> {
+    const [dernier] = await executeur
+      .select({ fin: max(bilanRegularisationCharges.periodeFin) })
+      .from(bilanRegularisationCharges)
+      .where(eq(bilanRegularisationCharges.bailId, bail.id));
+    const echeances = await executeur
+      .select({ type: paiements.type, montant: paiements.montant, charges: paiements.charges, archivedAt: paiements.archivedAt })
+      .from(paiements)
+      .where(eq(paiements.bailId, bail.id));
+    return regularisationSortieAFaire({
+      sortieActive: true,
+      dateDebutBail: bail.dateDebut,
+      dateFinBail: bail.dateFin,
+      aEuDesProvisions: bailAEuDesProvisions(bail.provisionsCharges, echeances),
+      finDernierBilan: dernier?.fin ?? null,
+      dateLimiteRestitution: dateLimiteRestitution(active.dateRemiseCles, active.etatDesLieuxSortie),
+      typeHabitat,
+      provisionConserveeCentimes: active.provisionConservee === null ? null : montantEnCentimes(active.provisionConservee),
+      soldeImmediatConvenu: active.soldeImmediatConvenu,
+      dateApprobationComptesImmeuble: active.dateApprobationComptesImmeuble,
+      soldeRegleLe: situation?.solde?.dateReglement ?? null
+    });
   }
 
   // Dépôt RÉELLEMENT reçu (décision 11.8) : versements actifs des échéances

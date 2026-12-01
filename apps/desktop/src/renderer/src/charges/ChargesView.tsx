@@ -1,19 +1,19 @@
 import { libelleStatutBail } from "core";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { chargerContexteBail, creerCachesContexteBail } from "../finances/contexte-bail";
-import { listBaux, type Bail } from "../locataires/api";
+import { consulterSortie, listBaux, type Bail } from "../locataires/api";
+import { bailPreselectionnable, bauxSelectionnablesCharges, MESSAGE_SORTIES_ARCHIVEES_ILLISIBLES } from "./baux-selectionnables";
 import { declencherRegularisation, getHistoriqueRegularisation, LIBELLE_SENS_BILAN, type BilanRegularisationPersiste } from "./api";
 import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { calculerPeriodeParDefaut, messagePeriodeDejaRegularisee } from "./periode-par-defaut";
 
-// Statuts pour lesquels une régularisation a un sens : un bail jamais
-// activé (brouillon) n'a aucun mouvement à régulariser ; un bail archivé
-// l'a déjà été définitivement traité. "resilie" reste inclus — un départ
-// anticipé de locataire (cas explicitement cité par Jimmy) déclenche
-// justement le calcul final APRÈS la résiliation, pas avant.
-const STATUTS_SELECTIONNABLES: Bail["statut"][] = ["actif", "preavis", "resilie"];
+// Baux proposés : voir bauxSelectionnablesCharges (actifs, en préavis,
+// résiliés, et archivés ayant une sortie du locataire active — petites
+// suites, commit 8). ?bailId= présélectionne un bail de la liste (lien
+// « Ouvrir l'écran Charges » de la sortie du locataire et de la carte
+// « Sorties à régulariser »).
 
 interface OptionBail {
   bail: Bail;
@@ -24,6 +24,8 @@ export function ChargesView(): React.JSX.Element {
   const [options, setOptions] = useState<OptionBail[]>([]);
   const [isLoadingBaux, setIsLoadingBaux] = useState(true);
   const [bailId, setBailId] = useState("");
+  const [parametres] = useSearchParams();
+  const bailIdDemande = parametres.get("bailId");
   const [historique, setHistorique] = useState<BilanRegularisationPersiste[] | null>(null);
   const [isLoadingHistorique, setIsLoadingHistorique] = useState(false);
   const [isCalculating, setIsCalculating] = useState(false);
@@ -44,9 +46,29 @@ export function ChargesView(): React.JSX.Element {
       setIsLoadingBaux(true);
       try {
         const tous = await listBaux();
-        const candidats = tous
-          .filter((bail) => STATUTS_SELECTIONNABLES.includes(bail.statut))
-          .sort((a, b) => (a.dateDebut < b.dateDebut ? 1 : -1));
+        // Baux archivés : proposés seulement avec une sortie active (lue par
+        // l'API, table bail_sortie non synchronisée).
+        const archives = tous.filter((bail) => bail.statut === "archive");
+        let lectureEchouee = false;
+        const sorties = await Promise.all(
+          archives.map((bail) =>
+            consulterSortie(bail.id)
+              .then((sortie) => (sortie.actif ? bail.id : null))
+              .catch(() => {
+                lectureEchouee = true;
+                return null;
+              })
+          )
+        );
+        // Jamais silencieux (relecture du commit 8, S-5) : un bail archivé
+        // dont la sortie n'a pas pu être lue manque à la liste.
+        if (lectureEchouee) {
+          setError(MESSAGE_SORTIES_ARCHIVEES_ILLISIBLES);
+        }
+        const archivesAvecSortieActive = new Set(sorties.filter((id): id is string => id !== null));
+        const candidats = bauxSelectionnablesCharges(tous, archivesAvecSortieActive).sort((a, b) =>
+          a.dateDebut < b.dateDebut ? 1 : -1
+        );
 
         const caches = creerCachesContexteBail();
         const constructedOptions: OptionBail[] = [];
@@ -59,6 +81,7 @@ export function ChargesView(): React.JSX.Element {
           });
         }
         setOptions(constructedOptions);
+        setBailId((actuel) => actuel || bailPreselectionnable(bailIdDemande, constructedOptions.map((option) => option.bail)));
       } catch {
         setError("Impossible de charger la liste des baux");
       } finally {

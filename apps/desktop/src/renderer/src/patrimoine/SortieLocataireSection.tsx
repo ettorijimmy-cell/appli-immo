@@ -1,5 +1,6 @@
 import { centimesVersMontant, type ObligationEnAttente, type PreremplissageRestitution } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
@@ -8,6 +9,8 @@ import {
   AIDE_ETAT_DES_LIEUX_SORTIE,
   citationDelaiArt22,
   LIBELLE_BOUTON_RESTITUER,
+  LIBELLE_LIEN_CHARGES,
+  lienEcranCharges,
   LIBELLE_SOLDE_IMMEDIAT,
   LIBELLES_ETAT_DES_LIEUX_SORTIE,
   LIBELLES_MODE_REMISE_CLES,
@@ -18,6 +21,7 @@ import {
   texteMajoration,
   texteObligation,
   textePlafondProvision,
+  texteRegularisationSortie,
   texteRemiseCles,
   TITRE_SORTIE_LOCATAIRE
 } from "../lib/textes-sortie-locataire";
@@ -141,6 +145,21 @@ export function SortieLocataireSection({
             <p role="alert" className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">
               {sortie.anomalie}
             </p>
+          )}
+
+          {/* Régularisation des charges de sortie (petites suites, commit 8). */}
+          {sortie?.regularisationCharges && (
+            <div className="flex items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2">
+              <p>{texteRegularisationSortie(sortie.regularisationCharges)}</p>
+              {sortie.regularisationCharges.etat === "a_faire" && (
+                <Link
+                  to={lienEcranCharges(bail.id)}
+                  className="shrink-0 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  {LIBELLE_LIEN_CHARGES}
+                </Link>
+              )}
+            </div>
           )}
 
           {obligations.map((obligation) => (

@@ -5,6 +5,7 @@ import type {
   ModeRemiseBail,
   ObligationEnAttente,
   PreremplissageRestitution,
+  RegularisationSortie,
   SituationRestitution,
   TypeHabitat
 } from "core";
@@ -447,6 +448,8 @@ export interface SortieDuBail {
   anomalie: string | null;
   enAttente: ObligationEnAttente[];
   preremplissage: PreremplissageRestitution | null;
+  // Régularisation des charges de sortie (petites suites, commit 8).
+  regularisationCharges: RegularisationSortie | null;
 }
 
 export interface SaisieSortieInput {

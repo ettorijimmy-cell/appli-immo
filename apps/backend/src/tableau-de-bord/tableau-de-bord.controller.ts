@@ -50,10 +50,10 @@ export class TableauDeBordController {
     return this.tableauDeBordService.getPreavisARegulariser();
   }
 
-  // Carte « Dépôts à restituer » (petites suites, commit 11).
-  @Get("depots-a-restituer")
-  getDepotsARestituer() {
-    return this.tableauDeBordService.getDepotsARestituer();
+  // Carte « Sorties à régulariser » (petites suites, commits 11 et 8).
+  @Get("sorties-a-regulariser")
+  getSortiesARegulariser() {
+    return this.tableauDeBordService.getSortiesARegulariser();
   }
 
   @Get("checklist-documentaire")

@@ -1,4 +1,10 @@
-import { formaterDateCourteFr, formaterMontantChiffres, type Majoration, type ObligationEnAttente } from "core";
+import {
+  formaterDateCourteFr,
+  formaterMontantChiffres,
+  type Majoration,
+  type ObligationEnAttente,
+  type RegularisationSortie
+} from "core";
 import type { EtatDesLieuxSortie, ModeRemiseCles, SortieLocataire } from "../locataires/api";
 import type { TexteConfirmation } from "./textes-confirmation";
 
@@ -39,8 +45,41 @@ export const LIBELLE_BOUTON_RESTITUER = "Restituer le dépôt";
 // retenue pour le solde (relecture du commit 11, point 2).
 export const MESSAGE_REMBOURSEMENT_PAR_SORTIE =
   "Sortie du locataire enregistrée : restituez le dépôt depuis la section « Sortie du locataire » (bouton « Restituer le dépôt », montants préremplis selon la provision et ce qui est déjà réglé).";
-export const TITRE_DEPOTS_A_RESTITUER = "Dépôts à restituer";
-export const MESSAGE_ERREUR_DEPOTS_A_RESTITUER = "Impossible de charger les dépôts à restituer.";
+// Carte du tableau de bord (commit 11, élargie et renommée au commit 8,
+// décision Q1).
+export const TITRE_SORTIES_A_REGULARISER = "Sorties à régulariser";
+export const MESSAGE_ERREUR_SORTIES_A_REGULARISER = "Impossible de charger les sorties à régulariser.";
+export const LIBELLE_LIEN_CHARGES = "Ouvrir l'écran Charges";
+
+export function lienEcranCharges(bailId: string): string {
+  return `/charges?bailId=${encodeURIComponent(bailId)}`;
+}
+
+// Régularisation des charges de sortie (petites suites, commit 8,
+// décisions de Jimmy du 2026-12-01). Q2 : seulement la date limite de
+// restitution du dépôt, sans conseil. Q5 : en immeuble collectif avec une
+// provision, la régularisation définitive se saisit comme solde du dépôt.
+export function texteRegularisationSortie(regularisation: RegularisationSortie | null): string | null {
+  if (regularisation === null) {
+    return null;
+  }
+  switch (regularisation.etat) {
+    case "a_faire": {
+      const quoi = regularisation.nature === "provisoire" ? "Régularisation provisoire des charges de sortie" : "Régularisation des charges de sortie";
+      return `${quoi} à faire (période du ${formaterDateCourteFr(regularisation.periodeDebut)} au ${formaterDateCourteFr(regularisation.periodeFin)}). Date limite de restitution du dépôt : ${formaterDateCourteFr(regularisation.dateLimiteRestitution)}.`;
+    }
+    case "definitive_a_faire": {
+      const debut = "Régularisation définitive des charges de sortie à faire, à saisir comme solde du dépôt";
+      return regularisation.dateLimite === null
+        ? `${debut}. ${regularisation.libelleDateManquante ?? ""}.`
+        : `${debut} : au plus tard le ${formaterDateCourteFr(regularisation.dateLimite)}.`;
+    }
+    case "sans_provisions":
+      return "Aucune régularisation des charges de sortie : aucune provision pour charges n'a été versée sur ce bail.";
+    case "faite":
+      return "Régularisation des charges de sortie faite.";
+  }
+}
 export const MESSAGE_ERREUR_SORTIE = "Impossible de charger la sortie du locataire.";
 
 const SOURCE = "(loi n° 89-462, art. 22).";
@@ -85,8 +124,8 @@ export function texteMajoration(majoration: Majoration, loyerHorsChargesCentimes
   return majoration.enCours ? `${texte} Elle augmente chaque mois tant que le dépôt n'est pas restitué.` : texte;
 }
 
-// Ligne de la carte « Dépôts à restituer » du tableau de bord.
-export function texteLigneDepotARestituer(obligation: ObligationEnAttente): string {
+// Restitution d'une ligne de la carte « Sorties à régulariser ».
+export function texteLigneRestitution(obligation: ObligationEnAttente): string {
   const texte = texteObligation(obligation);
   const debut = obligation.majoration?.debutsDesPeriodes[0];
   if (!obligation.majoration || !debut) {

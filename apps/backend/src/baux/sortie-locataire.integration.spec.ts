@@ -8,6 +8,7 @@ import { Test, type TestingModule } from "@nestjs/testing";
 import {
   bailSortie,
   baux as tableBaux,
+  bilanRegularisationCharges,
   bien as tableBien,
   createDbClient,
   DEFAULT_DEV_DATABASE_URL,
@@ -115,7 +116,9 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
   }
 
   // Bail actif avec le dépôt encaissé (versement de `verse` €).
-  async function bailActif(options: { typeHabitat?: "collectif" | "individuel" | null; verse?: string } = {}) {
+  async function bailActif(
+    options: { typeHabitat?: "collectif" | "individuel" | null; verse?: string; provisionsCharges?: string } = {}
+  ) {
     const bien = await creerBien(options.typeHabitat === undefined ? "collectif" : options.typeHabitat);
     return dansMonOrganisation(async () => {
       const appartement = await moduleRef.get(AppartementsService).create({
@@ -132,6 +135,7 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
         dateDebut: "2025-01-01",
         loyerMensuel: "700.00",
         depotGarantie: "1000.00",
+        ...(options.provisionsCharges ? { provisionsCharges: options.provisionsCharges } : {}),
         jourEcheance: 1
       });
       await bauxService.activer(bail.id);
@@ -149,7 +153,9 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
     });
   }
 
-  async function bailResilie(options: { typeHabitat?: "collectif" | "individuel" | null; verse?: string } = {}) {
+  async function bailResilie(
+    options: { typeHabitat?: "collectif" | "individuel" | null; verse?: string; provisionsCharges?: string } = {}
+  ) {
     const bail = await bailActif(options);
     await dansMonOrganisation(() => bauxService.resilier(bail.bailId, { dateFin: "2026-01-31" }));
     return bail;
@@ -458,18 +464,18 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
       const lecture = await dansMonOrganisation(() => sortieService.consulter(bailId));
       expect(lecture.situation?.principal).toMatchObject({ montantDuCentimes: 100000, dateLimite: "2026-03-31", majoration: null });
       expect(lecture.anomalie).toBe("Loyer mensuel du bail non renseigné : la majoration indicative ne peut pas être calculée.");
-      const lignes = await dansMonOrganisation(() => tableauDeBordService.getDepotsARestituer());
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
       expect(lignes).toHaveLength(1);
-      expect(lignes[0]).toMatchObject({ dateLimite: "2026-03-31", majoration: null, anomalie: lecture.anomalie });
+      expect(lignes[0]).toMatchObject({ restitution: { dateLimite: "2026-03-31", majoration: null }, anomalie: lecture.anomalie });
     });
 
     it("situation incalculable (type d'habitat changé) : la carte garde la ligne avec la date limite et le message", async () => {
       const { bailId, bienId } = await bailResilie();
       await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise({ provisionConservee: "200.00" })));
       await db.update(tableBien).set({ typeHabitat: "individuel" }).where(eq(tableBien.id, bienId));
-      const lignes = await dansMonOrganisation(() => tableauDeBordService.getDepotsARestituer());
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
       expect(lignes).toHaveLength(1);
-      expect(lignes[0]).toMatchObject({ nature: "principal", montantDuCentimes: 100000, dateLimite: "2026-03-31" });
+      expect(lignes[0]).toMatchObject({ restitution: { nature: "principal", montantDuCentimes: 100000, dateLimite: "2026-03-31" } });
       expect(lignes[0]!.anomalie).toContain("Le logement n'est pas dans un immeuble collectif");
     });
 
@@ -517,22 +523,26 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
     });
   });
 
-  describe("carte « Dépôts à restituer » du tableau de bord", () => {
+  describe("carte « Sorties à régulariser » du tableau de bord (restitution)", () => {
     it("liste les sorties dont une restitution est en attente, de l'organisation seulement ; sort de la liste une fois réglée", async () => {
       const { bailId, depotId, appartementId } = await bailResilie();
       await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
-      const lignes = await dansMonOrganisation(() => tableauDeBordService.getDepotsARestituer());
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
       expect(lignes).toHaveLength(1);
       expect(lignes[0]).toMatchObject({
         bailId,
         appartementId,
         appartementNumero: "1",
-        nature: "principal",
-        montantDuCentimes: 100000,
-        dateLimite: "2026-03-31",
-        majoration: { periodes: 2, montantCentimes: 14000, enCours: true }
+        restitution: {
+          nature: "principal",
+          montantDuCentimes: 100000,
+          dateLimite: "2026-03-31",
+          majoration: { periodes: 2, montantCentimes: 14000, enCours: true }
+        },
+        // Bail sans provisions : aucune régularisation de sortie.
+        regularisationCharges: null
       });
-      expect(await dansUneAutreOrganisation(() => tableauDeBordService.getDepotsARestituer())).toEqual([]);
+      expect(await dansUneAutreOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
 
       await dansMonOrganisation(() =>
         remboursementsService.create({
@@ -545,7 +555,150 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
           mode: "virement"
         })
       );
-      expect(await dansMonOrganisation(() => tableauDeBordService.getDepotsARestituer())).toEqual([]);
+      expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
+    });
+  });
+
+  // Petites suites, commit 8 : régularisation des charges de sortie
+  // (décisions de Jimmy du 2026-12-01). Bail avec 50 € de provisions par
+  // mois ; bilans insérés directement (le calcul lui-même est couvert par
+  // les tests de la régularisation des charges).
+  describe("régularisation des charges de sortie (commit 8)", () => {
+    async function bilan(bailId: string, periodeDebut: string, periodeFin: string) {
+      await db.insert(bilanRegularisationCharges).values({
+        bailId,
+        organisationId,
+        periodeDebut,
+        periodeFin,
+        provisionsRecues: "650.00",
+        chargesReelles: "600.00",
+        solde: "50.00",
+        sens: "faveur_locataire"
+      });
+    }
+
+    function remboursementComplet(bailId: string, depotId: string) {
+      return dansMonOrganisation(() =>
+        remboursementsService.create({
+          bailId,
+          paiementId: depotId,
+          type: "depot_garantie",
+          montantOrigine: "1000.00",
+          montantRembourse: "1000.00",
+          dateRemboursement: "2026-03-20",
+          mode: "virement"
+        })
+      );
+    }
+
+    it("bail avec provisions sans bilan : signalé (période du début du bail à la date de fin, date limite de restitution)", async () => {
+      const { bailId } = await bailResilie({ provisionsCharges: "50.00" });
+      const lecture = await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      expect(lecture.regularisationCharges).toEqual({
+        etat: "a_faire",
+        nature: "unique",
+        periodeDebut: "2025-01-01",
+        periodeFin: "2026-01-31",
+        dateLimiteRestitution: "2026-03-31"
+      });
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]).toMatchObject({ bailId, regularisationCharges: { etat: "a_faire", periodeFin: "2026-01-31" } });
+    });
+
+    it("bilan jusqu'à la date de fin : plus signalé ; bilan antérieur : période dès son lendemain", async () => {
+      const { bailId } = await bailResilie({ provisionsCharges: "50.00" });
+      await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      await bilan(bailId, "2025-01-01", "2025-12-31");
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).regularisationCharges).toMatchObject({
+        etat: "a_faire",
+        periodeDebut: "2026-01-01"
+      });
+      await bilan(bailId, "2026-01-01", "2026-01-31");
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).regularisationCharges).toEqual({ etat: "faite" });
+      // La restitution reste due : la ligne de la carte reste, sans régularisation.
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]!.regularisationCharges).toBeNull();
+    });
+
+    it("bail sans provisions : rien à régulariser", async () => {
+      const { bailId } = await bailResilie();
+      const lecture = await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      expect(lecture.regularisationCharges).toEqual({ etat: "sans_provisions" });
+    });
+
+    it("dépôt intégralement restitué mais régularisation à faire : la ligne de la carte est gardée ; retirée une fois le bilan fait", async () => {
+      const { bailId, depotId } = await bailResilie({ provisionsCharges: "50.00" });
+      await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      await remboursementComplet(bailId, depotId);
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]).toMatchObject({ bailId, restitution: null, regularisationCharges: { etat: "a_faire" } });
+      await bilan(bailId, "2025-01-01", "2026-01-31");
+      expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
+    });
+
+    it("immeuble collectif avec provision : provisoire, puis définitive (approbation à saisir, puis date limite du solde), faite au solde du dépôt", async () => {
+      const { bailId, depotId } = await bailResilie({ provisionsCharges: "50.00" });
+      await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise({ provisionConservee: "200.00" })));
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).regularisationCharges).toMatchObject({
+        etat: "a_faire",
+        nature: "provisoire"
+      });
+
+      await bilan(bailId, "2025-01-01", "2026-01-31");
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).regularisationCharges).toEqual({
+        etat: "definitive_a_faire",
+        dateLimite: null,
+        libelleDateManquante: "Date d'approbation des comptes à saisir"
+      });
+      const modifiee = await dansMonOrganisation(() =>
+        sortieService.modifier(bailId, { ...remise({ provisionConservee: "200.00", dateApprobationComptesImmeuble: "2026-03-31" }), version: 1 })
+      );
+      expect(modifiee.regularisationCharges).toEqual({ etat: "definitive_a_faire", dateLimite: "2026-04-30", libelleDateManquante: null });
+
+      // Restitution provisoire (provision conservée), puis solde du dépôt.
+      await dansMonOrganisation(() =>
+        remboursementsService.create(
+          {
+            bailId,
+            paiementId: depotId,
+            type: "depot_garantie",
+            montantOrigine: "1000.00",
+            montantRembourse: "800.00",
+            dateRemboursement: "2026-03-20",
+            mode: "virement",
+            motifRetenue: "provision_immeuble_collectif"
+          },
+          justificatif()
+        )
+      );
+      const avantSolde = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
+      expect(avantSolde).toHaveLength(1);
+      expect(avantSolde[0]).toMatchObject({ restitution: { nature: "solde" }, regularisationCharges: { etat: "definitive_a_faire" } });
+
+      await dansMonOrganisation(() =>
+        remboursementsService.create({
+          bailId,
+          paiementId: depotId,
+          type: "depot_garantie",
+          montantOrigine: "200.00",
+          montantRembourse: "200.00",
+          dateRemboursement: "2026-04-20",
+          mode: "virement"
+        })
+      );
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).regularisationCharges).toEqual({ etat: "faite" });
+      expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
+    });
+
+    it("cloisonnement : une autre organisation ne voit pas la ligne de régularisation", async () => {
+      const { bailId, depotId } = await bailResilie({ provisionsCharges: "50.00" });
+      await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      await remboursementComplet(bailId, depotId);
+      expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toHaveLength(1);
+      expect(await dansUneAutreOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
     });
   });
 });

@@ -9,7 +9,9 @@ import {
   LIBELLES_MODE_REMISE_CLES,
   libelleDateRemiseCles,
   MENTION_INDICATIF,
-  MESSAGE_ERREUR_DEPOTS_A_RESTITUER,
+  LIBELLE_LIEN_CHARGES,
+  lienEcranCharges,
+  MESSAGE_ERREUR_SORTIES_A_REGULARISER,
   MESSAGE_ERREUR_SORTIE,
   MESSAGE_REMBOURSEMENT_PAR_SORTIE,
   texteArchivageSortie,
@@ -17,8 +19,9 @@ import {
   texteObligation,
   textePlafondProvision,
   texteRemiseCles,
-  texteLigneDepotARestituer,
-  TITRE_DEPOTS_A_RESTITUER,
+  texteLigneRestitution,
+  texteRegularisationSortie,
+  TITRE_SORTIES_A_REGULARISER,
   TITRE_SORTIE_LOCATAIRE
 } from "./textes-sortie-locataire";
 
@@ -136,16 +139,63 @@ describe("situation de la restitution", () => {
     expect(MESSAGE_REMBOURSEMENT_PAR_SORTIE).toBe(
       "Sortie du locataire enregistrée : restituez le dépôt depuis la section « Sortie du locataire » (bouton « Restituer le dépôt », montants préremplis selon la provision et ce qui est déjà réglé)."
     );
-    expect(TITRE_DEPOTS_A_RESTITUER).toBe("Dépôts à restituer");
-    expect(MESSAGE_ERREUR_DEPOTS_A_RESTITUER).toBe("Impossible de charger les dépôts à restituer.");
-    expect(texteLigneDepotARestituer(principal)).toBe("Dépôt à restituer au plus tard le 31/03/2026 : 1 000,00 €.");
+    expect(TITRE_SORTIES_A_REGULARISER).toBe("Sorties à régulariser");
+    expect(MESSAGE_ERREUR_SORTIES_A_REGULARISER).toBe("Impossible de charger les sorties à régulariser.");
+    expect(texteLigneRestitution(principal)).toBe("Dépôt à restituer au plus tard le 31/03/2026 : 1 000,00 €.");
     expect(
-      texteLigneDepotARestituer({
+      texteLigneRestitution({
         ...principal,
         majoration: { periodes: 2, debutsDesPeriodes: ["2026-04-01", "2026-05-01"], montantCentimes: 14000, enCours: true, signalementAdresse: null }
       })
     ).toBe(
       "Dépôt à restituer au plus tard le 31/03/2026 : 1 000,00 €. En retard depuis le 01/04/2026 : majoration indicative de 140,00 € à ce jour."
     );
+  });
+});
+
+// Petites suites, commit 8 : régularisation des charges de sortie
+// (décisions de Jimmy du 2026-12-01 ; Q2 : seulement la date limite de
+// restitution, sans conseil).
+describe("régularisation des charges de sortie", () => {
+  it("à faire : unique ou provisoire, période et date limite de restitution du dépôt", () => {
+    const aFaire = {
+      etat: "a_faire" as const,
+      nature: "unique" as const,
+      periodeDebut: "2025-01-01",
+      periodeFin: "2026-01-31",
+      dateLimiteRestitution: "2026-03-31"
+    };
+    expect(texteRegularisationSortie(aFaire)).toBe(
+      "Régularisation des charges de sortie à faire (période du 01/01/2025 au 31/01/2026). Date limite de restitution du dépôt : 31/03/2026."
+    );
+    expect(texteRegularisationSortie({ ...aFaire, nature: "provisoire" })).toBe(
+      "Régularisation provisoire des charges de sortie à faire (période du 01/01/2025 au 31/01/2026). Date limite de restitution du dépôt : 31/03/2026."
+    );
+  });
+
+  it("définitive (immeuble collectif) : à saisir comme solde du dépôt, avec la date limite du solde ou la date d'approbation à saisir", () => {
+    expect(texteRegularisationSortie({ etat: "definitive_a_faire", dateLimite: "2027-04-30", libelleDateManquante: null })).toBe(
+      "Régularisation définitive des charges de sortie à faire, à saisir comme solde du dépôt : au plus tard le 30/04/2027."
+    );
+    expect(
+      texteRegularisationSortie({
+        etat: "definitive_a_faire",
+        dateLimite: null,
+        libelleDateManquante: "Date d'approbation des comptes à saisir"
+      })
+    ).toBe("Régularisation définitive des charges de sortie à faire, à saisir comme solde du dépôt. Date d'approbation des comptes à saisir.");
+  });
+
+  it("sans provisions, faite, ou rien à signaler", () => {
+    expect(texteRegularisationSortie({ etat: "sans_provisions" })).toBe(
+      "Aucune régularisation des charges de sortie : aucune provision pour charges n'a été versée sur ce bail."
+    );
+    expect(texteRegularisationSortie({ etat: "faite" })).toBe("Régularisation des charges de sortie faite.");
+    expect(texteRegularisationSortie(null)).toBeNull();
+  });
+
+  it("lien vers l'écran Charges, bail présélectionné", () => {
+    expect(LIBELLE_LIEN_CHARGES).toBe("Ouvrir l'écran Charges");
+    expect(lienEcranCharges("01a1e0e5-43e1-7954-b1aa-d1d3172d6cd7")).toBe("/charges?bailId=01a1e0e5-43e1-7954-b1aa-d1d3172d6cd7");
   });
 });

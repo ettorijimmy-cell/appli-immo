@@ -39,7 +39,7 @@ import {
 } from "db";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { AlertesService } from "../alertes/alertes.service";
-import { SortieLocataireService, type LigneDepotARestituer } from "../baux/sortie-locataire.service";
+import { SortieLocataireService, type LigneSortieARegulariser } from "../baux/sortie-locataire.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -549,11 +549,12 @@ export class TableauDeBordService {
     return resultats.sort((a, b) => cleTri(a).localeCompare(cleTri(b)));
   }
 
-  // Carte « Dépôts à restituer » (petites suites, commit 11, décision
-  // 11.16) : calculée à chaque appel par SortieLocataireService (situation
-  // de restitution, packages/core), jamais stockée, pas de type de tâche.
-  async getDepotsARestituer(): Promise<LigneDepotARestituer[]> {
-    return this.sortieLocataireService.depotsARestituer();
+  // Carte « Sorties à régulariser » (petites suites, commit 11, décision
+  // 11.16, élargie au commit 8 à la régularisation des charges de sortie) :
+  // calculée à chaque appel par SortieLocataireService (packages/core),
+  // jamais stockée, pas de type de tâche.
+  async getSortiesARegulariser(): Promise<LigneSortieARegulariser[]> {
+    return this.sortieLocataireService.sortiesARegulariser();
   }
 
   // Checklist documentaire (docs/backlog.md) : calculée à la volée, jamais
