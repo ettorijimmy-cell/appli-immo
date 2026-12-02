@@ -238,6 +238,59 @@ describe.skipIf(!SERVEUR_JETABLE)("Régularisation des charges : déclenchements
     expect(await periodesDe(bailId)).toEqual([["2025-01-01", "2025-06-30"]]);
   });
 
+  // Règle « pas de trou » (décision du 2026-12-02), contrôlée sous le même
+  // verrou : le bilan enregistré par l'autre transaction est vu après
+  // l'attente, et la période qui laisserait un trou après lui est refusée.
+  it("déclenchement manuel pendant qu'un autre enregistre un bilan sous le verrou du bail : attend, puis 409 si la période laisse un trou", async () => {
+    const bailId = await bailActif("2025-01-01");
+    let relacher!: () => void;
+    const relache = new Promise<void>((resolve) => {
+      relacher = resolve;
+    });
+    let signalerVerrouPris!: () => void;
+    const verrouPris = new Promise<void>((resolve) => {
+      signalerVerrouPris = resolve;
+    });
+    const transaction = autre.transaction(async (tx) => {
+      await tx.select({ id: baux.id }).from(baux).where(eq(baux.id, bailId)).for("update");
+      signalerVerrouPris();
+      await relache;
+      await tx.insert(bilanRegularisationCharges).values({
+        bailId,
+        periodeDebut: "2025-01-01",
+        periodeFin: "2025-06-30",
+        provisionsRecues: "0.00",
+        chargesReelles: "0.00",
+        solde: "0.00",
+        sens: "equilibre",
+        organisationId: contexte.organisationId
+      });
+    });
+    await verrouPris;
+
+    let termine = false;
+    const issue: Promise<Issue> = manuel(bailId, "2025-08-01", "2025-12-31").then(
+      (valeur) => {
+        termine = true;
+        return { ok: true, valeur };
+      },
+      (erreur: unknown) => {
+        termine = true;
+        return { ok: false, erreur };
+      }
+    );
+    const bloque = await Promise.race([attendreUnBlocage(), issue.then(() => false)]);
+    const aAttendu = bloque && !termine;
+    relacher();
+    await transaction;
+
+    expect(aAttendu).toBe(true);
+    expect(messageDe(await issue)).toBe(
+      "Cette période laisse un trou après le dernier bilan calculé (du 01/01/2025 au 30/06/2025) : un nouveau bilan doit commencer le 01/07/2025, lendemain du dernier bilan calculé."
+    );
+    expect(await periodesDe(bailId)).toEqual([["2025-01-01", "2025-06-30"]]);
+  });
+
   it("déclenchement automatique et manuel simultanés sur le même bail : jamais de chevauchement", async () => {
     for (let essai = 0; essai < 5; essai++) {
       const bailId = await bailActif("2025-01-01");

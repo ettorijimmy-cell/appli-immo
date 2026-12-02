@@ -1,4 +1,8 @@
-import { debutPeriodeRegularisationApres } from "../charges/periode-regularisation";
+import {
+  dateFinBornanteRegularisation,
+  debutPeriodeRegularisationApres,
+  type StatutBailRegularisation
+} from "../charges/periode-regularisation";
 import { montantEnCentimes } from "../paiements/montant";
 import { dateLimiteSolde, LIBELLE_DATE_APPROBATION_A_SAISIR, type TypeHabitat } from "./restitution-depot";
 
@@ -44,6 +48,9 @@ export function bailAEuDesProvisions(provisionsCharges: string | null, echeances
 
 export interface EntreeRegularisationSortie {
   sortieActive: boolean;
+  // Choix (a) du 2026-12-02 : la date de fin d'un bail actif ne borne pas
+  // la régularisation (dateFinBornanteRegularisation).
+  statutBail: StatutBailRegularisation;
   dateDebutBail: string;
   dateFinBail: string | null;
   aEuDesProvisions: boolean;
@@ -72,7 +79,8 @@ export type RegularisationSortie =
  * Signalement de la régularisation des charges de sortie (plan B.3, B.5 ;
  * décisions Q4, Q5, Q7) :
  * - null : pas de sortie active (Q7 : bail résilié sans remise des clés
- *   saisie → rien) ou pas de date de fin ;
+ *   saisie → rien) ou pas de date de fin bornante (bail actif : choix a du
+ *   2026-12-02, dateFinBornanteRegularisation) ;
  * - « sans_provisions » : rien à régulariser (art. 23, « en ce cas ») ;
  * - « a_faire » tant que le dernier bilan est absent ou antérieur à
  *   baux.date_fin : période du lendemain du dernier bilan (ou du début du
@@ -87,7 +95,8 @@ export type RegularisationSortie =
  * - « faite » sinon.
  */
 export function regularisationSortieAFaire(entree: EntreeRegularisationSortie): RegularisationSortie | null {
-  if (!entree.sortieActive || entree.dateFinBail === null) {
+  const dateFinBail = dateFinBornanteRegularisation(entree.statutBail, entree.dateFinBail);
+  if (!entree.sortieActive || dateFinBail === null) {
     return null;
   }
   if (!entree.aEuDesProvisions) {
@@ -98,12 +107,12 @@ export function regularisationSortieAFaire(entree: EntreeRegularisationSortie): 
     !entree.soldeImmediatConvenu &&
     entree.provisionConserveeCentimes !== null &&
     entree.provisionConserveeCentimes > 0;
-  if (entree.finDernierBilan === null || entree.finDernierBilan < entree.dateFinBail) {
+  if (entree.finDernierBilan === null || entree.finDernierBilan < dateFinBail) {
     return {
       etat: "a_faire",
       nature: avecSolde ? "provisoire" : "unique",
       periodeDebut: debutPeriodeRegularisationApres(entree.finDernierBilan, entree.dateDebutBail),
-      periodeFin: entree.dateFinBail,
+      periodeFin: dateFinBail,
       dateLimiteRestitution: entree.dateLimiteRestitution
     };
   }

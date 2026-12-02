@@ -2,11 +2,13 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerRevisionLoyer,
+  dateFinBornanteRegularisation,
   decomposerDate,
   estEcheanceMoisNonDu,
   libelleMoisDepuisDate,
   messageDatePeriodeInvalide,
   periodeRegularisationAnnuelle,
+  refusContinuiteRegularisation,
   refusPeriodeRegularisationManuelle,
   resoudreModeleCourrier
 } from "core";
@@ -337,11 +339,12 @@ export class TachesJobService {
    * pattern "date anniversaire" que `genererTachesRevisionLoyer`, mais sans
    * sa clause optionnelle (`trimestreReferenceRevision`) : tout bail actif
    * est candidat. Période couverte (commit 7 des petites suites, jour
-   * frontière) : anniversaire précédent (inclus) → veille d'aujourd'hui
-   * (incluse), reprise au lendemain du dernier bilan enregistré s'il couvre
-   * déjà une partie de l'année (periodeRegularisationAnnuelle, packages/core) ;
-   * avant, la période finissait aujourd'hui et la suivante reprenait le même
-   * jour, qui entrait dans les deux bilans. Délègue le calcul + la création
+   * frontière ; règle « pas de trou » du 2026-12-02) : du lendemain du
+   * dernier bilan enregistré, ou de l'anniversaire précédent s'il n'y en a
+   * aucun, à la veille d'aujourd'hui (incluse), éventuellement plus d'un an
+   * (periodeRegularisationAnnuelle, packages/core) ; avant, la période
+   * finissait aujourd'hui et la suivante reprenait le même jour, qui entrait
+   * dans les deux bilans. Délègue le calcul + la création
    * idempotente à `genererTacheRegularisationSiNecessaire`, partagée avec
    * le déclenchement manuel (`declencherRegularisationManuelle`, appelé par
    * `BauxRegularisationChargesController`).
@@ -370,7 +373,7 @@ export class TachesJobService {
           // Statut relu sous le verrou : un bail résilié entre la lecture de
           // la liste et ce verrou ne reçoit pas de bilan annuel.
           const [verrouille] = await tx
-            .select({ statut: baux.statut })
+            .select({ statut: baux.statut, dateDebut: baux.dateDebut, dateFin: baux.dateFin })
             .from(baux)
             .where(eq(baux.id, bail.id))
             .for("update");
@@ -383,7 +386,16 @@ export class TachesJobService {
             .where(eq(bilanRegularisationCharges.bailId, bail.id))
             .orderBy(desc(bilanRegularisationCharges.periodeFin))
             .limit(1);
-          const periode = periodeRegularisationAnnuelle(dateReference, dernierBilan?.periodeFin ?? null);
+          // Dates du bail relues sous le verrou. La date de fin ne borne la
+          // période qu'en préavis, résilié ou archivé (choix a du
+          // 2026-12-02) : ce job ne traite que des baux actifs, dont la date
+          // de fin (fin du contrat, reconduit tacitement) est ignorée.
+          const periode = periodeRegularisationAnnuelle(
+            dateReference,
+            dernierBilan?.periodeFin ?? null,
+            verrouille.dateDebut,
+            dateFinBornanteRegularisation(verrouille.statut, verrouille.dateFin)
+          );
           if (!periode) {
             return null;
           }
@@ -416,7 +428,10 @@ export class TachesJobService {
    * d'appartenance, puis les refus (409), puis le calcul. Les refus
    * (refusPeriodeRegularisationManuelle, packages/core) : fin avant le
    * début, fin après aujourd'hui (Paris), chevauchement d'un bilan existant
-   * du même bail. Le contrôle du chevauchement et l'enregistrement du bilan
+   * du même bail, trou après le dernier bilan, bilan avant le dernier ou
+   * premier bilan avant le début du bail (règle « pas de trou », décision du
+   * 2026-12-02 ; contrôlée aussi au point d'enregistrement,
+   * genererTacheRegularisationSiNecessaire). Le contrôle du chevauchement et l'enregistrement du bilan
    * se font sous le verrou du bail (SELECT … FOR UPDATE, le même que la
    * résiliation, le préavis, les écritures financières et le déclenchement
    * automatique) : deux déclenchements simultanés ne peuvent pas produire
@@ -435,17 +450,34 @@ export class TachesJobService {
     }
     const aujourdHui = dateDuJourParis();
     return this.db.transaction(async (tx) => {
-      await tx.select({ id: baux.id }).from(baux).where(eq(baux.id, bailId)).for("update");
-      const bilansExistants = await tx
-        .select({ periodeDebut: bilanRegularisationCharges.periodeDebut, periodeFin: bilanRegularisationCharges.periodeFin })
-        .from(bilanRegularisationCharges)
-        .where(eq(bilanRegularisationCharges.bailId, bailId));
-      const refus = refusPeriodeRegularisationManuelle({ periodeDebut, periodeFin }, bilansExistants, aujourdHui);
+      const [bail] = await tx
+        .select({ statut: baux.statut, dateDebut: baux.dateDebut, dateFin: baux.dateFin })
+        .from(baux)
+        .where(eq(baux.id, bailId))
+        .for("update");
+      if (!bail) {
+        throw new NotFoundException("Bail introuvable");
+      }
+      const bilansExistants = await this.periodesBilansDuBail(bailId, tx as unknown as Database);
+      const refus = refusPeriodeRegularisationManuelle(
+        { periodeDebut, periodeFin },
+        bilansExistants,
+        aujourdHui,
+        bail.dateDebut,
+        dateFinBornanteRegularisation(bail.statut, bail.dateFin)
+      );
       if (refus) {
         throw new ConflictException(refus);
       }
       return this.genererTacheRegularisationSiNecessaire(bailId, periodeDebut, periodeFin, aujourdHui, tx as unknown as Database);
     });
+  }
+
+  private periodesBilansDuBail(bailId: string, executeur: Database) {
+    return executeur
+      .select({ periodeDebut: bilanRegularisationCharges.periodeDebut, periodeFin: bilanRegularisationCharges.periodeFin })
+      .from(bilanRegularisationCharges)
+      .where(eq(bilanRegularisationCharges.bailId, bailId));
   }
 
   /**
@@ -481,6 +513,33 @@ export class TachesJobService {
     // attendrait ce verrou — leur clé étrangère vers le bail le demande).
     executeur: Database = this.db
   ): Promise<ResultatDeclenchementRegularisation> {
+    // Règle « pas de trou » (décision du 2026-12-02), au point
+    // d'enregistrement : seul chemin d'écriture d'un bilan, commun au
+    // déclenchement manuel et au job anniversaire. Chevauchement, trou, et
+    // premier bilan avant le début du bail refusés (409), avant tout calcul.
+    // Verrou du bail repris dans la transaction de l'appelant (sans effet de
+    // plus quand il la tient déjà). Les deux appelants de production (job
+    // anniversaire et déclenchement manuel) passent leur transaction : aucun
+    // bilan ne peut être enregistré entre cette lecture et l'INSERT
+    // ci-dessous. Sans exécuteur (tests seulement), le verrou est relâché
+    // aussitôt : le contrôle a lieu, sans protection contre la concurrence.
+    const [bailVerrouille] = await executeur
+      .select({ statut: baux.statut, dateDebut: baux.dateDebut, dateFin: baux.dateFin })
+      .from(baux)
+      .where(eq(baux.id, bailId))
+      .for("update");
+    if (!bailVerrouille) {
+      throw new NotFoundException("Bail introuvable");
+    }
+    const refus = refusContinuiteRegularisation(
+      { periodeDebut, periodeFin },
+      await this.periodesBilansDuBail(bailId, executeur),
+      bailVerrouille.dateDebut,
+      dateFinBornanteRegularisation(bailVerrouille.statut, bailVerrouille.dateFin)
+    );
+    if (refus) {
+      throw new ConflictException(refus);
+    }
     const bilan = await this.regularisationChargesService.calculerBilanPourBail(bailId, periodeDebut, periodeFin);
     const cible = await this.resoudreDepuisBail(bailId);
     if (!cible) {

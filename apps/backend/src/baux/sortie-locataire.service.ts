@@ -486,6 +486,7 @@ export class SortieLocataireService {
       .where(eq(paiements.bailId, bail.id));
     return regularisationSortieAFaire({
       sortieActive: true,
+      statutBail: bail.statut,
       dateDebutBail: bail.dateDebut,
       dateFinBail: bail.dateFin,
       aEuDesProvisions: bailAEuDesProvisions(bail.provisionsCharges, echeances),

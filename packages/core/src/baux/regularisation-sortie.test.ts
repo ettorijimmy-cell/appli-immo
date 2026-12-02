@@ -39,6 +39,7 @@ describe("bail ayant eu des provisions pour charges (plan B.5)", () => {
 describe("régularisation des charges de sortie à faire (plan B.3 et B.5, décisions Q4, Q5, Q7)", () => {
   const base: EntreeRegularisationSortie = {
     sortieActive: true,
+    statutBail: "resilie",
     dateDebutBail: "2025-01-01",
     dateFinBail: "2026-01-31",
     aEuDesProvisions: true,
@@ -54,6 +55,17 @@ describe("régularisation des charges de sortie à faire (plan B.3 et B.5, déci
   it("sans sortie active (Q7) ou sans date de fin : aucun signalement", () => {
     expect(regularisationSortieAFaire({ ...base, sortieActive: false })).toBeNull();
     expect(regularisationSortieAFaire({ ...base, dateFinBail: null })).toBeNull();
+  });
+
+  // Choix (a) du 2026-12-02 : la date de fin d'un bail ACTIF (fin du contrat,
+  // reconduit tacitement) ne borne pas la régularisation. Une sortie restée
+  // active sur un bail redevenu actif (préavis annulé) ne signale donc
+  // aucune régularisation de sortie ; en préavis, résilié ou archivé, si.
+  it("bail actif (préavis annulé, sortie restée active) : aucun signalement ; préavis, résilié, archivé : signalement", () => {
+    expect(regularisationSortieAFaire({ ...base, statutBail: "actif" })).toBeNull();
+    for (const statutBail of ["preavis", "resilie", "archive"] as const) {
+      expect(regularisationSortieAFaire({ ...base, statutBail })?.etat, statutBail).toBe("a_faire");
+    }
   });
 
   it("bail sans provisions : rien à régulariser (art. 23 : « en ce cas »)", () => {

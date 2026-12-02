@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import path from "path";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -2253,31 +2253,36 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
       expect(resultat.tacheId).toBeNull();
     });
 
-    it("est idempotent pour la même période exacte : ne crée pas de deuxième tâche, retourne l'id existant", async () => {
+    // Règle « pas de trou » (décision du 2026-12-02), contrôlée ici, au
+    // point d'enregistrement : la même période recalculée chevauche le
+    // bilan existant et est refusée (409) ; avant, un second bilan identique
+    // était enregistré et seule la tâche n'était pas dupliquée.
+    it("même période exacte une seconde fois : 409, ni deuxième tâche ni deuxième bilan", async () => {
       const bail = await creerBailActif("2024-03-15");
       await creerMouvementsFaveurProprietaire(bail.id, "2025-03-15", "2026-03-15");
 
-      const premier = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
-      const second = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
+      await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
+      await expect(
+        tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01")
+      ).rejects.toBeInstanceOf(ConflictException);
 
-      expect(second.tacheCreee).toBe(false);
-      expect(second.tacheId).toBe(premier.tacheId);
       expect(await tachesService.findAll({ type: "regularisation_charges" })).toHaveLength(1);
+      expect(await db.select().from(bilanRegularisationCharges).where(eq(bilanRegularisationCharges.bailId, bail.id))).toHaveLength(1);
     });
 
-    it("une période différente génère une tâche distincte (pas de collision avec le déclenchement automatique)", async () => {
+    it("une période différente, contiguë au bilan du déclenchement automatique, génère une tâche distincte", async () => {
       const bail = await creerBailActif("2024-03-15");
       await creerMouvementsFaveurProprietaire(bail.id, "2025-03-15", "2026-03-15");
+      await creerMouvementsFaveurProprietaire(bail.id, "2026-03-15", "2026-12-31");
 
+      // Automatique : 15/03/2025 → 14/03/2026.
       await tachesJobService.genererTachesRegularisationCharges("2026-03-15");
-      // Déclenchement manuel pour un départ anticipé, période différente de
-      // l'automatique (anniversaire précédent -> aujourd'hui) même si elle
-      // recouvre partiellement la même fenêtre de mouvements.
+      // Puis un bilan manuel (départ anticipé) à partir du lendemain.
       const manuel = await tachesJobService.genererTacheRegularisationSiNecessaire(
         bail.id,
-        "2025-03-15",
-        "2025-12-01",
-        "2025-12-01"
+        "2026-03-15",
+        "2026-12-31",
+        "2027-01-01"
       );
 
       expect(manuel.tacheCreee).toBe(true);
@@ -2322,17 +2327,64 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
       expect(bilanPersiste?.tacheId).toBe(resultat.tacheId);
     });
 
-    it("un second déclenchement pour la même période persiste un deuxième bilan, sans dupliquer la tâche", async () => {
+    it("un bilan qui laisserait un trou après le dernier : 409, rien n'est enregistré (règle « pas de trou »)", async () => {
       const bail = await creerBailActif("2024-03-15");
       await creerMouvementsFaveurProprietaire(bail.id, "2025-03-15", "2026-03-15");
 
-      const premier = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
-      const second = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
+      const premier = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2024-03-15", "2025-03-14", "2025-04-01");
+      const erreur = await tachesJobService
+        .genererTacheRegularisationSiNecessaire(bail.id, "2025-04-15", "2026-03-15", "2026-04-01")
+        .catch((e: unknown) => e);
 
+      expect(erreur).toBeInstanceOf(ConflictException);
+      expect((erreur as Error).message).toBe(
+        "Cette période laisse un trou après le dernier bilan calculé (du 15/03/2024 au 14/03/2025) : un nouveau bilan doit commencer le 15/03/2025, lendemain du dernier bilan calculé."
+      );
       const bilansPersistes = await db.select().from(bilanRegularisationCharges).where(eq(bilanRegularisationCharges.bailId, bail.id));
-      expect(bilansPersistes).toHaveLength(2);
-      expect(bilansPersistes.every((b) => b.tacheId === premier.tacheId)).toBe(true);
-      expect(second.tacheCreee).toBe(false);
+      expect(bilansPersistes.map((b) => [b.periodeDebut, b.periodeFin])).toEqual([["2024-03-15", "2025-03-14"]]);
+      expect(premier.tacheCreee).toBe(false);
+      expect(await tachesService.findAll({ type: "regularisation_charges" })).toHaveLength(0);
+    });
+
+    // Relecture financial-logic-reviewer (2026-12-02) : la branche « tâche
+    // active déjà existante » n'avait plus de test direct (la même période
+    // recalculée est désormais refusée avant d'y arriver). Une tâche active
+    // pour la période existe sans bilan (tâche créée avant le Sous-commit F,
+    // ou bilan non enregistré) : elle est reprise, jamais dupliquée.
+    it("tâche active déjà existante pour la période, sans bilan : reprise (ni seconde tâche), bilan rattaché à elle", async () => {
+      const bail = await creerBailActif("2024-03-15");
+      await creerMouvementsFaveurProprietaire(bail.id, "2025-03-15", "2026-03-15");
+      const [existante] = await db
+        .insert(tache)
+        .values({
+          type: "regularisation_charges",
+          statut: "a_faire",
+          origine: "planifiee",
+          bailId: bail.id,
+          appartementId,
+          dateEcheance: "2026-03-15",
+          periodeRecurrence: "2025-03-15_2026-03-15",
+          organisationId
+        })
+        .returning({ id: tache.id });
+      // Sans la branche « tâche existante », l'INSERT buterait sur l'index
+      // unique et le catch relirait la même tâche : même résultat visible.
+      // La métadonnée n'est construite qu'en dehors de cette branche
+      // (relecture du 2026-12-02) : son absence d'appel départage les deux.
+      const construireMetadata = vi.spyOn(
+        tachesJobService as unknown as { construireMetadataRegularisation: (...args: unknown[]) => Promise<unknown> },
+        "construireMetadataRegularisation"
+      );
+
+      const resultat = await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-04-01");
+
+      expect(construireMetadata).not.toHaveBeenCalled();
+      expect(resultat.sens).toBe("faveur_proprietaire");
+      expect(resultat.tacheCreee).toBe(false);
+      expect(resultat.tacheId).toBe(existante!.id);
+      expect(await tachesService.findAll({ type: "regularisation_charges" })).toHaveLength(1);
+      const bilansPersistes = await db.select().from(bilanRegularisationCharges).where(eq(bilanRegularisationCharges.bailId, bail.id));
+      expect(bilansPersistes.map((b) => b.tacheId)).toEqual([existante!.id]);
     });
   });
 
@@ -2347,23 +2399,36 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
       const bail = await creerBailActif("2020-03-15");
       await creerMouvementsFaveurProprietaire(bail.id, "2025-03-15", "2026-03-15");
 
-      // Équilibre (aucun mouvement sur cette période antérieure).
+      // Équilibre (aucun mouvement sur cette période antérieure ; elle va
+      // jusqu'à la veille du bilan suivant : règle « pas de trou »).
       await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2021-03-15", "2022-03-15", "2022-03-15");
+      await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2022-03-16", "2025-03-14", "2025-03-14");
       // Faveur propriétaire (mouvements créés ci-dessus).
       await tachesJobService.genererTacheRegularisationSiNecessaire(bail.id, "2025-03-15", "2026-03-15", "2026-03-15");
+      // Bilan ancien inséré directement en base APRÈS les autres (comme un
+      // bilan antérieur à la règle « pas de trou ») : le tri se fait sur
+      // periodeFin, jamais sur l'ordre d'enregistrement (relecture du
+      // 2026-12-02 : l'application ne peut plus produire cet ordre seule).
+      await db.insert(bilanRegularisationCharges).values({
+        bailId: bail.id,
+        periodeDebut: "2020-03-15",
+        periodeFin: "2021-03-14",
+        provisionsRecues: "0.00",
+        chargesReelles: "0.00",
+        solde: "0.00",
+        sens: "equilibre",
+        organisationId
+      });
 
       const historique = await regularisationChargesService.obtenirHistoriquePourBail(bail.id);
 
-      expect(historique).toHaveLength(2);
-      // Le plus récent par periodeFin (2026-03-15) en tête, pas le dernier
-      // calculé dans le temps (les deux appels ci-dessus sont dans l'ordre
-      // chronologique inverse de leur periodeFin, pour vérifier le tri).
-      expect(historique[0]?.periodeFin).toBe("2026-03-15");
+      // Du plus récent au plus ancien par periodeFin.
+      expect(historique.map((b) => b.periodeFin)).toEqual(["2026-03-15", "2025-03-14", "2022-03-15", "2021-03-14"]);
       expect(historique[0]?.sens).toBe("faveur_proprietaire");
       expect(historique[0]?.tacheId).not.toBeNull();
-      expect(historique[1]?.periodeFin).toBe("2022-03-15");
       expect(historique[1]?.sens).toBe("equilibre");
-      expect(historique[1]?.tacheId).toBeNull();
+      expect(historique[2]?.sens).toBe("equilibre");
+      expect(historique[2]?.tacheId).toBeNull();
     });
 
     it("ne retourne jamais les bilans d'un autre bail", async () => {

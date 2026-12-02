@@ -39,7 +39,7 @@ function valeurBilan(page: Page, libelle: string) {
     .locator("dd");
 }
 
-test("bilan calculé, fin après hier et chevauchement refusés, puis régularisation « faite »", async ({
+test("bilan calculé, fin après la fin du bail, chevauchement et trou refusés, puis régularisation « faite »", async ({
   page,
   api,
   suffixe
@@ -77,11 +77,15 @@ test("bilan calculé, fin après hier et chevauchement refusés, puis régularis
   await expect(debut).toHaveValue(dateDebut);
   await expect(fin).toHaveValue(dateFin);
 
-  // Fin de période aujourd'hui : refusée (au plus tard hier).
-  await fin.fill(dateRelative(0));
+  // Fin de période le lendemain de la fin du bail : refusée (décision du
+  // 2026-12-02, 21 h 20). Ce refus passe avant « au plus tard hier » : sur
+  // ce bail résilié, une fin aujourd'hui afficherait aussi ce message. Le
+  // refus « au plus tard hier » reste couvert par les tests core et
+  // d'intégration (bail sans date de fin).
+  await fin.fill(plusJours(dateFin, 1));
   await calculer.click();
   await expect(page.getByRole("alert")).toHaveText(
-    `La fin de période doit être au plus tard hier (${dateFr(dateRelative(-1))}) : les versements et dépenses du jour peuvent encore être saisis.`
+    `La fin de période ne peut pas dépasser la fin du bail (${dateFr(dateFin)}) : les charges du logement après cette date ne concernent plus ce bail.`
   );
   expect(await historique()).toEqual([]);
 
@@ -103,6 +107,15 @@ test("bilan calculé, fin après hier et chevauchement refusés, puis régularis
   await calculer.click();
   await expect(page.getByRole("alert")).toHaveText(
     `Cette période chevauche le bilan déjà calculé du ${dateFr(dateDebut)} au ${dateFr(finPremierBilan)}. Un nouveau bilan peut commencer le ${dateFr(plusJours(finPremierBilan, 1))}, lendemain du dernier bilan calculé.`
+  );
+  expect(await historique()).toHaveLength(1);
+
+  // Période non contiguë (un jour de trou après le premier bilan) : refusée
+  // (règle « pas de trou », décision du 2026-12-02).
+  await debut.fill(plusJours(finPremierBilan, 2));
+  await calculer.click();
+  await expect(page.getByRole("alert")).toHaveText(
+    `Cette période laisse un trou après le dernier bilan calculé (du ${dateFr(dateDebut)} au ${dateFr(finPremierBilan)}) : un nouveau bilan doit commencer le ${dateFr(plusJours(finPremierBilan, 1))}, lendemain du dernier bilan calculé.`
   );
   expect(await historique()).toHaveLength(1);
 

@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, NotFoundException } from "@nest
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
+  baux,
   bilanRegularisationCharges,
   createDbClient,
   DEFAULT_DEV_DATABASE_URL,
@@ -258,6 +259,25 @@ describe("Régularisation des charges : jour frontière entre deux bilans consé
   });
 
 
+  // Relecture financial-logic-reviewer (2026-12-02) : le job compare mois et
+  // jour, pas l'année. Le jour même du début du bail : ni bilan (l'« année
+  // précédente » est antérieure au bail), ni erreur journalisée.
+  it("job le jour même du début du bail : aucun bilan, aucune erreur", async () => {
+    const bail = await bauxService.create({
+      appartementId,
+      typeBail: "vide",
+      dateDebut: "2026-10-01",
+      loyerMensuel: "700.00",
+      jourEcheance: 1
+    });
+    await bauxService.activer(bail.id);
+    const erreurs = vi.spyOn((tachesJobService as unknown as { logger: { error: (m: string) => void } }).logger, "error");
+
+    await tachesJobService.genererTachesRegularisationCharges("2026-10-01");
+    expect(erreurs.mock.calls).toEqual([]);
+    expect(await regularisationChargesService.obtenirHistoriquePourBail(bail.id)).toEqual([]);
+  });
+
   it("second passage du déclenchement automatique le même jour : un seul bilan enregistré", async () => {
     const bail = await bauxService.create({
       appartementId,
@@ -371,8 +391,166 @@ describe("Régularisation des charges : jour frontière entre deux bilans consé
       await bauxService.resilier(ancien, { dateFin: "2025-12-31" });
       const nouveau = await bailActifDu("2026-01-01");
 
-      await tachesJobService.declencherRegularisationManuelle(nouveau, "2025-12-01", "2026-06-30");
+      // Premier bilan du nouveau bail, deux mois après le lendemain du
+      // bilan de l'ancien bail : accepté (règle « pas de trou » appliquée
+      // par bail, pas par logement ; relecture du 2026-12-02).
+      await tachesJobService.declencherRegularisationManuelle(nouveau, "2026-03-01", "2026-06-30");
       expect(await bilansDe(nouveau)).toHaveLength(1);
+    });
+
+    // Règle « pas de trou » (décision du 2026-12-02) : le premier bilan
+    // commence à n'importe quelle date à partir du début du bail ; chaque
+    // suivant exactement le lendemain du dernier ; un bilan avant le dernier
+    // est refusé. 409, comme le chevauchement, sous le verrou du bail.
+    describe("règle « pas de trou »", () => {
+      it("période qui laisse un trou après le dernier bilan : 409, aucun bilan de plus", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-01-01", "2026-06-30");
+
+        const erreur = await tachesJobService.declencherRegularisationManuelle(bailId, "2026-08-01", "2026-11-27").catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toBe(
+          "Cette période laisse un trou après le dernier bilan calculé (du 01/01/2026 au 30/06/2026) : un nouveau bilan doit commencer le 01/07/2026, lendemain du dernier bilan calculé."
+        );
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin])).toEqual([["2026-01-01", "2026-06-30"]]);
+      });
+
+      it("bilan placé avant le premier bilan : 409", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-04-01", "2026-06-30");
+
+        const erreur = await tachesJobService.declencherRegularisationManuelle(bailId, "2026-01-01", "2026-03-31").catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toBe(
+          "Cette période précède le dernier bilan calculé (du 01/04/2026 au 30/06/2026) : un nouveau bilan doit commencer le 01/07/2026, lendemain du dernier bilan calculé."
+        );
+        expect(await bilansDe(bailId)).toHaveLength(1);
+      });
+
+      it("premier bilan : libre à partir du début du bail, 409 avant", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        const erreur = await tachesJobService.declencherRegularisationManuelle(bailId, "2025-12-31", "2026-06-30").catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toBe("Le premier bilan ne peut pas commencer avant le début du bail (01/01/2026).");
+        expect(await bilansDe(bailId)).toHaveLength(0);
+
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-03-01", "2026-06-30");
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-07-01", "2026-11-27");
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin]).sort()).toEqual([
+          ["2026-03-01", "2026-06-30"],
+          ["2026-07-01", "2026-11-27"]
+        ]);
+      });
+
+      it("au point d'enregistrement (chemin commun du manuel et du job) : un trou est refusé (409), rien n'est écrit", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-01-01", "2026-03-31");
+
+        const erreur = await db
+          .transaction((tx) =>
+            tachesJobService.genererTacheRegularisationSiNecessaire(bailId, "2026-05-01", "2026-06-30", "2026-07-01", tx as unknown as Database)
+          )
+          .catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toBe(
+          "Cette période laisse un trou après le dernier bilan calculé (du 01/01/2026 au 31/03/2026) : un nouveau bilan doit commencer le 01/04/2026, lendemain du dernier bilan calculé."
+        );
+        expect(await bilansDe(bailId)).toHaveLength(1);
+      });
+
+      // Décision du 2026-12-02 (21 h 20) : jamais au-delà de la date de fin
+      // du bail quand elle est renseignée (manuel ET job).
+      it("fin de période après la date de fin du bail : 409 ; jusqu'à la date de fin : accepté", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        await bauxService.resilier(bailId, { dateFin: "2026-06-30" });
+
+        const erreur = await tachesJobService.declencherRegularisationManuelle(bailId, "2026-01-01", "2026-07-01").catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toBe(
+          "La fin de période ne peut pas dépasser la fin du bail (30/06/2026) : les charges du logement après cette date ne concernent plus ce bail."
+        );
+        expect(await bilansDe(bailId)).toHaveLength(0);
+
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2026-01-01", "2026-06-30");
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin])).toEqual([["2026-01-01", "2026-06-30"]]);
+      });
+
+      it("au point d'enregistrement : une fin après la date de fin du bail est refusée (409), rien n'est écrit", async () => {
+        const bailId = await bailActifDu("2026-01-01");
+        await bauxService.resilier(bailId, { dateFin: "2026-06-30" });
+
+        const erreur = await db
+          .transaction((tx) =>
+            tachesJobService.genererTacheRegularisationSiNecessaire(bailId, "2026-01-01", "2026-09-30", "2026-10-01", tx as unknown as Database)
+          )
+          .catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toMatch(/^La fin de période ne peut pas dépasser la fin du bail \(30\/06\/2026\)/);
+        expect(await bilansDe(bailId)).toHaveLength(0);
+      });
+
+      // Choix (a) du 2026-12-02 : sur un bail ACTIF, la date de fin est celle
+      // du contrat, reconduit tacitement ; elle ne borne pas la
+      // régularisation (ni le job, ni le manuel, ni le point
+      // d'enregistrement). Elle borne en préavis, résilié, archivé.
+      async function bailActifAvecDateFinPassee() {
+        const bail = await bauxService.create({
+          appartementId,
+          typeBail: "vide",
+          dateDebut: "2025-01-01",
+          dateFin: "2026-06-30",
+          loyerMensuel: "700.00",
+          jourEcheance: 1
+        });
+        await bauxService.activer(bail.id);
+        return bail.id;
+      }
+
+      it("job anniversaire, bail ACTIF avec une date de fin passée : la régularisation continue au-delà, sans erreur", async () => {
+        const bailId = await bailActifAvecDateFinPassee();
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2025-01-01", "2025-12-31");
+        const erreurs = vi.spyOn((tachesJobService as unknown as { logger: { error: (m: string) => void } }).logger, "error");
+
+        await tachesJobService.genererTachesRegularisationCharges("2027-01-01");
+        await tachesJobService.genererTachesRegularisationCharges("2028-01-01");
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin]).sort()).toEqual([
+          ["2025-01-01", "2025-12-31"],
+          ["2026-01-01", "2026-12-31"],
+          ["2027-01-01", "2027-12-31"]
+        ]);
+        expect(erreurs.mock.calls).toEqual([]);
+      });
+
+      it("déclenchement manuel, bail ACTIF avec une date de fin passée : une fin au-delà est acceptée", async () => {
+        const bailId = await bailActifAvecDateFinPassee();
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2025-01-01", "2026-11-27");
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin])).toEqual([["2025-01-01", "2026-11-27"]]);
+      });
+
+      it("bail en PRÉAVIS dont la date de fin est passée : la fin au-delà reste refusée (409)", async () => {
+        const bailId = await bailActifAvecDateFinPassee();
+        // Bail passé en préavis, fin au 31/08/2026 (passée le 28/11/2026),
+        // pas encore résilié. Posé directement en base : seuls le statut et la
+        // date de fin comptent pour la régularisation (la déclaration du
+        // préavis, PreavisService, a ses propres tests).
+        await db.update(baux).set({ statut: "preavis", dateFin: "2026-08-31" }).where(eq(baux.id, bailId));
+
+        const erreur = await tachesJobService.declencherRegularisationManuelle(bailId, "2025-01-01", "2026-09-30").catch((e: unknown) => e);
+        expect(erreur).toBeInstanceOf(ConflictException);
+        expect((erreur as Error).message).toMatch(/^La fin de période ne peut pas dépasser la fin du bail \(31\/08\/2026\)/);
+        expect(await bilansDe(bailId)).toHaveLength(0);
+      });
+
+      it("job anniversaire, dernier bilan plus d'un an avant : reprise au lendemain du dernier bilan, sans trou", async () => {
+        const bailId = await bailActifDu("2025-01-01");
+        await tachesJobService.declencherRegularisationManuelle(bailId, "2025-01-01", "2025-03-31");
+
+        await tachesJobService.genererTachesRegularisationCharges("2027-01-01");
+        expect((await bilansDe(bailId)).map((b) => [b.periodeDebut, b.periodeFin]).sort()).toEqual([
+          ["2025-01-01", "2025-03-31"],
+          ["2025-04-01", "2026-12-31"]
+        ]);
+      });
     });
 
     it("déclenchement automatique après un bilan manuel : jamais refusé, aucun chevauchement", async () => {
