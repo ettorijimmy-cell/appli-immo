@@ -59,7 +59,13 @@ test("bail sans provisions : « Aucune régularisation… », ni lien vers Charg
     )
   ).toBeVisible();
   await expect(section.getByRole("link", { name: "Ouvrir l'écran Charges" })).toHaveCount(0);
-  expect((await lireSortie(api, bail.id)).regularisationCharges).toEqual({ etat: "sans_provisions" });
+  // Aucun dépôt : aucune ligne « Dépôt à restituer … : 0,00 € » (montants
+  // nuls masqués, comme dans la carte).
+  await expect(section.getByText("Dépôt à restituer")).toHaveCount(0);
+  await expect(section.getByText("0,00 €")).toHaveCount(0);
+  const sortie = await lireSortie(api, bail.id);
+  expect(sortie.situation?.principal.montantDuCentimes).toBe(0);
+  expect(sortie.regularisationCharges).toEqual({ etat: "sans_provisions" });
 
   // Ni dépôt à restituer ni régularisation à faire : absent de la carte.
   expect(await ligneCarteApi(api, bail.id)).toBeNull();

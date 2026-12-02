@@ -14,6 +14,7 @@ import {
   MESSAGE_ERREUR_SORTIES_A_REGULARISER,
   MESSAGE_ERREUR_SORTIE,
   MESSAGE_REMBOURSEMENT_PAR_SORTIE,
+  obligationsAAfficher,
   texteArchivageSortie,
   texteMajoration,
   texteObligation,
@@ -197,5 +198,39 @@ describe("régularisation des charges de sortie", () => {
   it("lien vers l'écran Charges, bail présélectionné", () => {
     expect(LIBELLE_LIEN_CHARGES).toBe("Ouvrir l'écran Charges");
     expect(lienEcranCharges("01a1e0e5-43e1-7954-b1aa-d1d3172d6cd7")).toBe("/charges?bailId=01a1e0e5-43e1-7954-b1aa-d1d3172d6cd7");
+  });
+});
+
+// Montants nuls masqués dans la section « Sortie du locataire », comme dans
+// la carte (obligationsEnAttente) ; une obligation déjà réglée reste
+// affichée (« restitué le … »), contrairement à la carte.
+describe("obligationsAAfficher", () => {
+  const obligation = (montantDuCentimes: number, dateReglement: string | null = null) => ({
+    montantDuCentimes,
+    dateLimite: "2026-12-27",
+    libelleDateManquante: null,
+    dateReglement,
+    majoration: null
+  });
+
+  it("aucune situation : rien", () => {
+    expect(obligationsAAfficher(null)).toEqual([]);
+  });
+
+  it("bail sans dépôt : principal à 0 masqué", () => {
+    expect(obligationsAAfficher({ principal: obligation(0), solde: null })).toEqual([]);
+  });
+
+  it("principal dû, solde à 0 masqué", () => {
+    expect(obligationsAAfficher({ principal: obligation(70000), solde: obligation(0) })).toEqual([
+      { nature: "principal", ...obligation(70000) }
+    ]);
+  });
+
+  it("principal puis solde, dans cet ordre ; une obligation réglée reste affichée", () => {
+    expect(obligationsAAfficher({ principal: obligation(60000, "2026-12-02"), solde: obligation(10000) })).toEqual([
+      { nature: "principal", ...obligation(60000, "2026-12-02") },
+      { nature: "solde", ...obligation(10000) }
+    ]);
   });
 });

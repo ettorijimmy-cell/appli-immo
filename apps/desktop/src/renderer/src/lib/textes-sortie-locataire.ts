@@ -3,7 +3,8 @@ import {
   formaterMontantChiffres,
   type Majoration,
   type ObligationEnAttente,
-  type RegularisationSortie
+  type RegularisationSortie,
+  type SituationRestitution
 } from "core";
 import type { EtatDesLieuxSortie, ModeRemiseCles, SortieLocataire } from "../locataires/api";
 import type { TexteConfirmation } from "./textes-confirmation";
@@ -81,6 +82,22 @@ export function texteRegularisationSortie(regularisation: RegularisationSortie |
   }
 }
 export const MESSAGE_ERREUR_SORTIE = "Impossible de charger la sortie du locataire.";
+
+// Obligations affichées dans la section « Sortie du locataire » : principal
+// puis solde, montants nuls masqués comme dans la carte « Sorties à
+// régulariser » (obligationsEnAttente, packages/core) — un bail sans dépôt
+// affichait « Dépôt à restituer … : 0,00 € ». Contrairement à la carte,
+// une obligation déjà réglée reste affichée (« restitué le … »).
+export function obligationsAAfficher(situation: SituationRestitution | null): ObligationEnAttente[] {
+  if (!situation) {
+    return [];
+  }
+  const toutes: ObligationEnAttente[] = [
+    { nature: "principal", ...situation.principal },
+    ...(situation.solde ? [{ nature: "solde" as const, ...situation.solde }] : [])
+  ];
+  return toutes.filter((obligation) => obligation.montantDuCentimes > 0);
+}
 
 const SOURCE = "(loi n° 89-462, art. 22).";
 

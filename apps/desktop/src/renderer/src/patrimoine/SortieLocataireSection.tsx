@@ -17,6 +17,7 @@ import {
   libelleDateRemiseCles,
   MENTION_INDICATIF,
   MESSAGE_ERREUR_SORTIE,
+  obligationsAAfficher,
   texteArchivageSortie,
   texteMajoration,
   texteObligation,
@@ -97,9 +98,7 @@ export function SortieLocataireSection({
 
   const situation = sortie?.situation ?? null;
   const contexte = sortie?.contexte ?? null;
-  const obligations: ObligationEnAttente[] = situation
-    ? [{ nature: "principal", ...situation.principal }, ...(situation.solde ? [{ nature: "solde" as const, ...situation.solde }] : [])]
-    : [];
+  const obligations: ObligationEnAttente[] = obligationsAAfficher(situation);
 
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 p-4">
