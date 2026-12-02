@@ -85,7 +85,11 @@ simulé), donc `%APPDATA%\Briky` n'est jamais ouvert. Le lanceur et
 `playwright.config.ts` refusent toute base autre que localhost:5434, base
 `*_e2e` (`apps/desktop/e2e/cible-e2e.mjs`). Le compte de test a un mot de
 passe aléatoire à chaque lancement, jamais écrit ni affiché. À lancer seul,
-jamais en même temps que `test:integration:clean` : même port 5434.
+jamais en même temps que `test:integration:clean` : même port 5434. Le
+lanceur refuse aussi de démarrer de 00:55 à 01:10 (heure locale du
+poste, UTC en CI) : le job @Cron de 1 h du backend, actif dans le backend
+de test, ajouterait des échéances aux baux créés par les tests
+(`apps/desktop/e2e/garde-fou-horaire-e2e.mjs`).
 
 Le Postgres de dev (`docker-compose.yml`) tourne sur le port 5433, pas 5432,
 pour ne jamais entrer en conflit avec un autre Postgres déjà présent sur la

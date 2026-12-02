@@ -18,6 +18,16 @@ export interface ErreurConsoleAttendue {
   url?: RegExp;
 }
 
+/**
+ * Valeur à passer à `test.use({ erreursConsoleAttendues: … })`. Playwright
+ * lit un tableau de deux éléments comme `[valeur, options]` (constaté : deux
+ * erreurs attendues donnaient « erreursConsoleAttendues.some is not a
+ * function ») : la liste est donc toujours enveloppée dans cette forme.
+ */
+export function erreursAttendues(...erreurs: ErreurConsoleAttendue[]): [ErreurConsoleAttendue[], { scope: "test" }] {
+  return [erreurs, { scope: "test" }];
+}
+
 function estErreurPowerSyncAttendue(texte: string): boolean {
   return texte === ERREUR_POWERSYNC_ATTENDUE || texte.startsWith(`${ERREUR_POWERSYNC_ATTENDUE}\n`);
 }

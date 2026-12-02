@@ -23,6 +23,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DATABASE_URL_E2E, verifierCibleE2e } from "../apps/desktop/e2e/cible-e2e.mjs";
+import { refusHoraireE2e } from "../apps/desktop/e2e/garde-fou-horaire-e2e.mjs";
+
+// Garde-fou horaire, AVANT toute commande : pas de lancement de 00:55 à
+// 01:10 (heure locale, UTC en CI), à cause du job @Cron de 1 h du backend
+// (voir apps/desktop/e2e/garde-fou-horaire-e2e.mjs).
+const refusHoraire = refusHoraireE2e(new Date());
+if (refusHoraire) {
+  console.error(refusHoraire);
+  process.exit(1);
+}
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const composeFile = join(rootDir, "docker-compose.e2e.yml");

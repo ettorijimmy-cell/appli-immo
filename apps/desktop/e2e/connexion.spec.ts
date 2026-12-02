@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { APIRequestContext } from "@playwright/test";
 import { appelsApiElectron } from "./api-electron-simulee";
+import { creerLogement } from "./donnees";
 import { CLE_JETON, compteDeTest } from "./environnement";
-import { dateRelative, expect, test } from "./fixtures";
+import { erreursAttendues, expect, test } from "./fixtures";
 
 // Parcours 1 : connexion et navigation.
 // - [2026-07-26] CSP qui bloquait la connexion ; [2026-09-27] 500 masqué en
@@ -20,12 +20,10 @@ test.describe("connexion", () => {
     // Chromium écrit lui-même cette ligne pour la réponse 401 : attendue ici,
     // et seulement pour la route de connexion.
     test.use({
-      erreursConsoleAttendues: [
-        {
-          texte: /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/,
-          url: /\/auth\/login$/
-        }
-      ]
+      erreursConsoleAttendues: erreursAttendues({
+        texte: /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/,
+        url: /\/auth\/login$/
+      })
     });
 
     test("le message d'erreur s'affiche et aucune session n'est ouverte", async ({ page }) => {
@@ -60,51 +58,12 @@ test.describe("connexion", () => {
   });
 });
 
-interface Cree {
-  id: string;
-}
-
-async function creer(api: APIRequestContext, route: string, donnees: Record<string, unknown>): Promise<Cree> {
-  const reponse = await api.post(route, { data: donnees });
-  expect(reponse.status(), `POST ${route} : ${await reponse.text()}`).toBe(201);
-  return (await reponse.json()) as Cree;
-}
-
 test("navigation par la sidebar depuis une fiche profonde (SCI → immeuble → appartement)", async ({
   page,
   api,
   suffixe
 }) => {
-  const nomSci = `SCI e2e ${suffixe}`;
-  const nomImmeuble = `Immeuble e2e ${suffixe}`;
-  const numeroAppartement = `A-${suffixe}`;
-  const sci = await creer(api, "/scis", {
-    nom: nomSci,
-    regimeFiscal: "IR",
-    adresse: "1 rue des Essais",
-    codePostal: "75001",
-    ville: "Paris"
-  });
-  const bien = await creer(api, "/biens", {
-    type: "immeuble",
-    proprietaireType: "sci",
-    sciId: sci.id,
-    nom: nomImmeuble,
-    typeHabitat: "collectif",
-    regimeJuridique: "mono_propriete",
-    adresse: "2 rue des Essais",
-    codePostal: "75001",
-    ville: "Paris",
-    dateAcquisition: dateRelative(-365)
-  });
-  await creer(api, "/appartements", {
-    bienId: bien.id,
-    numero: numeroAppartement,
-    type: "T2",
-    nombrePiecesPrincipales: 2,
-    modeChauffage: "individuel",
-    modeEauChaude: "individuel"
-  });
+  const { nomSci, nomImmeuble, numeroAppartement } = await creerLogement(api, suffixe);
 
   await page.goto("/#/patrimoine");
   await page.getByRole("button", { name: nomSci, exact: true }).click();
