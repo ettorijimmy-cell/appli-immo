@@ -19,6 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,7 @@ if (refusHoraire) {
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const composeFile = join(rootDir, "docker-compose.e2e.yml");
+const dossierDesktop = join(rootDir, "apps", "desktop");
 
 // Garde-fou, AVANT toute commande : la cible doit être le Postgres jetable
 // (localhost:5434, base *_e2e), et le fichier compose doit bien publier ce
@@ -51,10 +53,10 @@ if (!compose.includes('"5434:5432"') || !compose.includes("POSTGRES_DB: appli_im
 // scripts/test-integration-clean.mjs (une clé vide l'emporte sur un .env).
 const envEtapes = { ...process.env, DATABASE_URL: DATABASE_URL_E2E, GOTENBERG_URL: "" };
 
-function executer(commande, args, { cwd = rootDir, env = envEtapes } = {}) {
+function executer(commande, args, { cwd = rootDir, env = envEtapes, shell = true } = {}) {
   // Affiche la commande et ses arguments, jamais l'environnement.
   console.log(`$ ${commande} ${args.join(" ")}`);
-  const resultat = spawnSync(commande, args, { cwd, env, stdio: "inherit", shell: true });
+  const resultat = spawnSync(commande, args, { cwd, env, stdio: "inherit", shell });
   if (resultat.error) {
     throw resultat.error;
   }
@@ -119,8 +121,15 @@ try {
   const motDePasse = randomBytes(24).toString("base64url");
   creerCompteDeTest(email, motDePasse);
 
-  codeSortieTests = executer("pnpm", ["--filter", "desktop", "test:e2e", ...process.argv.slice(2)], {
-    env: { ...envEtapes, E2E_EMAIL: email, E2E_MOT_DE_PASSE: motDePasse, E2E_DOSSIER_ETAT: dossierEtat }
+  // Playwright est lancé directement par node, SANS shell : les arguments
+  // supplémentaires arrivent intacts (`--grep "Remise des clés"` restait
+  // découpé en deux arguments par `pnpm … test:e2e` sous shell: true, et
+  // lançait d'autres tests).
+  const cliPlaywright = createRequire(join(dossierDesktop, "package.json")).resolve("@playwright/test/cli");
+  codeSortieTests = executer(process.execPath, [cliPlaywright, "test", ...process.argv.slice(2)], {
+    cwd: dossierDesktop,
+    env: { ...envEtapes, E2E_EMAIL: email, E2E_MOT_DE_PASSE: motDePasse, E2E_DOSSIER_ETAT: dossierEtat },
+    shell: false
   });
 } finally {
   arreterConteneur();
