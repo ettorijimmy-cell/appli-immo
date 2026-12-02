@@ -1,0 +1,29 @@
+name: appli-immo-e2e
+
+# Postgres jetable des tests d'interface du desktop (apps/desktop/e2e),
+# piloté uniquement par scripts/test-e2e-desktop-clean.mjs : détruit
+# (down -v) avant ET après chaque lancement. Même port hôte que
+# docker-compose.test.yml (5434), jamais 5433 (base de dev) : les deux
+# suites ne tournent jamais en même temps, et si l'une occupe déjà le port,
+# le `up` de l'autre échoue au lieu de partager une base. Base nommée
+# *_e2e : le garde-fou du lanceur et de playwright.config.ts refuse tout
+# autre nom.
+services:
+  postgres-e2e:
+    image: postgres:17.11
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appli_immo_e2e
+    ports:
+      - "5434:5432"
+    volumes:
+      - appli_immo_pg_e2e_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d appli_immo_e2e"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  appli_immo_pg_e2e_data:

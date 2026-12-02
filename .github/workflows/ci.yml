@@ -107,3 +107,54 @@ jobs:
           name: playwright-traces
           path: apps/mobile-web/test-results/
           retention-days: 7
+
+  # Tests d'interface du desktop (apps/desktop/e2e) : renderer servi par Vite
+  # dans Chromium, backend réel, Postgres jetable propre à ce job
+  # (docker-compose.e2e.yml, localhost:5434, base appli_immo_e2e). Job
+  # séparé, en parallèle du job ci : aucune base partagée avec la suite
+  # d'intégration. Même lanceur qu'en local (pnpm test:e2e:desktop:clean),
+  # qui refuse toute autre cible. Electron n'est jamais lancé.
+  e2e-desktop:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Même chemin et même clé que le job ci : desktop et mobile-web
+      # dépendent de la même version de @playwright/test (un seul navigateur,
+      # un seul cache). Si les deux jobs le reconstruisent en même temps, un
+      # seul l'enregistre (l'autre affiche un avertissement sans échouer).
+      - name: Restaurer le navigateur Playwright
+        id: cache-playwright
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Installer Chromium
+        if: steps.cache-playwright.outputs.cache-hit != 'true'
+        run: pnpm --filter desktop exec playwright install --with-deps chromium
+
+      - name: Installer les dépendances système de Chromium
+        if: steps.cache-playwright.outputs.cache-hit == 'true'
+        run: pnpm --filter desktop exec playwright install-deps chromium
+
+      - name: Tests d'interface du desktop (Playwright, backend réel, Postgres jetable)
+        run: pnpm test:e2e:desktop:clean
+
+      - name: Conserver les traces Playwright du desktop en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-traces-desktop
+          path: apps/desktop/test-results/
+          retention-days: 7

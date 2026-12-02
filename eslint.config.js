@@ -20,7 +20,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ["apps/mobile-web/test-harness/**/*.spec.ts"],
+    files: ["apps/mobile-web/test-harness/**/*.spec.ts", "apps/desktop/e2e/**/*.spec.ts"],
     rules: {
       "no-restricted-imports": [
         "error",

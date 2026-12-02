@@ -74,7 +74,18 @@ pnpm lint             linter tout le monorepo
 pnpm build            build de production
 pnpm backup:local     pg_dump du Postgres de dev vers backups/ (horodaté, ignoré par git)
 pnpm test:integration:clean  suite d'intégration backend sur un Postgres jetable (port 5434, recréé à chaque lancement)
+pnpm test:e2e:desktop:clean  tests d'interface du desktop (Playwright, renderer seul, backend réel, Postgres jetable 5434 base *_e2e)
 ```
+
+`pnpm test:e2e:desktop:clean` (`scripts/test-e2e-desktop-clean.mjs`,
+`apps/desktop/e2e/`) sert le renderer par Vite dans Chromium, contre le
+backend réel compilé et un Postgres jetable (`docker-compose.e2e.yml`,
+détruit avant et après). Electron n'est jamais lancé (`window.api` est
+simulé), donc `%APPDATA%\Briky` n'est jamais ouvert. Le lanceur et
+`playwright.config.ts` refusent toute base autre que localhost:5434, base
+`*_e2e` (`apps/desktop/e2e/cible-e2e.mjs`). Le compte de test a un mot de
+passe aléatoire à chaque lancement, jamais écrit ni affiché. À lancer seul,
+jamais en même temps que `test:integration:clean` : même port 5434.
 
 Le Postgres de dev (`docker-compose.yml`) tourne sur le port 5433, pas 5432,
 pour ne jamais entrer en conflit avec un autre Postgres déjà présent sur la
