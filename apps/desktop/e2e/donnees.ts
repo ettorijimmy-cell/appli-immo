@@ -91,27 +91,72 @@ export interface BailApi {
 // aussi dans le backend de test : lancée à cette heure-là, la suite pourrait
 // voir une échéance de plus et échouer (bruyamment, jamais en silence —
 // revue financial-logic-reviewer).
+// Avec un dépôt de garantie, l'activation crée aussi l'échéance du dépôt,
+// datée du jour de début (BauxService.activer).
 export async function creerBailActif(
   api: APIRequestContext,
   appartementId: string,
-  { loyerMensuel, provisionsCharges, dateDebut }: { loyerMensuel: string; provisionsCharges: string; dateDebut: string }
-): Promise<{ bail: BailApi; echeanceEntree: PaiementApi }> {
+  {
+    loyerMensuel,
+    provisionsCharges,
+    dateDebut,
+    depotGarantie
+  }: { loyerMensuel: string; provisionsCharges?: string; dateDebut: string; depotGarantie?: string }
+): Promise<{ bail: BailApi; echeanceEntree: PaiementApi; echeanceDepot: PaiementApi | null }> {
   const brouillon = await creer<BailApi>(api, "/baux", {
     appartementId,
     typeBail: "vide",
     dateDebut,
     loyerMensuel,
-    provisionsCharges,
+    ...(provisionsCharges !== undefined && { provisionsCharges }),
+    ...(depotGarantie !== undefined && { depotGarantie }),
     jourEcheance: 5
   });
   const bail = await modifier<BailApi>(api, `/baux/${brouillon.id}/activer`);
   expect(bail.statut).toBe("actif");
   const echeances = await lire<PaiementApi[]>(api, `/paiements?bailId=${bail.id}`);
-  expect(echeances, "échéances créées par l'activation").toHaveLength(1);
-  const [echeanceEntree] = echeances;
+  expect(echeances, "échéances créées par l'activation").toHaveLength(depotGarantie === undefined ? 1 : 2);
+  const echeanceEntree = echeances.find((e) => e.type === "loyer");
   if (!echeanceEntree) throw new Error("échéance d'entrée absente");
-  expect(echeanceEntree).toMatchObject({ type: "loyer", dateEcheance: dateDebut, archivedAt: null });
-  return { bail, echeanceEntree };
+  expect(echeanceEntree).toMatchObject({ dateEcheance: dateDebut, archivedAt: null });
+  const echeanceDepot = echeances.find((e) => e.type === "depot_garantie") ?? null;
+  if (depotGarantie !== undefined) {
+    expect(echeanceDepot).toMatchObject({ montant: depotGarantie, dateEcheance: dateDebut, archivedAt: null });
+  }
+  return { bail, echeanceEntree, echeanceDepot };
+}
+
+// Bail résilié par l'API (la résiliation par l'écran est couverte par
+// resiliation.spec.ts).
+export async function resilierParApi(api: APIRequestContext, bailId: string, dateFin: string): Promise<BailApi> {
+  const bail = await modifier<BailApi>(api, `/baux/${bailId}/resilier`, { dateFin });
+  expect(bail).toMatchObject({ statut: "resilie", dateFin });
+  return bail;
+}
+
+// Date AAAA-MM-JJ + N mois, calculée ici indépendamment de packages/core
+// (même quantième, sinon dernier jour du mois : 31/01 + 1 mois → 28/02 ou
+// 29/02), pour vérifier les délais de l'art. 22 sans réutiliser le code
+// testé.
+export function plusMois(date: string, mois: number): string {
+  const [annee, moisDate, jour] = date.split("-").map(Number) as [number, number, number];
+  const dernierJour = new Date(Date.UTC(annee, moisDate - 1 + mois + 1, 0)).getUTCDate();
+  const cible = new Date(Date.UTC(annee, moisDate - 1 + mois, Math.min(jour, dernierJour), 12));
+  return cible.toISOString().slice(0, 10);
+}
+
+// Date AAAA-MM-JJ + N jours.
+export function plusJours(date: string, jours: number): string {
+  const cible = new Date(`${date}T12:00:00Z`);
+  cible.setUTCDate(cible.getUTCDate() + jours);
+  return cible.toISOString().slice(0, 10);
+}
+
+// JJ/MM/AAAA, comme formaterDateCourteFr (packages/core) — réécrit ici pour
+// la même raison que plusMois.
+export function dateFr(date: string): string {
+  const [annee, mois, jour] = date.split("-");
+  return `${jour}/${mois}/${annee}`;
 }
 
 export interface PaiementApi {
