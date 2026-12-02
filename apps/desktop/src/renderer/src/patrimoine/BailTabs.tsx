@@ -169,7 +169,10 @@ export function BailActuelTab({
     baux.find((bail) => STATUTS_BAIL_EN_COURS.has(bail.statut)) ?? bauxResilies[0] ?? null;
   const bailCible = bailIdCible ? baux.find((bail) => bail.id === bailIdCible && bail.id !== bailActuel?.id) : undefined;
   const sectionBailCible = bailCible ? (
-    <PreavisBailCible bail={bailCible} numeroAppartement={appartement.numero} onChanged={refresh} />
+    <>
+      <PreavisBailCible bail={bailCible} numeroAppartement={appartement.numero} onChanged={refresh} />
+      <SortieBailCible bail={bailCible} onChanged={refresh} />
+    </>
   ) : null;
 
   if (!bailActuel) {
@@ -478,6 +481,59 @@ function PreavisBailCible({
           void charger();
           onChanged();
         }}
+      />
+    </div>
+  );
+}
+
+// Sortie du locataire d'un bail ciblé par ?bailId= qui n'est pas le bail
+// affiché (bail archivé, ou bail résilié remplacé par un nouveau bail),
+// ouvert depuis « Sorties à régulariser » (lien « Ouvrir ») : sans cela,
+// la sortie d'un bail archivé n'était visible nulle part, alors que la
+// date d'approbation des comptes (art. 22, al. 5) se saisit souvent après
+// l'archivage. Affichée seulement si la sortie est active ; même section
+// et même restitution que sur le bail affiché.
+function SortieBailCible({ bail, onChanged }: { bail: Bail; onChanged: () => void }): React.JSX.Element | null {
+  const [sortieActive, setSortieActive] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    void consulterSortie(bail.id)
+      .then((sortie) => setSortieActive(sortie.actif !== null))
+      .catch(() => setSortieActive(false));
+  }, [bail.id, bail.updatedAt, version]);
+  if (!sortieActive) {
+    return null;
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-amber-200 p-3">
+      <p className="text-sm text-slate-600">
+        Bail du {formaterDateCourteFr(bail.dateDebut)}
+        {bail.dateFin ? ` au ${formaterDateCourteFr(bail.dateFin)}` : ""} ({libelleStatutBail(bail.statut).toLowerCase()}), ouvert
+        depuis « Sorties à régulariser » :
+      </p>
+      <SortieLocataireSection
+        bail={bail}
+        version={version}
+        onChanged={() => {
+          setVersion((v) => v + 1);
+          onChanged();
+        }}
+        renderRestitution={(restitution, fermer) => (
+          <NewRemboursementDepotForm
+            bailId={bail.id}
+            paiementId={restitution.paiementId}
+            montantOrigine={centimesVersMontant(restitution.preremplissage.montantOrigineCentimes)}
+            suggestion={centimesVersMontant(restitution.preremplissage.montantRembourseCentimes)}
+            motifInitial={restitution.preremplissage.motifRetenue}
+            obligation={restitution.obligation}
+            loyerHorsChargesCentimes={restitution.loyerHorsChargesCentimes}
+            onCreated={() => {
+              fermer();
+              setVersion((v) => v + 1);
+            }}
+            onCancel={fermer}
+          />
+        )}
       />
     </div>
   );
