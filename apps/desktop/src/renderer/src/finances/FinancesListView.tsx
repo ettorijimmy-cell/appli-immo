@@ -1,5 +1,5 @@
 import { calculerMontantRecuTotal } from "core";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { messageErreurApi } from "../lib/message-erreur-api";
@@ -198,9 +198,11 @@ export function FinancesListView({
                 </thead>
                 <tbody>
                   {lignes.map((paiement) => (
-                    <>
+                    // Clé sur le fragment (constaté par la fixture console
+                    // des tests d'interface : avertissement React « unique
+                    // key prop » à chaque affichage de la liste).
+                    <Fragment key={paiement.id}>
                       <tr
-                        key={paiement.id}
                         className={`border-b border-slate-100 ${paiement.archivedAt !== null ? "opacity-60" : ""}`}
                       >
                         <td className="py-2">{paiement.dateEcheance}</td>
@@ -238,13 +240,13 @@ export function FinancesListView({
                         </td>
                       </tr>
                       {expandedId === paiement.id && (
-                        <tr key={`${paiement.id}-versements`} className="border-b border-slate-100 bg-slate-50">
+                        <tr className="border-b border-slate-100 bg-slate-50">
                           <td colSpan={7} className="p-3">
                             <VersementsPanel paiement={paiement} onChanged={() => void refresh()} />
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
