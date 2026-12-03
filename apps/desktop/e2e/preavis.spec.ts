@@ -1,0 +1,399 @@
+import type { Page } from "@playwright/test";
+import {
+  libelleChoixReparationPreavis,
+  textePreavisARegulariser,
+  texteAnnulationPreavis,
+  texteCorrectionPreavis,
+  texteDateFinProposee,
+  texteDeclarationPreavis,
+  texteEncadreReparationPreavis,
+  texteReparationPreavis
+} from "../src/renderer/src/lib/textes-preavis";
+import { forcerDateFinBailEnBase } from "./base-e2e";
+import {
+  creer,
+  creerBailActif,
+  creerEcheanceLoyer,
+  creerLogement,
+  dateFr,
+  jourDuMois,
+  lire,
+  ouvrirAppartement,
+  plusMois,
+  type BailApi,
+  type Logement,
+  type PaiementApi
+} from "./donnees";
+import { dateRelative, expect, test } from "./fixtures";
+
+// Parcours 8 : préavis. Bail vide, loyer 700,00 € + 50,00 € de provisions,
+// début le 1er du mois il y a deux mois (échéance d'entrée pleine,
+// 750,00 €). Échéances de loyer saisies par l'API, sans décomposition
+// figée ni versement : celle de ce mois-ci, et celle du mois prochain. Le
+// préavis finit le dernier jour de ce mois-ci : le mois de fin est un mois
+// plein (aucun prorata), le mois suivant n'est plus dû.
+
+interface PaiementDecompose extends PaiementApi {
+  loyerHorsCharges: string | null;
+  charges: string | null;
+}
+
+interface PreavisApi {
+  actif: {
+    auteur: string;
+    dateReception: string;
+    modeRemise: string | null;
+    dureeMois: number;
+    dateFin: string;
+    dateFinProposee: string;
+  } | null;
+  historique: { auteur: string; dateFin: string; motifFin: string | null }[];
+}
+
+interface LignePreavisARegulariserApi {
+  bailId: string;
+}
+
+const LOYER = { loyerMensuel: "700.00", provisionsCharges: "50.00" } as const;
+
+async function bailAvecEcheanceDuMois(
+  api: Parameters<typeof creerBailActif>[0],
+  logement: Logement
+): Promise<{ bail: BailApi; entree: PaiementApi; moisCourant: PaiementApi }> {
+  const { bail, echeanceEntree } = await creerBailActif(api, logement.appartement.id, { ...LOYER, dateDebut: jourDuMois(-2, 1) });
+  expect(echeanceEntree.montant, "échéance d'entrée, mois plein").toBe("750.00");
+  const moisCourant = await creerEcheanceLoyer(api, bail.id, "750.00", jourDuMois(0, 5));
+  return { bail, entree: echeanceEntree, moisCourant };
+}
+
+function echeancesDu(api: Parameters<typeof lire>[0], bailId: string): Promise<PaiementDecompose[]> {
+  return lire<PaiementDecompose[]>(api, `/paiements?bailId=${bailId}`);
+}
+
+// Section « Préavis » de la fiche du bail (le titre h3 est son premier enfant).
+function sectionPreavis(page: Page) {
+  return page.getByRole("heading", { level: 3, name: "Préavis", exact: true }).locator("..");
+}
+
+function statutAffiche(page: Page) {
+  return page.locator("dl > div").filter({ has: page.getByText("Statut", { exact: true }) }).locator("dd");
+}
+
+async function preavisARegulariserApi(api: Parameters<typeof lire>[0], bailId: string): Promise<LignePreavisARegulariserApi[]> {
+  const lignes = await lire<LignePreavisARegulariserApi[]>(api, "/tableau-de-bord/preavis-a-regulariser");
+  return lignes.filter((ligne) => ligne.bailId === bailId);
+}
+
+// Ligne du bail dans la carte « Préavis à régulariser » (libellé « bien —
+// n°appartement », numéro unique par test).
+function ligneCartePreavis(page: Page, numeroAppartement: string) {
+  return page
+    .getByRole("heading", { level: 2, name: /^Préavis à régulariser \(\d+\)$/ })
+    .locator("..")
+    .getByRole("listitem")
+    .filter({ hasText: `— n°${numeroAppartement}` });
+}
+
+// Tableau de bord ouvert, carte « Préavis à régulariser » chargée (réponse
+// de l'API reçue) : une absence de ligne est alors réelle.
+async function ouvrirTableauDeBord(page: Page): Promise<void> {
+  const reponse = page.waitForResponse((r) => r.url().endsWith("/tableau-de-bord/preavis-a-regulariser") && r.ok());
+  await page.goto("/#/");
+  await reponse;
+  await expect(page.getByRole("heading", { level: 1, name: "Tableau de bord" })).toBeVisible();
+}
+
+test("préavis reçu (durée et date de fin proposées), corrigé puis annulé, échéances recalées au centime", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail, entree, moisCourant } = await bailAvecEcheanceDuMois(api, logement);
+  const moisSuivant = await creerEcheanceLoyer(api, bail.id, "750.00", jourDuMois(1, 5));
+  const aujourdhui = dateRelative(0);
+  const finProposee = plusMois(aujourdhui, 3);
+  const fin = jourDuMois(0, "dernier");
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  await expect(statutAffiche(page)).toHaveText("Actif");
+  const section = sectionPreavis(page);
+
+  // Déclaration : congé du locataire (bail vide : 3 mois proposés), date de
+  // fin proposée = réception + 3 mois, à confirmer. On retient une autre
+  // date, le dernier jour de ce mois-ci.
+  await section.getByRole("button", { name: "Préavis reçu" }).click();
+  await expect(section.getByRole("radio", { name: "Congé du locataire" })).toBeChecked();
+  await section.getByLabel("Date de réception du congé").fill(aujourdhui);
+  await expect(section.getByLabel("Durée du préavis (mois, proposée, modifiable)")).toHaveValue("3");
+  await expect(section.getByText(texteDateFinProposee(finProposee), { exact: true })).toBeVisible();
+  const dateFin = section.getByLabel("Date de fin du préavis", { exact: true });
+  await expect(dateFin).toHaveValue(finProposee);
+  const continuer = section.getByRole("button", { name: "Continuer" });
+  const confirmerDate = section.getByLabel("Je confirme cette date de fin du préavis");
+  await expect(continuer).toBeDisabled();
+  await dateFin.fill(fin);
+  await expect(continuer).toBeDisabled();
+  await confirmerDate.check();
+  await continuer.click();
+
+  // « Annuler » de la confirmation : rien n'est écrit.
+  const confirmationDeclaration = page.getByRole("dialog", { name: "Enregistrer le préavis ?" });
+  await expect(confirmationDeclaration).toContainText(
+    texteDeclarationPreavis({ numeroAppartement: logement.numeroAppartement, auteur: "locataire", dateFin: fin }).explication
+  );
+  await confirmationDeclaration.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(confirmationDeclaration).toBeHidden();
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", dateFin: null });
+  expect((await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`)).actif).toBeNull();
+
+  await continuer.click();
+  await confirmationDeclaration.getByRole("button", { name: "Enregistrer le préavis" }).click();
+  await expect(confirmationDeclaration).toBeHidden();
+  await expect(statutAffiche(page)).toHaveText("En préavis");
+  // Mois de fin : décomposition figée posée (700,00 + 50,00, mois plein) ;
+  // mois suivant, sans versement : archivé.
+  await expect(section.getByRole("status")).toHaveText("Pour cette action : 1 échéance recalculée, 1 échéance archivée.");
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "preavis", dateFin: fin });
+  expect((await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`)).actif).toMatchObject({
+    auteur: "locataire",
+    dateReception: aujourdhui,
+    dureeMois: 3,
+    dateFin: fin,
+    dateFinProposee: finProposee
+  });
+  const apresDeclaration = await echeancesDu(api, bail.id);
+  expect(apresDeclaration).toHaveLength(3);
+  expect(apresDeclaration.find((e) => e.id === entree.id)).toMatchObject({ montant: "750.00", archivedAt: null });
+  expect(apresDeclaration.find((e) => e.id === moisCourant.id)).toMatchObject({
+    montant: "750.00",
+    loyerHorsCharges: "700.00",
+    charges: "50.00",
+    statut: "impaye",
+    archivedAt: null
+  });
+  const suivantArchive = apresDeclaration.find((e) => e.id === moisSuivant.id);
+  expect(suivantArchive).toMatchObject({ montant: "750.00" });
+  expect(suivantArchive?.archivedAt).not.toBeNull();
+
+  // Préavis en cours, cohérent : le bail n'est pas « à régulariser ».
+  await ouvrirTableauDeBord(page);
+  expect(await preavisARegulariserApi(api, bail.id)).toEqual([]);
+  await expect(ligneCartePreavis(page, logement.numeroAppartement)).toHaveCount(0);
+
+  // Correction : seul le mode de remise change, la date de fin reste.
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  await section.getByRole("button", { name: "Corriger" }).click();
+  await expect(dateFin).toHaveValue(fin);
+  await section.getByLabel("Mode de remise (facultatif)").selectOption({ label: "Lettre recommandée avec avis de réception" });
+  await confirmerDate.check();
+  await continuer.click();
+  const confirmationCorrection = page.getByRole("dialog", { name: "Corriger le préavis ?" });
+  await expect(confirmationCorrection).toContainText(
+    texteCorrectionPreavis({ numeroAppartement: logement.numeroAppartement, ancienneFin: fin, nouvelleFin: fin }).explication
+  );
+  await confirmationCorrection.getByRole("button", { name: "Corriger le préavis" }).click();
+  await expect(confirmationCorrection).toBeHidden();
+  await section.getByText("Historique du préavis (1)").click();
+  await expect(section.getByRole("listitem")).toHaveText([
+    `Congé du locataire, reçu le ${dateFr(aujourdhui)}, fin au ${dateFr(fin)} — corrigé`
+  ]);
+  const apresCorrection = await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`);
+  expect(apresCorrection.actif).toMatchObject({ modeRemise: "lrar", dateFin: fin });
+  expect(apresCorrection.historique).toEqual([expect.objectContaining({ dateFin: fin, motifFin: "corrige" })]);
+  expect(await echeancesDu(api, bail.id)).toEqual(apresDeclaration);
+
+  // Annulation : « Annuler » de la confirmation ne change rien, puis le bail
+  // redevient actif, sans date de fin.
+  await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  const confirmationAnnulation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
+  await expect(confirmationAnnulation).toContainText(
+    texteAnnulationPreavis({ numeroAppartement: logement.numeroAppartement, dateFinPreavis: fin, dateFinBailAvant: null }).explication
+  );
+  await confirmationAnnulation.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(confirmationAnnulation).toBeHidden();
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "preavis", dateFin: fin });
+
+  await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  await confirmationAnnulation.getByRole("button", { name: "Annuler le préavis" }).click();
+  await expect(confirmationAnnulation).toBeHidden();
+  await expect(statutAffiche(page)).toHaveText("Actif");
+  await expect(section.getByRole("button", { name: "Préavis reçu" })).toBeVisible();
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", dateFin: null });
+  const apresAnnulation = await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`);
+  expect(apresAnnulation.actif).toBeNull();
+  expect(apresAnnulation.historique.map((ligne) => ligne.motifFin).sort()).toEqual(["annule", "corrige"]);
+  // Mois de fin déjà plein : rien à remonter ; aucun mois manquant jusqu'à
+  // ce mois-ci ; l'échéance archivée du mois suivant n'est jamais restaurée.
+  // Attention (relecture financial-logic-reviewer du commit 4, défaut
+  // signalé à part) : elle ne sera pas non plus régénérée par le job le mois
+  // venu (une échéance archivée bloque la génération du mois). Cette attente
+  // décrit l'état immédiat, pas un comportement voulu à long terme.
+  expect(await echeancesDu(api, bail.id)).toEqual(apresDeclaration);
+});
+
+// Prorata réel (décision 1 du 2026-12-03) : préavis reçu aujourd'hui, fin
+// aujourd'hui. Mois de fin au prorata des jours occupés, du 1er à
+// aujourd'hui inclus sur les jours réels du mois, au centime inférieur
+// (montant et charges, le loyer hors charges étant la différence ; calcul
+// refait ici, indépendamment de packages/core). L'annulation remet le mois
+// plein (750,00 = 700,00 + 50,00, décision 9). Le dernier jour du mois, le
+// prorata vaut le mois plein : l'annulation n'a alors rien à remonter.
+function prorataDuMoisCourant(): { montant: string; loyerHorsCharges: string; charges: string; moisPlein: boolean } {
+  const [annee, mois, jour] = dateRelative(0).split("-").map(Number) as [number, number, number];
+  const joursDuMois = new Date(Date.UTC(annee, mois, 0)).getUTCDate();
+  const total = Math.trunc((75000 * jour) / joursDuMois);
+  const charges = Math.trunc((5000 * jour) / joursDuMois);
+  const euros = (centimes: number) => `${Math.trunc(centimes / 100)}.${String(centimes % 100).padStart(2, "0")}`;
+  return { montant: euros(total), loyerHorsCharges: euros(total - charges), charges: euros(charges), moisPlein: jour === joursDuMois };
+}
+
+test("préavis finissant aujourd'hui : mois de fin au prorata au centime, remis plein par l'annulation", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail, entree, moisCourant } = await bailAvecEcheanceDuMois(api, logement);
+  const aujourdhui = dateRelative(0);
+  const prorata = prorataDuMoisCourant();
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  const section = sectionPreavis(page);
+  await section.getByRole("button", { name: "Préavis reçu" }).click();
+  await section.getByLabel("Date de réception du congé").fill(aujourdhui);
+  await section.getByLabel("Date de fin du préavis", { exact: true }).fill(aujourdhui);
+  await section.getByLabel("Je confirme cette date de fin du préavis").check();
+  await section.getByRole("button", { name: "Continuer" }).click();
+  const confirmationDeclaration = page.getByRole("dialog", { name: "Enregistrer le préavis ?" });
+  await confirmationDeclaration.getByRole("button", { name: "Enregistrer le préavis" }).click();
+  await expect(confirmationDeclaration).toBeHidden();
+  await expect(statutAffiche(page)).toHaveText("En préavis");
+  await expect(section.getByRole("status")).toHaveText("Pour cette action : 1 échéance recalculée.");
+
+  const apresDeclaration = await echeancesDu(api, bail.id);
+  expect(apresDeclaration).toHaveLength(2);
+  expect(apresDeclaration.find((e) => e.id === entree.id)).toMatchObject({ montant: "750.00", archivedAt: null });
+  expect(apresDeclaration.find((e) => e.id === moisCourant.id), "mois de fin au prorata").toMatchObject({
+    montant: prorata.montant,
+    loyerHorsCharges: prorata.loyerHorsCharges,
+    charges: prorata.charges,
+    statut: "impaye",
+    archivedAt: null
+  });
+
+  // Annulation : le mois de fin redevient dû en entier.
+  await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  const confirmationAnnulation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
+  await confirmationAnnulation.getByRole("button", { name: "Annuler le préavis" }).click();
+  await expect(confirmationAnnulation).toBeHidden();
+  await expect(statutAffiche(page)).toHaveText("Actif");
+  if (prorata.moisPlein) {
+    await expect(section.getByRole("status")).toHaveCount(0);
+  } else {
+    await expect(section.getByRole("status")).toHaveText("Pour cette action : 1 échéance recalculée.");
+  }
+  expect((await echeancesDu(api, bail.id)).find((e) => e.id === moisCourant.id), "mois remis plein").toMatchObject({
+    montant: "750.00",
+    loyerHorsCharges: "700.00",
+    charges: "50.00",
+    statut: "impaye",
+    archivedAt: null
+  });
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", dateFin: null });
+});
+
+test("préavis incohérent (état produit en base) : carte, encadré, réparation confirmée, sortie de la carte", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail, entree, moisCourant } = await bailAvecEcheanceDuMois(api, logement);
+  const finPreavis = jourDuMois(0, "dernier");
+  const finBail = jourDuMois(1, "dernier");
+  await creer(api, `/baux/${bail.id}/preavis`, {
+    auteur: "locataire",
+    dateReception: dateRelative(0),
+    dureeMois: 3,
+    dateFin: finPreavis
+  });
+  // État IMPOSSIBLE par l'écran et par l'API (la déclaration écrit les deux
+  // dates ensemble, et PATCH /baux/:id refuse la date de fin d'un bail en
+  // préavis) : date de fin du bail réécrite en base, forme
+  // « date_fin_divergente ».
+  await forcerDateFinBailEnBase(bail.id, finBail);
+  // Échéance du mois suivant, saisie après coup (le bail paraît dû jusqu'à
+  // sa date de fin) : la réparation doit l'archiver.
+  const moisSuivant = await creerEcheanceLoyer(api, bail.id, "750.00", jourDuMois(1, 5));
+  const avant = await echeancesDu(api, bail.id);
+
+  const classement = {
+    motif: "preavis_incoherent" as const,
+    forme: "date_fin_divergente" as const,
+    statut: "preavis" as const,
+    dateFinBail: finBail,
+    dateFinPreavis: finPreavis
+  };
+  expect(await preavisARegulariserApi(api, bail.id)).toEqual([expect.objectContaining(classement)]);
+  await ouvrirTableauDeBord(page);
+  const ligne = ligneCartePreavis(page, logement.numeroAppartement);
+  await expect(ligne).toContainText(textePreavisARegulariser(classement));
+  await ligne.getByRole("link", { name: "Ouvrir" }).click();
+
+  const section = sectionPreavis(page);
+  await expect(section.getByRole("alert")).toHaveText(texteEncadreReparationPreavis(classement));
+  await expect(section.getByRole("button", { name: "Corriger" })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "Annuler le préavis" })).toHaveCount(0);
+
+  await section.getByRole("button", { name: "Réparer le préavis" }).click();
+  const continuer = section.getByRole("button", { name: "Continuer" });
+  await expect(continuer).toBeDisabled();
+  await section.getByRole("radio", { name: libelleChoixReparationPreavis("date_du_preavis", classement) }).check();
+  await continuer.click();
+  const confirmation = page.getByRole("dialog", { name: "Réparer le préavis ?" });
+  await expect(confirmation).toContainText(
+    texteReparationPreavis({
+      numeroAppartement: logement.numeroAppartement,
+      choix: "date_du_preavis",
+      dateFinBail: finBail,
+      dateFinPreavis: finPreavis,
+      echeancesACreer: []
+    }).explication
+  );
+  // Rien n'est écrit avant la confirmation.
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "preavis", dateFin: finBail });
+  expect(await echeancesDu(api, bail.id)).toEqual(avant);
+
+  await confirmation.getByRole("button", { name: "Réparer le préavis" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  await expect(section.getByRole("status")).toHaveText("Pour cette action : 1 échéance archivée.");
+  await expect(section.getByRole("button", { name: "Corriger" })).toBeVisible();
+  await expect(statutAffiche(page)).toHaveText("En préavis");
+
+  // Date de fin du bail alignée sur le préavis ; échéance du mois suivant
+  // archivée ; les autres au centime près, inchangées.
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "preavis", dateFin: finPreavis });
+  expect((await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`)).actif).toMatchObject({ dateFin: finPreavis });
+  const apres = await echeancesDu(api, bail.id);
+  expect(apres).toHaveLength(3);
+  expect(apres.find((e) => e.id === entree.id)).toEqual(avant.find((e) => e.id === entree.id));
+  expect(apres.find((e) => e.id === moisCourant.id)).toMatchObject({
+    montant: "750.00",
+    loyerHorsCharges: "700.00",
+    charges: "50.00",
+    archivedAt: null
+  });
+  const suivant = apres.find((e) => e.id === moisSuivant.id);
+  expect(suivant).toMatchObject({ montant: "750.00" });
+  expect(suivant?.archivedAt).not.toBeNull();
+
+  // Le bail sort de la carte.
+  expect(await preavisARegulariserApi(api, bail.id)).toEqual([]);
+  await ouvrirTableauDeBord(page);
+  await expect(ligneCartePreavis(page, logement.numeroAppartement)).toHaveCount(0);
+});

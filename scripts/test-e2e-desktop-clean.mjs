@@ -27,8 +27,9 @@ import { DATABASE_URL_E2E, verifierCibleE2e } from "../apps/desktop/e2e/cible-e2
 import { refusHoraireE2e } from "../apps/desktop/e2e/garde-fou-horaire-e2e.mjs";
 
 // Garde-fou horaire, AVANT toute commande : pas de lancement de 00:55 à
-// 01:10 (heure locale, UTC en CI), à cause du job @Cron de 1 h du backend
-// (voir apps/desktop/e2e/garde-fou-horaire-e2e.mjs).
+// 01:10, de 02:55 à 03:10 ni de 03:55 à 04:10 (heure locale, UTC en CI), à
+// cause des jobs @Cron de 1 h, 3 h et 4 h du backend (voir
+// apps/desktop/e2e/garde-fou-horaire-e2e.mjs).
 const refusHoraire = refusHoraireE2e(new Date());
 if (refusHoraire) {
   console.error(refusHoraire);

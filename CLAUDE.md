@@ -86,10 +86,11 @@ simulé), donc `%APPDATA%\Briky` n'est jamais ouvert. Le lanceur et
 `*_e2e` (`apps/desktop/e2e/cible-e2e.mjs`). Le compte de test a un mot de
 passe aléatoire à chaque lancement, jamais écrit ni affiché. À lancer seul,
 jamais en même temps que `test:integration:clean` : même port 5434. Le
-lanceur refuse aussi de démarrer de 00:55 à 01:10 (heure locale du
-poste, UTC en CI) : le job @Cron de 1 h du backend, actif dans le backend
-de test, ajouterait des échéances aux baux créés par les tests
-(`apps/desktop/e2e/garde-fou-horaire-e2e.mjs`).
+lanceur refuse aussi de démarrer de 00:55 à 01:10, de 02:55 à 03:10 et
+de 03:55 à 04:10 (heure locale du poste, UTC en CI) : les jobs @Cron de
+1 h (échéances), 3 h (IRL) et 4 h (tâches, bilans de régularisation) du
+backend, actifs dans le backend de test, modifieraient les données des
+tests (`apps/desktop/e2e/garde-fou-horaire-e2e.mjs`).
 
 Le Postgres de dev (`docker-compose.yml`) tourne sur le port 5433, pas 5432,
 pour ne jamais entrer en conflit avec un autre Postgres déjà présent sur la
