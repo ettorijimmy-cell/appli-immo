@@ -112,7 +112,10 @@ export class VersementsService {
           montant: dto.montant,
           dateVersement: dto.dateVersement,
           mode: dto.mode,
-          referenceRapprochement: dto.referenceRapprochement ?? null
+          referenceRapprochement: dto.referenceRapprochement ?? null,
+          // Auteur de la création (défaut 4.1 du parcours 11, 2026-12-03) :
+          // la traçabilité d'un versement repose sur son propre updated_by.
+          updatedBy: this.requestContext.getUtilisateurId()
         })
         .returning();
       if (!versement) {

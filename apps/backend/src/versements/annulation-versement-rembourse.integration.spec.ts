@@ -311,6 +311,20 @@ describe("Annulation d'un versement déjà remboursé (intégration Postgres ré
     expect(annule.archivedAt).not.toBeNull();
   });
 
+  // Défaut 4.1 du parcours 11 (décision du 2026-12-03, 16 h 42) : la
+  // création d'un versement n'enregistrait pas son auteur (updated_by
+  // NULL), alors que la traçabilité d'un versement repose sur son propre
+  // updated_by (docs/data-dictionary.md, section versements ; CLAUDE.md,
+  // colonnes d'audit obligatoires).
+  it("création d'un versement : updated_by = l'utilisateur courant (en base et dans la réponse)", async () => {
+    const { paiementId } = await creerEcheance();
+    const cree = await enA(() =>
+      versementsService.ajouter({ paiementId, montant: "250.00", mode: "virement", dateVersement: "2026-02-06" })
+    );
+    expect(cree.updatedBy).toBe(contexte.utilisateurId);
+    expect((await ligne(versements, cree.id))?.updatedBy).toBe(contexte.utilisateurId);
+  });
+
   describe("archivage d'une échéance qui porte des remboursements", () => {
     async function versementsActifs(paiementId: string) {
       return (await db.select().from(versements).where(eq(versements.paiementId, paiementId))).filter(
