@@ -230,6 +230,69 @@ describe("EtatsDesLieuxService — contrôle d'appartenance à l'organisation (i
     });
   });
 
+  // Correctif A (2026-12-03) : findByBailId() ne contrôlait l'appartenance
+  // que par ricochet de findById(), donc seulement quand un état des lieux
+  // existait. Un bail sans état des lieux d'une autre organisation, ou un
+  // bail inexistant, répondait null (200) au lieu de 404 : une autre
+  // organisation apprenait qu'un bail existe sans état des lieux. Le bail
+  // est désormais contrôlé d'abord, même 404 et même message dans les trois
+  // cas (inexistant, autre organisation sans état des lieux, autre
+  // organisation avec état des lieux).
+  describe("findByBailId — contrôle du bail même sans état des lieux", () => {
+    async function creerBailSansEtatDesLieux(userId: string, suffixe: string): Promise<string> {
+      const bienCree = await bienService.create(userId, {
+        type: "maison",
+        proprietaireType: "personne_physique",
+        nomProprietaire: `Propriétaire sans EDL ${suffixe}`,
+        adresse: "2 rue de Test",
+        codePostal: "75002",
+        ville: "Paris"
+      });
+      const appartement = await appartementsService.create({
+        bienId: bienCree.id,
+        numero: `sans-edl-${suffixe}`,
+        type: "T2",
+        nombrePiecesPrincipales: 2,
+        modeChauffage: "individuel",
+        modeEauChaude: "individuel"
+      });
+      const bail = await bauxService.create({ appartementId: appartement.id, typeBail: "vide", dateDebut: "2026-01-01" });
+      return bail.id;
+    }
+
+    async function messageDu404(appel: () => Promise<unknown>): Promise<string> {
+      const erreur: unknown = await appel().then(
+        () => null,
+        (e: unknown) => e
+      );
+      expect(erreur).toBeInstanceOf(NotFoundException);
+      return (erreur as NotFoundException).message;
+    }
+
+    it("son propre bail sans état des lieux : null", async () => {
+      const bailId = await creerBailSansEtatDesLieux(orgA.userId, "A");
+      await expect(contexteOrgA(() => etatsDesLieuxService.findByBailId(bailId))).resolves.toBeNull();
+    });
+
+    it("404 identique pour un bail inexistant, un bail d'une autre organisation sans état des lieux, et avec", async () => {
+      const bailIdSansEdl = await creerBailSansEtatDesLieux(orgA.userId, "A");
+      const inexistant = await messageDu404(() => contexteOrgB(() => etatsDesLieuxService.findByBailId(randomUUID())));
+      const autreSansEdl = await messageDu404(() => contexteOrgB(() => etatsDesLieuxService.findByBailId(bailIdSansEdl)));
+      const autreAvecEdl = await messageDu404(() => contexteOrgB(() => etatsDesLieuxService.findByBailId(orgA.bailId)));
+      expect(inexistant).toBe("Bail introuvable");
+      expect(autreSansEdl).toBe(inexistant);
+      expect(autreAvecEdl).toBe(inexistant);
+    });
+
+    it("hors contexte HTTP (organisationId absent) : seule l'existence du bail est vérifiée, comme ailleurs", async () => {
+      const bailId = await creerBailSansEtatDesLieux(orgA.userId, "A");
+      const horsContexte = <T>(fn: () => Promise<T>) =>
+        requestContextService.executerAvecContexte({ utilisateurId: orgB.userId }, fn);
+      await expect(horsContexte(() => etatsDesLieuxService.findByBailId(bailId))).resolves.toBeNull();
+      await expect(horsContexte(() => etatsDesLieuxService.findByBailId(randomUUID()))).rejects.toThrow(NotFoundException);
+    });
+  });
+
   describe("updateHeader et les 11 submitX — contrôle d'appartenance hérité de verifierExiste()", () => {
     interface CasSection {
       nom: string;

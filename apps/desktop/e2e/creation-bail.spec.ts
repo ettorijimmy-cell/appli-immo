@@ -117,6 +117,14 @@ test("création d'un bail (montants avec virgule, loyer à 0 refusé), activatio
     archivedAt: null
   });
 
+  // Bail sans état des lieux : la section le dit, sans fausse erreur
+  // (correctif A du 2026-12-03 : la réponse 200 au corps vide de
+  // GET /etats-des-lieux?bailId= faisait afficher « Impossible de charger
+  // l'état des lieux »). Aucune alerte sur la fiche.
+  await expect(page.getByText("Aucun état des lieux pour ce bail.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Créer l'état des lieux" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
   // Bail Word, 1er essai : des mentions obligatoires manquent (SCI, immeuble,
   // appartement, IRL) ; l'API refuse, la liste s'affiche, rien n'est remis à
   // Word.
@@ -136,10 +144,8 @@ test("création d'un bail (montants avec virgule, loyer à 0 refusé), activatio
       "Indice de référence des loyers (IRL) — aucune valeur récente disponible"
     ]
   });
-  // Une autre alerte est affichée sur la fiche (« Impossible de charger
-  // l'état des lieux », défaut signalé à part) : celle de la génération est
-  // repérée par son texte.
-  const alerte = page.getByRole("alert").filter({ hasText: "Génération impossible" });
+  // Seule alerte de la fiche : celle de la génération.
+  const alerte = page.getByRole("alert");
   await expect(alerte.locator("p")).toHaveText("Génération impossible : champs obligatoires manquants");
   await expect(alerte.getByRole("listitem")).toHaveCount(6);
   expect(await appelsApiElectron(page)).not.toContainEqual(expect.objectContaining({ canal: "documents:ouvrirTemporaire" }));

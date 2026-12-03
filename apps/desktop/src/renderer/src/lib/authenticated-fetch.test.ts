@@ -173,6 +173,29 @@ describe("authenticatedFetch", () => {
     await expect(authenticatedFetch("/scis/1")).resolves.toEqual({ id: "1" });
   });
 
+  // NestJS répond 200 avec un corps VIDE quand un contrôleur renvoie null
+  // (ex. GET /etats-des-lieux?bailId= d'un bail sans état des lieux,
+  // GET /calendrier-abonnement avant toute génération du jeton) :
+  // response.json() levait alors une SyntaxError, prise pour une erreur
+  // de chargement par l'écran appelant.
+  it("retourne null sur un 200 au corps vide (contrôleur NestJS qui renvoie null)", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+
+    await expect(authenticatedFetch("/etats-des-lieux?bailId=1")).resolves.toBeNull();
+  });
+
+  it("retourne undefined sur un 204, comme avant", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(authenticatedFetch("/scis/1")).resolves.toBeUndefined();
+  });
+
+  it("lève toujours une erreur sur un corps non vide qui n'est pas du JSON", async () => {
+    fetchMock.mockResolvedValue(new Response("<html>", { status: 200 }));
+
+    await expect(authenticatedFetch("/scis/1")).rejects.toBeInstanceOf(SyntaxError);
+  });
+
   it("sur 401 : purge le token stocké et émet l'évènement de déconnexion", async () => {
     localStorage.setItem(TOKEN_STORAGE_KEY, "token-mort");
     fetchMock.mockResolvedValue(new Response(null, { status: 401 }));

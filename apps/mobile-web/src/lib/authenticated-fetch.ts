@@ -70,5 +70,12 @@ export async function authenticatedFetch<T>(path: string, init: RequestInit = {}
   if (response.status === 204) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  // Un contrôleur NestJS qui renvoie null répond 200 avec un corps VIDE
+  // (ex. GET /etats-des-lieux?bailId= sans état des lieux) : null, pas une
+  // erreur. Un corps non vide qui n'est pas du JSON lève toujours.
+  const texte = await response.text();
+  if (texte === "") {
+    return null as T;
+  }
+  return JSON.parse(texte) as T;
 }

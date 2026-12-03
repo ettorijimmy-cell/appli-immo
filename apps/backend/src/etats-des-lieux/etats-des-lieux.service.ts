@@ -240,17 +240,7 @@ export class EtatsDesLieuxService {
     // (baux -> appartements -> bien), même 404 pour « inexistant » et
     // « autre organisation » ; hors contexte HTTP, seule l'existence est
     // vérifiée, comme ailleurs.
-    const organisationId = this.requestContext.getOrganisationId();
-    const [bail] = await this.db
-      .select({ appartementId: baux.appartementId })
-      .from(baux)
-      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
-      .innerJoin(bien, eq(bien.id, appartements.bienId))
-      .where(and(eq(baux.id, dto.bailId), ...(organisationId ? [eq(bien.organisationId, organisationId)] : [])))
-      .limit(1);
-    if (!bail) {
-      throw new NotFoundException("Bail introuvable");
-    }
+    const bail = await this.bailAccessible(dto.bailId);
 
     // Un brouillon abandonné (archivé) ne bloque pas la création : seul un
     // état des lieux actif compte (index unique partiel
@@ -407,7 +397,12 @@ export class EtatsDesLieuxService {
 
   // L'état des lieux ACTIF du bail : un brouillon abandonné n'est jamais
   // renvoyé ici (voir listerAbandonnes ci-dessous).
+  // Le bail est contrôlé d'abord (correctif A, 2026-12-03), même sans état
+  // des lieux : auparavant, seul findById() contrôlait l'appartenance, par
+  // ricochet, si bien qu'un bail inexistant ou d'une autre organisation
+  // sans état des lieux répondait null. Même 404 que create().
   async findByBailId(bailId: string, avecArchives = false) {
+    await this.bailAccessible(bailId);
     const [entete] = await this.db
       .select({ id: etatsDesLieux.id })
       .from(etatsDesLieux)
@@ -1072,6 +1067,25 @@ export class EtatsDesLieuxService {
     if (entete.archivedAt) {
       throw new ConflictException(MESSAGE_BROUILLON_ABANDONNE);
     }
+  }
+
+  // Bail existant et de l'organisation courante (jointure baux ->
+  // appartements -> bien, comme GarantsService.create), sinon 404 « Bail
+  // introuvable », identique pour « inexistant » et « autre organisation ».
+  // Hors contexte HTTP, seule l'existence est vérifiée, comme ailleurs.
+  private async bailAccessible(bailId: string): Promise<{ appartementId: string }> {
+    const organisationId = this.requestContext.getOrganisationId();
+    const [bail] = await this.db
+      .select({ appartementId: baux.appartementId })
+      .from(baux)
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
+      .innerJoin(bien, eq(bien.id, appartements.bienId))
+      .where(and(eq(baux.id, bailId), ...(organisationId ? [eq(bien.organisationId, organisationId)] : [])))
+      .limit(1);
+    if (!bail) {
+      throw new NotFoundException("Bail introuvable");
+    }
+    return bail;
   }
 
   // Extrait de findById() (Sous-commit 5c) : etatsDesLieux n'a pas de
