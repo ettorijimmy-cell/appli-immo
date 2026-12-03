@@ -1,5 +1,5 @@
 import { estMontantNegatif, normaliserMontant, valeurAbsolueMontant } from "core";
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import {
   createDepense,
   parserCsvDepenses,
@@ -35,6 +35,12 @@ export function ImportCsvFusionneView(): React.JSX.Element {
   const [resultatRapprochement, setResultatRapprochement] = useState<RapprocherCsvResult | null>(null);
   const [contextesParPaiement, setContextesParPaiement] = useState<Map<string, string>>(new Map());
   const [confirmesParLigne, setConfirmesParLigne] = useState<Set<string>>(new Set());
+  // Défaut 4.2 (2026-12-03) : un double-clic sur « Confirmer ce
+  // rapprochement » créait deux versements. Lignes dont la confirmation est
+  // en cours : l'état désactive le bouton, la référence bloque tout de suite
+  // un second clic arrivé avant le nouveau rendu.
+  const [rapprochementsEnCours, setRapprochementsEnCours] = useState<Set<string>>(new Set());
+  const rapprochementsEnCoursRef = useRef<Set<string>>(new Set());
 
   // Section "Dépenses à créer".
   const [lignesDepenses, setLignesDepenses] = useState<LigneReleveCsvDepense[] | null>(null);
@@ -109,9 +115,11 @@ export function ImportCsvFusionneView(): React.JSX.Element {
 
   async function handleConfirmerRapprochement(ligneId: string, paiementId: string): Promise<void> {
     const ligne = resultatRapprochement?.lignes.find((l) => l.id === ligneId);
-    if (!ligne) {
+    if (!ligne || rapprochementsEnCoursRef.current.has(ligneId)) {
       return;
     }
+    rapprochementsEnCoursRef.current.add(ligneId);
+    setRapprochementsEnCours(new Set(rapprochementsEnCoursRef.current));
     // Le refus du serveur (ex. montant à 0 €, petites suites, décision 3)
     // s'affiche au lieu d'une erreur silencieuse.
     setError(null);
@@ -126,6 +134,9 @@ export function ImportCsvFusionneView(): React.JSX.Element {
     } catch (erreur) {
       setError(messageErreurApi(erreur, "Impossible d'enregistrer ce versement"));
       return;
+    } finally {
+      rapprochementsEnCoursRef.current.delete(ligneId);
+      setRapprochementsEnCours(new Set(rapprochementsEnCoursRef.current));
     }
     setConfirmesParLigne((precedent) => new Set(precedent).add(ligneId));
   }
@@ -248,16 +259,24 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                         >
                           <span>
                             {contextesParPaiement.get(paiement.id) ?? "…"} — {paiement.montant} € dû le{" "}
-                            {paiement.dateEcheance} — critères : {candidat.criteresCorrespondants.join(", ")}
+                            {paiement.dateEcheance}
+                            {/* Échéance partielle (fix 4.2, 2026-12-03) : solde restant
+                                à côté du montant dû. Un candidat n'est proposé que si
+                                son solde restant est égal au montant de la ligne
+                                (proposerRapprochements, comparaison au centime) : ce
+                                montant EST donc le solde. */}
+                            {paiement.statut === "partiel" ? ` (solde restant ${normaliserMontant(ligne.montant)} €)` : ""} —
+                            critères : {candidat.criteresCorrespondants.join(", ")}
                           </span>
                           <button
                             type="button"
                             onClick={() => {
                               void handleConfirmerRapprochement(ligne.id, candidat.paiementId);
                             }}
-                            className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-800"
+                            disabled={rapprochementsEnCours.has(ligne.id)}
+                            className="rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
                           >
-                            Confirmer ce rapprochement
+                            {rapprochementsEnCours.has(ligne.id) ? "Enregistrement…" : "Confirmer ce rapprochement"}
                           </button>
                         </li>
                       );

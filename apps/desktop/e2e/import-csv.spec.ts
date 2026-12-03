@@ -168,8 +168,13 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
   // B pour son solde de 413,56 (montant dû affiché : le total).
   await expect(candidatA).toHaveCount(1);
   await expect(candidatA).toContainText(`913.56 € dû le ${echeanceA.dateEcheance} — critères : montant, date`);
+  await expect(candidatA).not.toContainText("solde restant");
   await expect(candidatB).toHaveCount(1);
-  await expect(candidatB).toContainText(`913.56 € dû le ${echeanceB.dateEcheance} — critères : montant, date`);
+  // Échéance partielle : le solde restant est affiché à côté du montant dû
+  // (fix 4.2 du 2026-12-03).
+  await expect(candidatB).toContainText(
+    `913.56 € dû le ${echeanceB.dateEcheance} (solde restant 413.56 €) — critères : montant, date`
+  );
   expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`)).toEqual([]);
   expect((await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`)).map((v) => v.montant)).toEqual(["500.00"]);
   expect(await lire<PaiementApi>(api, `/paiements/${echeanceA.id}`)).toMatchObject({ statut: "impaye" });
@@ -237,4 +242,43 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
   expect(await lire<PaiementApi>(api, `/paiements/${echeanceA.id}`)).toMatchObject({ statut: "paye" });
   expect(await lire<PaiementApi>(api, `/paiements/${echeanceB.id}`)).toMatchObject({ statut: "paye" });
   expect(await lire<PaiementApi>(api, `/paiements/${echeanceEntree.id}`)).toMatchObject({ statut: "impaye" });
+});
+
+// Défaut 4.2 du parcours 11 (décision du 2026-12-03, 16 h 42) : un
+// double-clic sur « Confirmer ce rapprochement » créait deux versements
+// (trop-perçu). Le bouton est désactivé pendant l'envoi : un seul versement.
+// Montants propres à ce test (787,43 = 750,21 + 37,22), distincts du test
+// précédent.
+test("import CSV : un double-clic sur « Confirmer ce rapprochement » ne crée qu'un versement", async ({
+  page,
+  api,
+  suffixe
+}, testInfo) => {
+  const aujourdhui = dateRelative(0);
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "750.21",
+    provisionsCharges: "37.22",
+    dateDebut: jourDuMois(-3, 1)
+  });
+  const echeance = await creerEcheanceLoyer(api, bail.id, "787.43", plusJours(aujourdhui, -6));
+  const dateLigne = plusJours(aujourdhui, -4);
+  const libelle = `VIR DOUBLE ${suffixe}`;
+  const fichier = testInfo.outputPath("releve-double-clic.csv");
+  writeFileSync(fichier, ["Date;Libellé;Montant", `${dateFr(dateLigne)};${libelle};787,43`].join("\n"), "utf8");
+
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles(fichier);
+  await page.getByRole("button", { name: "Analyser le relevé" }).click();
+  const carte = carteLigne(sectionRevenus(page), dateLigne, "787,43", libelle);
+  const candidat = carte.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  await expect(candidat).toHaveCount(1);
+
+  await candidat.getByRole("button", { name: "Confirmer ce rapprochement" }).dblclick();
+  await expect(carte).toContainText("Rapproché");
+
+  const versements = await lire<VersementLu[]>(api, `/versements?paiementId=${echeance.id}`);
+  expect(versements).toEqual([expect.objectContaining({ montant: "787.43", dateVersement: dateLigne, archivedAt: null })]);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeance.id}`)).toMatchObject({ montant: "787.43", statut: "paye" });
 });
