@@ -1,0 +1,240 @@
+import { writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { montantEnCentimes } from "core";
+import {
+  creerBailActif,
+  creerEcheanceLoyer,
+  creerLogement,
+  creerVersement,
+  dateFr,
+  jourDuMois,
+  lire,
+  ouvrirRevenus,
+  plusJours,
+  type PaiementApi
+} from "./donnees";
+import { dateRelative, expect, test } from "./fixtures";
+
+// Parcours 11 (1/2) : import d'un relevé bancaire CSV (Finances ›
+// Transactions › Import CSV, ImportCsvFusionneView).
+//
+// Ce que fait le code (lu avant d'écrire ce test) :
+// - parserReleveCsv (packages/core) : en-tête obligatoire, colonnes par nom
+//   (date, libellé, montant signé, ou débit/crédit), date JJ/MM/AAAA ou
+//   AAAA-MM-JJ, virgule décimale acceptée ;
+// - proposerRapprochements (packages/core) : une ligne de crédit n'est
+//   proposée que contre une échéance impayée ou partielle dont le SOLDE
+//   RESTANT est égal au centime près, la date à 5 jours près de
+//   l'échéance ; rien n'est jamais écrit à l'analyse ;
+// - « Confirmer ce rapprochement » ajoute un versement (montant de la
+//   ligne, date de la ligne, mode virement, libellé en référence) ;
+// - les lignes de débit sont proposées comme dépenses, jamais comme loyers.
+// AUCUNE règle de dédoublonnage au réimport n'existe (pas de contrôle de
+// la référence ni de la ligne déjà importée) : un réimport ne recrée rien
+// ici seulement parce que les échéances rapprochées sont payées et ne sont
+// donc plus candidates (voir tmp/docs-a-faire-tests-desktop.md).
+//
+// Montants inhabituels (913,56 = 871,37 + 42,19 ; 413,56 ; 123,45),
+// propres à ce test : le rapprochement cherche dans TOUTES les échéances
+// impayées de l'organisation de test, donc aussi dans les données laissées
+// par les tests précédents du même lancement (un seul worker, base
+// partagée). Les comptes globaux (« N proposition(s) ») supposent qu'aucun
+// autre test ne crée d'échéance à ces montants : à garder en tête.
+//
+// Dates : toutes calculées depuis une seule date du jour, dans le passé
+// (un relevé n'a jamais de date future), aux mêmes écarts quel que soit le
+// jour du mois.
+
+const LOYER = { loyerMensuel: "871.37", provisionsCharges: "42.19" };
+
+// referenceRapprochement n'est jamais relu par l'API (VersementsService,
+// versDto : libellé bancaire externe, ni exposé ni synchronisé) : il est
+// vérifié dans le corps de la requête envoyée par l'écran.
+interface VersementLu {
+  id: string;
+  paiementId: string;
+  montant: string;
+  dateVersement: string;
+  mode: string;
+  archivedAt: string | null;
+}
+
+function corpsDuVersementEnvoye(page: Page) {
+  return page
+    .waitForRequest((requete) => requete.method() === "POST" && new URL(requete.url()).pathname === "/versements")
+    .then((requete) => requete.postDataJSON() as Record<string, unknown>);
+}
+
+function sectionRevenus(page: Page) {
+  return page
+    .locator("div")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "Revenus à rapprocher" }) })
+    .last();
+}
+
+function sectionDepenses(page: Page) {
+  return page
+    .locator("div")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "Dépenses à créer" }) })
+    .last();
+}
+
+// Carte d'une ligne du relevé dans une section : son texte « date — montant
+// € — libellé », tel qu'affiché.
+function carteLigne(section: ReturnType<typeof sectionRevenus>, date: string, montant: string, libelle: string) {
+  return section.locator("div.rounded-lg").filter({ hasText: `${date} — ${montant} € — ${libelle}` });
+}
+
+test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans correspondance, débit ; confirmation ; réimport sans nouvel effet", async ({
+  page,
+  api,
+  suffixe
+}, testInfo) => {
+  const aujourdhui = dateRelative(0);
+  const logement = await creerLogement(api, suffixe);
+  const { bail, echeanceEntree } = await creerBailActif(api, logement.appartement.id, {
+    ...LOYER,
+    // Le 1er du mois, il y a trois mois : échéance d'entrée pleine, de même
+    // montant que A et B (913,56), à plus de 55 jours de toute ligne.
+    dateDebut: jourDuMois(-3, 1)
+  });
+  expect(echeanceEntree.montant).toBe("913.56");
+  // Échéance A : impayée, 913,56, il y a 34 jours. Échéance B : 913,56, il
+  // y a 4 jours, dont 500,00 déjà reçus (partielle, solde 413,56).
+  const echeanceA = await creerEcheanceLoyer(api, bail.id, "913.56", plusJours(aujourdhui, -34));
+  const echeanceB = await creerEcheanceLoyer(api, bail.id, "913.56", plusJours(aujourdhui, -4));
+  await creerVersement(api, echeanceB.id, "500.00", plusJours(aujourdhui, -4));
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceB.id}`)).toMatchObject({ statut: "partiel" });
+
+  // Relevé fictif, écrit par le test dans son dossier temporaire
+  // (test-results), jamais de vraies données : séparateur « ; », dates
+  // JJ/MM/AAAA, virgule décimale, comme un export bancaire français.
+  // - ligne A : 913,56, 2 jours après l'échéance A ;
+  // - ligne B : 413,56 (le solde de B), 3 jours après l'échéance B ;
+  // - ligne « total » : 913,56, 1 jour après l'échéance B : le montant TOTAL
+  //   de B ne doit plus être proposé (seul son solde l'est) ;
+  // - ligne sans correspondance : 123,45 ;
+  // - ligne de débit : -45,80.
+  const dateLigneA = plusJours(aujourdhui, -32);
+  const dateLigneB = plusJours(aujourdhui, -1);
+  const dateLigneTotal = plusJours(aujourdhui, -3);
+  const dateLigneSans = plusJours(aujourdhui, -1);
+  const dateLigneDebit = plusJours(aujourdhui, -2);
+  const libelleA = `VIR LOYER ${suffixe}`;
+  const libelleB = `VIR SOLDE ${suffixe}`;
+  const libelleTotal = `VIR TOTAL ${suffixe}`;
+  const libelleSans = `VIR INCONNU ${suffixe}`;
+  const libelleDebit = `PLOMBIER ${suffixe}`;
+  const contenu = [
+    "Date;Libellé;Montant",
+    `${dateFr(dateLigneA)};${libelleA};913,56`,
+    `${dateFr(dateLigneB)};${libelleB};413,56`,
+    `${dateFr(dateLigneTotal)};${libelleTotal};913,56`,
+    `${dateFr(dateLigneSans)};${libelleSans};123,45`,
+    `${dateFr(dateLigneDebit)};${libelleDebit};-45,80`
+  ].join("\n");
+  const fichier = testInfo.outputPath("releve-e2e.csv");
+  writeFileSync(fichier, contenu, "utf8");
+
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Import CSV" })).toBeVisible();
+  const analyser = page.getByRole("button", { name: "Analyser le relevé" });
+  await expect(analyser).toBeDisabled();
+  await page.locator('input[type="file"]').setInputFiles(fichier);
+  await expect(page.getByText("releve-e2e.csv", { exact: true })).toBeVisible();
+  await analyser.click();
+
+  // Aperçu : quatre lignes de crédit, deux propositions ; la ligne de débit
+  // n'est proposée que comme dépense. Rien n'est écrit à l'analyse.
+  const revenus = sectionRevenus(page);
+  await expect(revenus.getByText(/ligne\(s\) de crédit/)).toHaveText("4 ligne(s) de crédit, 2 proposition(s) de rapprochement.");
+  await expect(sectionDepenses(page).getByText(/ligne\(s\) lues/)).toHaveText(
+    "5 ligne(s) lues, dont 1 candidate(s) de dépense (lignes de débit)."
+  );
+  const carteA = carteLigne(revenus, dateLigneA, "913,56", libelleA);
+  const carteB = carteLigne(revenus, dateLigneB, "413,56", libelleB);
+  const carteTotal = carteLigne(revenus, dateLigneTotal, "913,56", libelleTotal);
+  const carteSans = carteLigne(revenus, dateLigneSans, "123,45", libelleSans);
+  await expect(carteSans).toContainText("Aucun paiement correspondant trouvé.");
+  // Le montant total de B (913,56), un jour après son échéance, n'est plus
+  // proposé : seul le solde restant compte.
+  await expect(carteTotal).toContainText("Aucun paiement correspondant trouvé.");
+  await expect(carteLigne(revenus, dateLigneDebit, "-45,80", libelleDebit)).toHaveCount(0);
+  const candidatA = carteA.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  const candidatB = carteB.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  // Un seul candidat de ce logement par ligne : l'échéance A pour 913,56
+  // (pas l'échéance d'entrée, de même montant mais à deux mois), l'échéance
+  // B pour son solde de 413,56 (montant dû affiché : le total).
+  await expect(candidatA).toHaveCount(1);
+  await expect(candidatA).toContainText(`913.56 € dû le ${echeanceA.dateEcheance} — critères : montant, date`);
+  await expect(candidatB).toHaveCount(1);
+  await expect(candidatB).toContainText(`913.56 € dû le ${echeanceB.dateEcheance} — critères : montant, date`);
+  expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`)).toEqual([]);
+  expect((await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`)).map((v) => v.montant)).toEqual(["500.00"]);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceA.id}`)).toMatchObject({ statut: "impaye" });
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceB.id}`)).toMatchObject({ statut: "partiel" });
+  expect((await lire<{ libelle: string }[]>(api, "/depenses")).filter((d) => d.libelle === libelleDebit)).toEqual([]);
+
+  // Confirmation, ligne par ligne : un versement chacune, au centime, daté
+  // de la ligne, référence = libellé du relevé.
+  const envoiA = corpsDuVersementEnvoye(page);
+  await candidatA.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
+  await expect(carteA).toContainText("Rapproché");
+  expect(await envoiA).toEqual({
+    paiementId: echeanceA.id,
+    montant: "913.56",
+    mode: "virement",
+    dateVersement: dateLigneA,
+    referenceRapprochement: libelleA
+  });
+  const envoiB = corpsDuVersementEnvoye(page);
+  await candidatB.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
+  await expect(carteB).toContainText("Rapproché");
+  expect(await envoiB).toEqual({
+    paiementId: echeanceB.id,
+    montant: "413.56",
+    mode: "virement",
+    dateVersement: dateLigneB,
+    referenceRapprochement: libelleB
+  });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  const versementsA = await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`);
+  expect(versementsA).toEqual([
+    expect.objectContaining({ montant: "913.56", dateVersement: dateLigneA, mode: "virement", archivedAt: null })
+  ]);
+  const versementsB = await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`);
+  expect(versementsB.map((v) => v.montant).sort()).toEqual(["413.56", "500.00"]);
+  expect(versementsB.find((v) => v.montant === "413.56")).toMatchObject({
+    dateVersement: dateLigneB,
+    mode: "virement",
+    archivedAt: null
+  });
+  // Au centime : 500,00 + 413,56 = 913,56, le montant dû.
+  expect(versementsB.reduce((total, v) => total + montantEnCentimes(v.montant), 0)).toBe(91356);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceA.id}`)).toMatchObject({ montant: "913.56", statut: "paye" });
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceB.id}`)).toMatchObject({ montant: "913.56", statut: "paye" });
+  // L'échéance d'entrée, de même montant, n'est pas touchée.
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceEntree.id}`)).toMatchObject({ montant: "913.56", statut: "impaye" });
+  expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceEntree.id}`)).toEqual([]);
+
+  // Réimport du même relevé (copie sous un autre nom) : les deux échéances
+  // étant payées, plus aucune proposition ; aucun versement de plus.
+  const copie = testInfo.outputPath("releve-e2e-bis.csv");
+  writeFileSync(copie, contenu, "utf8");
+  await page.locator('input[type="file"]').setInputFiles(copie);
+  await expect(page.getByText("releve-e2e-bis.csv", { exact: true })).toBeVisible();
+  await analyser.click();
+  await expect(revenus.getByText(/ligne\(s\) de crédit/)).toHaveText("4 ligne(s) de crédit, 0 proposition(s) de rapprochement.");
+  for (const carte of [carteA, carteB, carteTotal, carteSans]) {
+    await expect(carte).toContainText("Aucun paiement correspondant trouvé.");
+    await expect(carte).not.toContainText("Rapproché");
+  }
+  expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`)).toEqual(versementsA);
+  expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`)).toEqual(versementsB);
+  expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceEntree.id}`)).toEqual([]);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceA.id}`)).toMatchObject({ statut: "paye" });
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceB.id}`)).toMatchObject({ statut: "paye" });
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceEntree.id}`)).toMatchObject({ statut: "impaye" });
+});
