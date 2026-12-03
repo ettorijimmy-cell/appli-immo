@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { recalculerEcheanceMoisFin } from "./cloture-financiere-resiliation";
 import {
+  datesArchiveesDuPreavisEnCours,
   dateFinPreavisProposee,
   dureePreavisProposee,
   echeanceRecurrenteAGenerer,
@@ -441,6 +442,316 @@ describe("planRealignementEcheances", () => {
         { paiementId: "mars", montant: "390.32", loyerHorsCharges: "354.84", charges: "35.48", statut: "impaye" }
       ]);
       expect(plan.creations).toEqual([]);
+    });
+  });
+
+  // Défaut B (commit 4 des tests d'interface, piste b décidée le
+  // 2026-12-03) : la déclaration archive l'échéance d'un mois À VENIR
+  // (après la fin) ; à l'annulation ou au recul, ce mois redevient dû mais
+  // n'était pas recréé (création bornée au mois courant), et le job ne le
+  // génère jamais (une échéance du mois, même archivée, l'arrête). Ces mois
+  // sont désormais recréés tout de suite.
+  describe("mois à venir dont l'échéance a été archivée (défaut B)", () => {
+    const AVRIL_PLEIN = echeance("avr", "2027-04-05", "550.00", "500.00", "50.00");
+
+    it("annulation le 20/04 (fin 30/04, mai archivé à la déclaration) : mai recréé plein, impayé", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: null,
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan).toEqual({
+        miseAJour: [],
+        archivages: [],
+        conservations: [],
+        creations: [{ dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" }],
+        tropPercuMoisFin: null
+      });
+    });
+
+    it("annulation : plusieurs mois à venir archivés recréés, dans l'ordre ; un mois à venir jamais créé est laissé au job", () => {
+      // Mai et juillet archivés ; juin n'a jamais eu d'échéance.
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: null,
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-07-05", "2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" },
+        { dateEcheance: "2027-07-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" }
+      ]);
+    });
+
+    it("recul 30/04 → 15/06, le 20/04 (mai, juin, juillet archivés) : mai plein, juin au prorata 275,00 (250,00 + 25,00), juillet non recréé", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: "2027-06-15",
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-05", "2027-06-05", "2027-07-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" },
+        { dateEcheance: "2027-06-05", montant: "275.00", loyerHorsCharges: "250.00", charges: "25.00" }
+      ]);
+      expect(plan.miseAJour).toEqual([]);
+      expect(plan.archivages).toEqual([]);
+    });
+
+    it("recul 30/04 → 15/05, le 20/04 (mai et juin archivés) : mai recréé au prorata 266,12 (241,93 + 24,19), juin non", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: "2027-05-15",
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-05", "2027-06-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-05-05", montant: "266.12", loyerHorsCharges: "241.93", charges: "24.19" }
+      ]);
+    });
+
+    it("aucun doublon : un mois à venir qui a encore une échéance non archivée n'est pas recréé (elle est recalculée)", () => {
+      // Mai : une échéance archivée ET une gardée (versement reçu) lors de
+      // la déclaration.
+      const maiGarde = echeance("mai", "2027-05-05", "550.00", "500.00", "50.00", {
+        statut: "paye",
+        versements: [versement("550.00")]
+      });
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: null,
+        echeances: [MARS, AVRIL_PLEIN, maiGarde],
+        datesEcheancesArchivees: ["2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([]);
+      expect(plan.miseAJour).toEqual([]);
+    });
+
+    it("un mois à venir archivé AVANT l'ancien mois de fin n'est pas touché (jamais archivé par le préavis)", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: null,
+        echeances: [FEVRIER],
+        datesEcheancesArchivees: ["2027-03-05"],
+        dateReference: "2027-01-20"
+      });
+      expect(plan.creations).toEqual([]);
+    });
+
+    it("déclaration et date avancée : les mois archivés ne sont jamais recréés", () => {
+      const declaration = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: null,
+        nouvelleFin: "2027-04-30",
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      const avance = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-06-30",
+        nouvelleFin: "2027-04-30",
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-05", "2027-06-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(declaration.creations).toEqual([]);
+      expect(avance.creations).toEqual([]);
+    });
+
+    it("mois passé ou courant archivé : comportement inchangé (recréé par la boucle jusqu'au mois courant, une seule fois)", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-15",
+        nouvelleFin: null,
+        echeances: [MARS, AVRIL_PRORATA],
+        datesEcheancesArchivees: ["2027-05-05"],
+        dateReference: "2027-05-10"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" }
+      ]);
+    });
+
+    it("deux échéances archivées dans le même mois à venir : une seule création, à la date du job (le 5)", () => {
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: null,
+        echeances: [MARS, AVRIL_PLEIN],
+        datesEcheancesArchivees: ["2027-05-01", "2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" }
+      ]);
+    });
+
+    it("bail qui commence dans le futur, mois d'entrée archivé : recréé à la date d'entrée, au prorata d'entrée (10 → 30/06 : 385,00 = 350,00 + 35,00)", () => {
+      const bail = { ...BAIL, dateDebut: "2027-06-10" };
+      const plan = planRealignementEcheances({
+        bail,
+        ancienneFin: "2027-06-20",
+        nouvelleFin: null,
+        echeances: [],
+        datesEcheancesArchivees: ["2027-06-10"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([
+        { dateEcheance: "2027-06-10", montant: "385.00", loyerHorsCharges: "350.00", charges: "35.00" }
+      ]);
+    });
+
+    it("recul dont le nouveau mois de fin, à venir, a une échéance archivée ET une active : aucune création, l'active ramenée au prorata", () => {
+      const maiActive = echeance("mai", "2027-05-05", "550.00", "500.00", "50.00");
+      const plan = planRealignementEcheances({
+        bail: BAIL,
+        ancienneFin: "2027-04-30",
+        nouvelleFin: "2027-05-15",
+        echeances: [MARS, AVRIL_PLEIN, maiActive],
+        datesEcheancesArchivees: ["2027-05-05"],
+        dateReference: "2027-04-20"
+      });
+      expect(plan.creations).toEqual([]);
+      expect(plan.miseAJour).toEqual([
+        { paiementId: "mai", montant: "266.12", loyerHorsCharges: "241.93", charges: "24.19", statut: "impaye" }
+      ]);
+    });
+
+    it("date d'échéance archivée invalide : erreur", () => {
+      expect(() =>
+        planRealignementEcheances({
+          bail: BAIL,
+          ancienneFin: "2027-04-30",
+          nouvelleFin: null,
+          echeances: [MARS, AVRIL_PLEIN],
+          datesEcheancesArchivees: ["2027-05-32"],
+          dateReference: "2027-04-20"
+        })
+      ).toThrow(/date d'échéance archivée invalide/);
+    });
+  });
+
+  // Option (b), décision de Jimmy du 2026-12-03 (14 h 32) : seules les
+  // échéances archivées à partir de la déclaration du préavis en cours
+  // comptent pour la recréation des mois à venir. Le préavis en cours
+  // commence à la première ligne de sa chaîne de corrections : la ligne
+  // active, puis, en remontant, chaque ligne précédente close « corrige ».
+  // Sans ligne active (réparation 1a), aucun préavis en cours : aucune date
+  // (D2 (i), 2026-12-03, 14 h 58).
+  describe("datesArchiveesDuPreavisEnCours (option b)", () => {
+    const DECLARATION = "2027-04-02T10:00:00.000Z";
+    const ligne = (declareeLe: string, motifFin: "corrige" | "annule" | "resilie" | null) => ({
+      declareeLe,
+      archivee: motifFin !== null,
+      motifFin
+    });
+
+    it("échéance archivée AVANT la déclaration (franchise) : exclue ; archivée par la déclaration (même instant) ou après : gardée", () => {
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [
+            { dateEcheance: "2027-06-05", archiveeLe: "2027-04-02T09:59:59.999Z" },
+            { dateEcheance: "2027-05-05", archiveeLe: DECLARATION },
+            { dateEcheance: "2027-07-05", archiveeLe: "2027-04-03T08:00:00.000Z" }
+          ],
+          [ligne(DECLARATION, null)]
+        )
+      ).toEqual(["2027-05-05", "2027-07-05"]);
+    });
+
+    it("chaîne de corrections : la référence est la PREMIÈRE ligne (déclaration), pas la ligne active", () => {
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [{ dateEcheance: "2027-05-05", archiveeLe: DECLARATION }],
+          [ligne("2027-04-05T10:00:00.000Z", null), ligne("2027-04-03T10:00:00.000Z", "corrige"), ligne(DECLARATION, "corrige")]
+        )
+      ).toEqual(["2027-05-05"]);
+    });
+
+    it("la chaîne s'arrête à un préavis antérieur annulé : ses archivages ne comptent pas", () => {
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [
+            { dateEcheance: "2027-01-05", archiveeLe: "2026-11-10T10:00:00.000Z" },
+            { dateEcheance: "2027-05-05", archiveeLe: DECLARATION }
+          ],
+          [ligne(DECLARATION, null), ligne("2026-11-10T10:00:00.000Z", "annule")]
+        )
+      ).toEqual(["2027-05-05"]);
+    });
+
+    // D2 (i), décision du 2026-12-03 (14 h 58) : sans ligne active
+    // (réparation 1a, préavis manquant), aucun préavis n'est en cours :
+    // aucune date, donc aucun mois à venir recréé (point important 3 de la
+    // relecture : une franchise archivée après un préavis clos ne doit pas
+    // revenir).
+    it("sans ligne active (préavis manquant) : aucune date, même archivée après la dernière ligne close", () => {
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [
+            { dateEcheance: "2027-05-05", archiveeLe: "2027-03-01T10:00:00.000Z" },
+            { dateEcheance: "2027-02-05", archiveeLe: "2027-01-01T10:00:00.000Z" }
+          ],
+          [ligne("2027-01-10T10:00:00.000Z", "corrige"), ligne("2027-02-01T10:00:00.000Z", "annule")]
+        )
+      ).toEqual([]);
+    });
+
+    it("même declaree_le : la ligne active passe d'abord (une ligne close au même instant appartient au préavis précédent)", () => {
+      // Ligne « annule » listée AVANT la ligne active, au même instant, puis
+      // une ligne « corrige » plus ancienne. Active d'abord : la ligne
+      // « annule » arrête la chaîne, référence = DECLARATION.
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [
+            { dateEcheance: "2027-03-05", archiveeLe: "2027-04-01T10:00:00.000Z" },
+            { dateEcheance: "2027-05-05", archiveeLe: DECLARATION }
+          ],
+          [ligne(DECLARATION, "annule"), ligne(DECLARATION, null), ligne("2027-04-01T10:00:00.000Z", "corrige")]
+        )
+      ).toEqual(["2027-05-05"]);
+    });
+
+    it("corrections, annulation, puis nouveau préavis corrigé : référence = déclaration du NOUVEAU préavis", () => {
+      expect(
+        datesArchiveesDuPreavisEnCours(
+          [
+            { dateEcheance: "2027-01-05", archiveeLe: "2026-11-10T10:00:00.000Z" },
+            { dateEcheance: "2027-02-05", archiveeLe: "2026-11-12T10:00:00.000Z" },
+            { dateEcheance: "2027-05-05", archiveeLe: DECLARATION },
+            { dateEcheance: "2027-06-05", archiveeLe: "2027-04-03T10:00:00.000Z" }
+          ],
+          [
+            ligne("2026-11-10T10:00:00.000Z", "corrige"),
+            ligne("2026-11-12T10:00:00.000Z", "annule"),
+            ligne(DECLARATION, "corrige"),
+            ligne("2027-04-03T10:00:00.000Z", null)
+          ]
+        )
+      ).toEqual(["2027-05-05", "2027-06-05"]);
+    });
+
+    it("aucune ligne de préavis : aucune date", () => {
+      expect(datesArchiveesDuPreavisEnCours([{ dateEcheance: "2027-05-05", archiveeLe: DECLARATION }], [])).toEqual([]);
+    });
+
+    it("instant invalide : erreur", () => {
+      expect(() =>
+        datesArchiveesDuPreavisEnCours([{ dateEcheance: "2027-05-05", archiveeLe: "pas une date" }], [ligne(DECLARATION, null)])
+      ).toThrow(/instant d'archivage invalide/);
     });
   });
 

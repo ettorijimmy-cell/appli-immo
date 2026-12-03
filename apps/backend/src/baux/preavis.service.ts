@@ -4,6 +4,7 @@ import {
   choixReparationPreavis,
   classerPreavisARegulariser,
   dateFinPreavisProposee,
+  datesArchiveesDuPreavisEnCours,
   echeancesSauteesACreer,
   formaterDateCourteFr,
   formeDuChoixReparation,
@@ -220,8 +221,17 @@ export class PreavisService {
         );
       }
 
-      const realignement = await this.realigner(tx, bailVerrouille, null, dto.dateFin, utilisateurId);
-      const nouvelle = await this.insererPreavis(tx, bailVerrouille, organisationId, dto, bailVerrouille.dateFin, utilisateurId);
+      const instant = new Date();
+      const realignement = await this.realigner(tx, bailVerrouille, null, dto.dateFin, utilisateurId, instant);
+      const nouvelle = await this.insererPreavis(
+        tx,
+        bailVerrouille,
+        organisationId,
+        dto,
+        bailVerrouille.dateFin,
+        utilisateurId,
+        instant
+      );
       const bailApres = await this.ecrireBail(tx, bailId, { statut: "preavis", dateFin: dto.dateFin }, utilisateurId);
       await this.auditService.logCreation(
         {
@@ -247,10 +257,19 @@ export class PreavisService {
       this.verifierDeclaration(bailVerrouille, dto);
       const active = await this.preavisActifObligatoire(tx, bailVerrouille);
 
-      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, dto.dateFin, utilisateurId);
+      const instant = new Date();
+      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, dto.dateFin, utilisateurId, instant);
       // Archivée AVANT l'insertion (un seul préavis actif par bail).
       await mettreAJourAvecAudit(tx, bailPreavis, active.id, { archivedAt: new Date(), motifFin: "corrige" }, utilisateurId);
-      const nouvelle = await this.insererPreavis(tx, bailVerrouille, organisationId, dto, active.dateFinBailAvant, utilisateurId);
+      const nouvelle = await this.insererPreavis(
+        tx,
+        bailVerrouille,
+        organisationId,
+        dto,
+        active.dateFinBailAvant,
+        utilisateurId,
+        instant
+      );
       const bailApres = await this.ecrireBail(tx, bailId, { dateFin: dto.dateFin }, utilisateurId);
       await this.auditService.logCreation(
         {
@@ -281,7 +300,7 @@ export class PreavisService {
         );
       }
 
-      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, null, utilisateurId);
+      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, null, utilisateurId, new Date());
       const [archivee] = await mettreAJourAvecAudit(
         tx,
         bailPreavis,
@@ -379,6 +398,9 @@ export class PreavisService {
         throw new ConflictException("La date de fin du bail est vide : seule la date du préavis peut être retenue.");
       }
       const declarationDateDuBail = dto.choix === "date_du_bail" ? this.declarationDateDuBail(bailVerrouille, active!) : null;
+      // Instant de la réparation : archivages d'échéances et declaree_le
+      // d'une ligne insérée (1a, 2b), identiques (option b du défaut B).
+      const instant = new Date();
       // Les échéances qui seront créées sont listées dans la confirmation
       // (aperçu) : refus si elles ne sont plus les mêmes sous le verrou (le
       // job a pu passer, une échéance être archivée, le mois changer).
@@ -436,14 +458,15 @@ export class PreavisService {
             .where(and(eq(bailPreavis.bailId, bailId), isNotNull(bailPreavis.archivedAt)))
             .orderBy(desc(bailPreavis.createdAt), desc(bailPreavis.id))
             .limit(1);
-          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId, instant);
           const nouvelle = await this.insererPreavis(
             tx,
             bailVerrouille,
             organisationId,
             declaration,
             derniereArchivee?.dateFinBailAvant ?? null,
-            utilisateurId
+            utilisateurId,
+            instant
           );
           const bailApres = await this.ecrireBail(tx, bailId, { dateFin: declaration.dateFin }, utilisateurId);
           await tracer(nouvelle, this.resumeDeclaration(declaration));
@@ -451,7 +474,7 @@ export class PreavisService {
         }
         case "date_du_preavis": {
           const ligne = active!;
-          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId, instant);
           const bailApres = await this.ecrireBail(tx, bailId, { dateFin: ligne.dateFin }, utilisateurId);
           await tracer(ligne, { dateFin: ligne.dateFin });
           return resultat(bailApres, ligne, realignement);
@@ -460,7 +483,7 @@ export class PreavisService {
           const ligne = active!;
           const dateFinBail = bailVerrouille.dateFin!;
           const declaration = declarationDateDuBail!;
-          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId, instant);
           await mettreAJourAvecAudit(tx, bailPreavis, ligne.id, { archivedAt: new Date(), motifFin: "corrige" }, utilisateurId);
           const nouvelle = await this.insererPreavis(
             tx,
@@ -468,7 +491,8 @@ export class PreavisService {
             organisationId,
             declaration,
             ligne.dateFinBailAvant,
-            utilisateurId
+            utilisateurId,
+            instant
           );
           await tracer(nouvelle, { ligneCorrigee: ligne.id, dateFin: dateFinBail });
           return resultat(bailVerrouille, nouvelle, realignement);
@@ -479,7 +503,7 @@ export class PreavisService {
           // Bail actif : même réalignement qu'une annulation (décision de
           // Jimmy du 2026-11-29 soir, Q1), avant l'archivage, comme annuler().
           // Brouillon, résilié, archivé : échéances inchangées.
-          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId);
+          const realignement = await this.appliquerPrevision(tx, bailVerrouille, prevision, utilisateurId, instant);
           const [close] = await mettreAJourAvecAudit(
             tx,
             bailPreavis,
@@ -607,7 +631,8 @@ export class PreavisService {
     organisationId: string,
     dto: DeclarerPreavisDto,
     dateFinBailAvant: string | null,
-    utilisateurId: string
+    utilisateurId: string,
+    instant: Date
   ): Promise<LignePreavis> {
     const [ligne] = await tx
       .insert(bailPreavis)
@@ -622,7 +647,7 @@ export class PreavisService {
         dateFinProposee: dateFinPreavisProposee(dto.dateReception, dto.dureeMois),
         dateFin: dto.dateFin,
         dateFinBailAvant,
-        declareeLe: new Date(),
+        declareeLe: instant,
         declareePar: utilisateurId,
         updatedBy: utilisateurId
       })
@@ -653,10 +678,11 @@ export class PreavisService {
     bail: LigneBail,
     ancienneFin: string | null,
     nouvelleFin: string | null,
-    utilisateurId: string
+    utilisateurId: string,
+    instant: Date
   ): Promise<RealignementEffectue> {
     const plan = await this.planifier(tx, bail, ancienneFin, nouvelleFin);
-    return this.appliquerPlan(tx, bail, plan, utilisateurId);
+    return this.appliquerPlan(tx, bail, plan, utilisateurId, instant);
   }
 
   // Plan de réalignement, sans écriture. Refus métier (deux échéances le
@@ -678,6 +704,28 @@ export class PreavisService {
       .select()
       .from(paiements)
       .where(and(eq(paiements.bailId, bail.id), eq(paiements.type, "loyer"), isNull(paiements.archivedAt)));
+    // Défaut B : échéances de loyer ARCHIVÉES, pour recréer à l'annulation
+    // ou au recul un mois à venir que le job ne générerait jamais (sa
+    // requête compte aussi les échéances archivées du mois). Option (b) :
+    // seulement celles archivées depuis la déclaration du préavis en cours
+    // (datesArchiveesDuPreavisEnCours, packages/core), lu avant toute
+    // écriture de l'action (la ligne active l'est encore).
+    const archivees = await tx
+      .select({ dateEcheance: paiements.dateEcheance, archivedAt: paiements.archivedAt })
+      .from(paiements)
+      .where(and(eq(paiements.bailId, bail.id), eq(paiements.type, "loyer"), isNotNull(paiements.archivedAt)));
+    const lignesPreavis = await tx
+      .select({ declareeLe: bailPreavis.declareeLe, archivedAt: bailPreavis.archivedAt, motifFin: bailPreavis.motifFin })
+      .from(bailPreavis)
+      .where(eq(bailPreavis.bailId, bail.id));
+    const datesEcheancesArchivees = datesArchiveesDuPreavisEnCours(
+      archivees.map((archivee) => ({ dateEcheance: archivee.dateEcheance, archiveeLe: archivee.archivedAt!.toISOString() })),
+      lignesPreavis.map((ligne) => ({
+        declareeLe: ligne.declareeLe.toISOString(),
+        archivee: ligne.archivedAt !== null,
+        motifFin: ligne.motifFin
+      }))
+    );
     const ids = echeances.map((echeance) => echeance.id);
     const versementsLus = ids.length > 0 ? await tx.select().from(versements).where(inArray(versements.paiementId, ids)) : [];
     const remboursementsLus =
@@ -703,23 +751,30 @@ export class PreavisService {
         ancienneFin,
         nouvelleFin,
         echeances: echeancesARealigner,
+        datesEcheancesArchivees,
         dateReference: dateDuJourParis()
       })
     );
   }
 
+  // `instant` : celui de l'action, le même que la declaree_le d'une ligne
+  // de préavis insérée par cette action (option b du défaut B : une
+  // échéance archivée par la déclaration doit vérifier archived_at >=
+  // declaree_le ; deux new Date() successifs la plaçaient quelques
+  // millisecondes AVANT).
   private async appliquerPlan(
     tx: Database,
     bail: LigneBail,
     plan: PlanRealignement,
-    utilisateurId: string
+    utilisateurId: string,
+    instant: Date
   ): Promise<RealignementEffectue> {
     for (const miseAJour of plan.miseAJour) {
       const { paiementId, montant, loyerHorsCharges, charges, statut } = miseAJour;
       await mettreAJourAvecAudit(tx, paiements, paiementId, { montant, loyerHorsCharges, charges, statut }, utilisateurId);
     }
     for (const paiementId of plan.archivages) {
-      await mettreAJourAvecAudit(tx, paiements, paiementId, { archivedAt: new Date() }, utilisateurId);
+      await mettreAJourAvecAudit(tx, paiements, paiementId, { archivedAt: instant }, utilisateurId);
     }
     const echeancesCreees = await this.creerEcheances(tx, bail.id, plan.creations);
 
@@ -948,9 +1003,12 @@ export class PreavisService {
     tx: Database,
     bail: LigneBail,
     prevision: PrevisionReparation,
-    utilisateurId: string
+    utilisateurId: string,
+    instant: Date
   ): Promise<RealignementEffectue> {
-    const realignement = prevision.plan ? await this.appliquerPlan(tx, bail, prevision.plan, utilisateurId) : REALIGNEMENT_VIDE;
+    const realignement = prevision.plan
+      ? await this.appliquerPlan(tx, bail, prevision.plan, utilisateurId, instant)
+      : REALIGNEMENT_VIDE;
     const creees = await this.creerEcheances(tx, bail.id, prevision.rattrapage);
     return { ...realignement, echeancesCreees: [...realignement.echeancesCreees, ...creees] };
   }

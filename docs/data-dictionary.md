@@ -409,7 +409,9 @@ art. 25-8 (meublé). Calculs purs dans packages/core
   `date_fin` est une incohérence : erreur journalisée, les autres baux
   sont traités.
 - **Réalignement** des échéances `type=loyer` non archivées à chaque
-  action (`planRealignementEcheances`), dans la même transaction :
+  action (`planRealignementEcheances`, qui lit aussi les dates des
+  échéances `type=loyer` archivées, pour les mois à venir ci-dessous),
+  dans la même transaction :
   - déclaration et date avancée : règles de la clôture financière
     (conception 1) sur la nouvelle fin — mois de fin au prorata s'il est
     impayé ou partiel, inchangé s'il est payé (trop-perçu signalé) ; mois
@@ -419,7 +421,29 @@ art. 25-8 (meublé). Calculs purs dans packages/core
     et le nouveau mois de fin au nouveau prorata, **même payés** (ils
     repassent partiels, décision 9) ; les mois manquants sont créés
     jusqu'au mois courant ; une échéance archivée n'est jamais
-    désarchivée (le mois est recréé) ;
+    désarchivée (le mois est recréé) ; au-delà du mois courant, un mois
+    redevenu dû (ou le nouveau mois de fin, au prorata) est aussi recréé
+    s'il a une échéance archivée et aucune non archivée (correctif du
+    défaut B, 2026-12-03 : le job, qui compte aussi les échéances
+    archivées du mois, ne le générerait jamais) ; un mois à venir sans
+    aucune échéance reste généré par le job ;
+  - **option (b)** de ce correctif (décision du 2026-12-03, 14 h 32) :
+    seules comptent les échéances archivées **à partir de la déclaration
+    du préavis en cours** (`paiements.archived_at >=
+    bail_preavis.declaree_le`, deux `timestamptz` : comparaison
+    d'instants, sans passer par la date de Paris ;
+    `datesArchiveesDuPreavisEnCours`). Préavis en cours : la ligne active
+    (à instant égal, avant une ligne close), puis, en remontant, chaque
+    ligne précédente close `corrige` ; la référence est la `declaree_le`
+    de la première ligne de cette chaîne (une ligne `annule` ou `resilie`
+    l'arrête). Sans ligne active (réparation 1a, préavis manquant ;
+    décision D2 (i) du 2026-12-03) : aucun préavis en cours, aucun mois à
+    venir recréé (les mois passés restent créés par la boucle jusqu'au mois
+    courant). Une échéance archivée avant (franchise, mois non dû,
+    préavis antérieur) n'est jamais recréée. Une action de préavis
+    (déclaration, correction, annulation, réparation) horodate ses
+    archivages d'échéances et la `declaree_le` d'une ligne insérée avec le
+    **même instant** ;
   - **décision 15** : si un mois à remonter a un trop-perçu déjà
     remboursé (remboursement actif sur son paiement), l'action entière est
     **refusée (409)** — corriger d'abord le remboursement. Le statut d'une
@@ -550,6 +574,16 @@ annulation. Mois sautés pendant une date de fin vide recréés
 (`echeancesSauteesACreer`), plafond de 12 créations ; refus en cas de
 révision de loyer pendant la période (Q8/Q9) ou d'une échéance payée
 datée après la nouvelle fin quand la réparation crée un mois (Q10).
+Depuis le correctif du défaut B (2026-12-03), les mois à venir recréés
+par un recul (2b, clôture sur bail actif) comptent dans le plafond de 12
+et comme « mois créé » pour Q10 : une réparation qui ne créait rien peut
+désormais être refusée par Q10 si un mois à venir archivé est recréé et
+qu'une échéance payée est datée après la nouvelle fin (voulu : prudence
+de l'outil de réparation, décision du 2026-12-03). Même règle de
+l'option (b) dans l'aperçu et la réparation : seules les échéances
+archivées depuis la déclaration du préavis en cours sont recréées (forme
+1, sans ligne active : aucun mois à venir recréé, décision D2 (i) du
+2026-12-03).
 Aperçu en lecture seule `POST /baux/:id/preavis/reparer/apercu` ; la
 réparation reçoit la liste vue (`echeancesACreerVues`) et répond 409 « Les
 échéances à créer ont changé depuis l'affichage : rechargez la fiche. » si

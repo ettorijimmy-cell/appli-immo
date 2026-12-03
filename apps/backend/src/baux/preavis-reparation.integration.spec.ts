@@ -382,6 +382,38 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       ]);
     });
 
+    // D2 (i), décision du 2026-12-03 (14 h 58) : en 1a, aucun préavis n'est
+    // en cours, aucun mois à venir n'est recréé (exemple du point important
+    // 3 de la relecture : une franchise archivée après un préavis clos ne
+    // doit pas revenir).
+    it("1a, D2 (i) : mai (franchise archivée après un préavis annulé) n'est ni listé par l'aperçu ni recréé ; avril inchangé", async () => {
+      aujourdHui("2027-01-20");
+      const bailId = await bailAvecEcheances(["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      aujourdHui("2027-01-25");
+      await dansMonOrganisation(() => preavisService.annuler(bailId));
+      aujourdHui("2027-03-01");
+      const mai = await echeanceDuMois(bailId, "2027-05");
+      await db.update(paiements).set({ archivedAt: new Date() }).where(eq(paiements.id, mai.id));
+      await db.update(baux).set({ statut: "preavis", dateFin: "2027-04-30" }).where(eq(baux.id, bailId));
+      aujourdHui("2027-04-20");
+      expect(await lister()).toMatchObject([{ bailId, forme: "sans_preavis_actif" }]);
+      const avril = await echeanceDuMois(bailId, "2027-04");
+
+      expect(
+        (await apercu(bailId, "enregistrer_preavis_manquant", "2027-06-30")).echeancesACreer
+      ).toEqual([]);
+      const resultat = await reparer(bailId, {
+        forme: "sans_preavis_actif",
+        choix: "enregistrer_preavis_manquant",
+        declaration: congeLocataire("2027-06-30")
+      });
+
+      expect(resultat.realignement.echeancesCreees).toEqual([]);
+      expect((await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-05") && e.archivedAt === null)).toEqual([]);
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ id: avril.id, montant: "550.00" });
+    });
+
     it("même date que le bail (chemin par défaut) : avril inchangé au prorata", async () => {
       aujourdHui("2027-04-02");
       const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
@@ -486,6 +518,48 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "550.00", statut: "impaye" });
       expect(await lister()).toEqual([]);
       expect(await tracesReparation(bailId)).toMatchObject([{ forme: "date_fin_divergente", choix: "date_du_bail" }]);
+    });
+
+    // Point 7 de la relecture du delta (b) : 2b réussie qui recrée un mois
+    // à venir, puis annulation (référence = déclaration d'origine, aucun
+    // doublon) ; 2b en avance puis annulation.
+    it("2b en recul (préavis 30/04, bail 30/06) : mai (à venir, archivé) recréé, ligne corrigée ; annulation ensuite : rien de plus, aucun doublon", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-30")));
+      await db.update(baux).set({ dateFin: "2027-06-30" }).where(eq(baux.id, bailId));
+      aujourdHui("2027-04-20");
+
+      const reparation = await reparer(bailId, { forme: "date_fin_divergente", choix: "date_du_bail" });
+
+      expect(reparation.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([["2027-05-05", "550.00"]]);
+      expect(await ligneActive(bailId)).toMatchObject({ dateFin: "2027-06-30" });
+      const mai = await echeanceDuMois(bailId, "2027-05");
+      aujourdHui("2027-04-25");
+
+      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId));
+
+      expect(annulation.realignement.echeancesCreees).toEqual([]);
+      expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ id: mai.id, montant: "550.00" });
+    });
+
+    it("2b en avance (préavis 30/06, bail 30/04) puis annulation : mai et juin (archivés par l'avance), juillet (par la déclaration) recréés", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-06-30")));
+      await db.update(baux).set({ dateFin: "2027-04-30" }).where(eq(baux.id, bailId));
+      aujourdHui("2027-04-10");
+      const reparation = await reparer(bailId, { forme: "date_fin_divergente", choix: "date_du_bail" });
+      expect(reparation.realignement.echeancesArchivees).toHaveLength(2);
+      aujourdHui("2027-04-20");
+
+      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId));
+
+      expect(annulation.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([
+        ["2027-05-05", "550.00"],
+        ["2027-06-05", "550.00"],
+        ["2027-07-05", "550.00"]
+      ]);
     });
 
     it("2b, la date du bail est antérieure (15/04 au lieu du 30/04) : avril ramené au prorata", async () => {
@@ -835,6 +909,37 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       expect(await lister()).toMatchObject([{ bailId, motif: "preavis_echu", dateFin: "2027-09-30" }]);
     });
 
+    // Conséquence du correctif du défaut B (relecture financial-logic-reviewer
+    // du 2026-12-03) : un mois À VENIR archivé, recréé par le recul 2b,
+    // compte comme « mois créé » pour Q10. Avant, cette réparation ne créait
+    // rien et était acceptée (juillet gardé en trop-perçu).
+    it("Q10 : 2b (préavis 30/04, bail 30/06) qui recrée mai (à venir, archivé), juillet saisi et payé : 409 qui nomme juillet, aucune écriture", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-30")));
+      await db.update(baux).set({ dateFin: "2027-06-30" }).where(eq(baux.id, bailId));
+      const [juillet] = await db
+        .insert(paiements)
+        .values({ bailId, type: "loyer", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", dateEcheance: "2027-07-05" })
+        .returning();
+      await dansMonOrganisation(() =>
+        versementsService.ajouter({ paiementId: juillet!.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+      );
+      aujourdHui("2027-04-20");
+      const avant = await echeancesLoyer(bailId);
+      const lignesAvant = await lignesPreavis(bailId);
+      const debutMessage = "Réparation refusée : l'échéance de loyer du 05/07/2027 (550,00 €, versements reçus : 550,00 €) est datée après la nouvelle date de fin (30/06/2027)";
+
+      await expect(apercu(bailId, "date_du_bail")).rejects.toThrow(debutMessage);
+      await expect(
+        reparer(bailId, { forme: "date_fin_divergente", choix: "date_du_bail", echeancesACreerVues: [] })
+      ).rejects.toThrow(debutMessage);
+      expect(await echeancesLoyer(bailId)).toEqual(avant);
+      expect(await lignesPreavis(bailId)).toEqual(lignesAvant);
+      expect((await lireBail(bailId)).dateFin).toBe("2027-06-30");
+      expect(await tracesReparation(bailId)).toEqual([]);
+    });
+
     it("vieux bail dont seule l'échéance d'entrée existe : 409 du plafond (aperçu et réparation), aucune écriture", async () => {
       aujourdHui("2027-10-20");
       const bailId = await preavisSansDateFin([], congeLocataire("2028-01-15", { dateReception: "2027-10-15" }));
@@ -1015,6 +1120,50 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         ["2027-06-05", "550.00", "active"]
       ]);
       expect(await ligneActive(bailId)).toBeNull();
+    });
+
+    // Défaut B (2026-12-03) : la clôture sur bail actif recule comme une
+    // annulation ; un mois À VENIR archivé par la déclaration est recréé,
+    // listé par l'aperçu comme par la réparation.
+    it("bail actif, mai à venir archivé par la déclaration : l'aperçu le liste, la réparation le recrée plein (550,00), l'archivé reste archivé", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      const maiArchive = (await echeancesLoyer(bailId)).find((e) => e.dateEcheance === "2027-05-05");
+      expect(maiArchive?.archivedAt).not.toBeNull();
+      await db.update(baux).set({ statut: "actif", dateFin: null }).where(eq(baux.id, bailId));
+      aujourdHui("2027-04-20");
+
+      expect((await apercu(bailId, "clore_preavis")).echeancesACreer).toEqual([
+        { dateEcheance: "2027-05-05", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00" }
+      ]);
+      const resultat = await reparer(bailId, { forme: "preavis_actif_hors_preavis", choix: "clore_preavis" });
+
+      expect(resultat.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([["2027-05-05", "550.00"]]);
+      const mai = await echeanceDuMois(bailId, "2027-05");
+      expect(mai).toMatchObject({ montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", statut: "impaye" });
+      expect(mai.id).not.toBe(maiArchive!.id);
+      expect((await echeancesLoyer(bailId)).find((e) => e.id === maiArchive!.id)?.archivedAt).not.toBeNull();
+    });
+
+    // Option (b) (2026-12-03, 14 h 32) : même règle dans l'aperçu et la
+    // réparation — une échéance archivée avant la déclaration n'est pas
+    // recréée.
+    it("bail actif, option (b) : juin archivé à la main AVANT la déclaration n'est ni listé par l'aperçu ni recréé ; mai l'est", async () => {
+      aujourdHui("2027-04-01");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05", "2027-06"]);
+      const juin = await echeanceDuMois(bailId, "2027-06");
+      await db.update(paiements).set({ archivedAt: new Date() }).where(eq(paiements.id, juin.id));
+      aujourdHui("2027-04-02");
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      await db.update(baux).set({ statut: "actif", dateFin: null }).where(eq(baux.id, bailId));
+      aujourdHui("2027-04-20");
+
+      expect((await apercu(bailId, "clore_preavis")).echeancesACreer.map((e) => e.dateEcheance)).toEqual(["2027-05-05"]);
+      const resultat = await reparer(bailId, { forme: "preavis_actif_hors_preavis", choix: "clore_preavis" });
+
+      expect(resultat.realignement.echeancesCreees.map((e) => e.dateEcheance)).toEqual(["2027-05-05"]);
+      expect((await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-06") && e.archivedAt === null)).toEqual([]);
     });
 
     it("bail actif : refus 409 sans écriture si le trop-perçu du mois de fin a déjà été remboursé", async () => {

@@ -66,6 +66,12 @@ async function bailAvecEcheanceDuMois(
   return { bail, entree: echeanceEntree, moisCourant };
 }
 
+// Montant « 750.00 » en centimes, sans passer par packages/core.
+function centimes(montant: string): number {
+  const [euros, decimales = "0"] = montant.split(".");
+  return Number(euros) * 100 + Number(decimales.padEnd(2, "0"));
+}
+
 function echeancesDu(api: Parameters<typeof lire>[0], bailId: string): Promise<PaiementDecompose[]> {
   return lire<PaiementDecompose[]>(api, `/paiements?bailId=${bailId}`);
 }
@@ -226,12 +232,26 @@ test("préavis reçu (durée et date de fin proposées), corrigé puis annulé, 
   expect(apresAnnulation.actif).toBeNull();
   expect(apresAnnulation.historique.map((ligne) => ligne.motifFin).sort()).toEqual(["annule", "corrige"]);
   // Mois de fin déjà plein : rien à remonter ; aucun mois manquant jusqu'à
-  // ce mois-ci ; l'échéance archivée du mois suivant n'est jamais restaurée.
-  // Attention (relecture financial-logic-reviewer du commit 4, défaut
-  // signalé à part) : elle ne sera pas non plus régénérée par le job le mois
-  // venu (une échéance archivée bloque la génération du mois). Cette attente
-  // décrit l'état immédiat, pas un comportement voulu à long terme.
-  expect(await echeancesDu(api, bail.id)).toEqual(apresDeclaration);
+  // ce mois-ci. Le mois suivant, redevenu dû, est recréé tout de suite
+  // (correctif du défaut B : le job ne le générerait jamais, l'échéance
+  // archivée du mois l'en empêchant) : nouvelle échéance active, impayée,
+  // pleine au centime ; l'archivée reste archivée, jamais restaurée.
+  await expect(section.getByRole("status")).toHaveText("Pour cette action : 1 échéance créée.");
+  const apresAnnulationEcheances = await echeancesDu(api, bail.id);
+  expect(apresAnnulationEcheances).toHaveLength(4);
+  for (const echeanceAvant of apresDeclaration) {
+    expect(apresAnnulationEcheances).toContainEqual(echeanceAvant);
+  }
+  const recreee = apresAnnulationEcheances.find((e) => !apresDeclaration.some((avant) => avant.id === e.id));
+  expect(recreee).toMatchObject({
+    dateEcheance: jourDuMois(1, 5),
+    montant: "750.00",
+    loyerHorsCharges: "700.00",
+    charges: "50.00",
+    statut: "impaye",
+    archivedAt: null
+  });
+  expect(centimes(recreee!.loyerHorsCharges!) + centimes(recreee!.charges!)).toBe(centimes(recreee!.montant));
 });
 
 // Prorata réel (décision 1 du 2026-12-03) : préavis reçu aujourd'hui, fin

@@ -8,7 +8,11 @@ import { libelleChoixReparationPreavis, texteEncadreReparationPreavis, texteRepa
 const RECALAGE_FIN =
   "Les échéances de loyer déjà créées sont recalées : celle du mois de fin est ramenée au prorata si elle n'est pas entièrement payée (sinon, la somme reçue en trop est signalée) ; celles des mois suivants sont archivées si elles n'ont reçu aucun versement, gardées sinon avec la somme reçue signalée comme trop-perçu.";
 const RECALAGE_RECUL =
-  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés ; les échéances archivées ne sont pas restaurées. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
+  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, ainsi que les mois à venir redevenus dus (pour un recul, jusqu'au nouveau mois de fin, celui-ci au prorata) dont l'échéance avait été archivée depuis la déclaration du préavis et qui n'en ont plus aucune active (une échéance archivée n'est jamais restaurée : une nouvelle est créée). L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
+// Réparation 1a (préavis manquant, sans ligne active), décision D2 (i) du
+// 2026-12-03 : aucun préavis en cours, aucun mois à venir recréé.
+const RECALAGE_RECUL_PREAVIS_MANQUANT =
+  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés ; aucun mois à venir n'est recréé, même si son échéance a été archivée (aucun préavis n'est en cours). L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
 // Décision de Jimmy du 2026-11-29 soir (Q2).
 const MOIS_SAUTES =
   "La date de fin du bail étant vide, aucun loyer n'a été généré depuis la dernière échéance non archivée : les mois manquants (12 au plus) sont créés jusqu'au mois de fin ou jusqu'au mois en cours ; un mois dont l'échéance est archivée est sauté.";
@@ -127,7 +131,7 @@ describe("confirmation de la réparation", () => {
       [
         "Le préavis manquant (congé du locataire) sera enregistré, avec une fin au 30/04/2027.",
         "La date de fin du bail passera du 15/04/2027 au 30/04/2027.",
-        RECALAGE_RECUL,
+        RECALAGE_RECUL_PREAVIS_MANQUANT,
         AUCUNE_CREEE,
         JOURNAL
       ].join(" ")
@@ -247,7 +251,7 @@ describe("confirmation de la réparation", () => {
     ).toBe(
       [
         "Le préavis resté ouvert (fin le 15/04/2027) sera clos (« annulé ») et restera dans l'historique.",
-        "Le bail ne change pas ; ses échéances de loyer sont recalées comme pour une annulation du préavis : les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, y compris ceux dont l'échéance avait été archivée. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.",
+        "Le bail ne change pas ; ses échéances de loyer sont recalées comme pour une annulation du préavis : les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, y compris ceux dont l'échéance avait été archivée, de même que les mois à venir dont l'échéance avait été archivée depuis la déclaration du préavis et qui n'en ont plus aucune active. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.",
         "Échéances de loyer qui seront créées : mai 2027 (550,00 €), juin 2027 (550,00 €). Elles seront créées impayées : rapprochez les paiements déjà reçus pour ces mois.",
         JOURNAL
       ].join(" ")

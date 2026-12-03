@@ -27,8 +27,11 @@ import type { TexteConfirmation } from "./textes-confirmation";
 //   fin ramené au prorata s'il n'est pas entièrement payé, mois suivants
 //   archivés sans versement actif ou gardés avec trop-perçu ; en cas de
 //   recul ou d'annulation, mois redevenus dus remis pleins même payés,
-//   mois manquants créés jusqu'au mois en cours, archivés jamais restaurés,
-//   refus si un trop-perçu de ces mois a déjà été remboursé ;
+//   mois manquants créés jusqu'au mois en cours, et mois à venir redevenus
+//   dus dont l'échéance a été archivée depuis la déclaration du préavis en
+//   cours recréés (défaut B, option b, 2026-12-03),
+//   archivés jamais restaurés, refus si un trop-perçu de ces mois a déjà
+//   été remboursé ;
 // - le job (echeanceRecurrenteAGenerer) : pour un bail en préavis, mois de
 //   fin au prorata, rien après.
 
@@ -78,7 +81,7 @@ export function texteRappelLoyerPreavis(auteur: AuteurPreavis, typeBail: BailTyp
 const PHRASE_RECALAGE_FIN =
   "Les échéances de loyer déjà créées sont recalées : celle du mois de fin est ramenée au prorata si elle n'est pas entièrement payée (sinon, la somme reçue en trop est signalée) ; celles des mois suivants sont archivées si elles n'ont reçu aucun versement, gardées sinon avec la somme reçue signalée comme trop-perçu.";
 const PHRASE_RECALAGE_RECUL =
-  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés ; les échéances archivées ne sont pas restaurées. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
+  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, ainsi que les mois à venir redevenus dus (pour un recul, jusqu'au nouveau mois de fin, celui-ci au prorata) dont l'échéance avait été archivée depuis la déclaration du préavis et qui n'en ont plus aucune active (une échéance archivée n'est jamais restaurée : une nouvelle est créée). L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
 
 export function texteDeclarationPreavis({
   numeroAppartement,
@@ -293,7 +296,7 @@ const PHRASE_MOIS_SAUTES =
 // Clôture sur un bail actif (Q1) : contrairement au rattrapage, le recul
 // recrée une échéance pour un mois dont l'échéance a été archivée.
 const PHRASE_RECALAGE_CLOTURE_ACTIF =
-  "Le bail ne change pas ; ses échéances de loyer sont recalées comme pour une annulation du préavis : les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, y compris ceux dont l'échéance avait été archivée. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
+  "Le bail ne change pas ; ses échéances de loyer sont recalées comme pour une annulation du préavis : les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés, y compris ceux dont l'échéance avait été archivée, de même que les mois à venir dont l'échéance avait été archivée depuis la déclaration du préavis et qui n'en ont plus aucune active. L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
 
 export interface EcheanceACreerAffichee {
   dateEcheance: string;
@@ -315,11 +318,18 @@ function phraseEcheancesCreees(echeances: readonly EcheanceACreerAffichee[]): st
 }
 const PHRASE_JOURNAL_REPARATION = "La réparation est tracée dans le journal.";
 
+// Réparation 1a (préavis manquant, sans ligne active), décision D2 (i) du
+// 2026-12-03 : aucun préavis en cours, aucun mois à venir recréé
+// (datesArchiveesDuPreavisEnCours renvoie une liste vide).
+const PHRASE_RECALAGE_RECUL_PREAVIS_MANQUANT =
+  "Les mois redevenus dus sont remis à leur montant plein, même déjà payés (ils repassent alors en paiement partiel), et les mois manquants jusqu'au mois en cours sont créés ; aucun mois à venir n'est recréé, même si son échéance a été archivée (aucun préavis n'est en cours). L'action est refusée si un trop-perçu de ces mois a déjà été remboursé.";
+
 // Échéances : même logique que le réalignement (planRealignementEcheances).
 function phrasesEcheancesReparation(
   ancienneFin: string | null,
   nouvelleFin: string,
-  echeancesACreer: readonly EcheanceACreerAffichee[]
+  echeancesACreer: readonly EcheanceACreerAffichee[],
+  preavisEnCours = true
 ): string[] {
   if (ancienneFin === null) {
     // Mois sautés : seulement s'il y en a (sinon « Aucune échéance… »).
@@ -330,7 +340,10 @@ function phrasesEcheancesReparation(
     // suivants (données incohérentes) : jamais « aucune modification ».
     return ["Les échéances de loyer sont vérifiées par rapport à cette date (normalement, aucune ne change)."];
   }
-  return [nouvelleFin < ancienneFin ? PHRASE_RECALAGE_FIN : PHRASE_RECALAGE_RECUL];
+  if (nouvelleFin < ancienneFin) {
+    return [PHRASE_RECALAGE_FIN];
+  }
+  return [preavisEnCours ? PHRASE_RECALAGE_RECUL : PHRASE_RECALAGE_RECUL_PREAVIS_MANQUANT];
 }
 
 function phraseDateFinBail(ancienne: string | null, nouvelle: string): string {
@@ -358,7 +371,7 @@ export function texteReparationPreavis(
       phrases = [
         `Le préavis manquant (${LIBELLES_AUTEUR_PREAVIS[reparation.auteur].toLowerCase()}) sera enregistré, avec une fin au ${formaterDateCourteFr(reparation.dateFin)}.`,
         phraseDateFinBail(reparation.dateFinBail, reparation.dateFin),
-        ...phrasesEcheancesReparation(reparation.dateFinBail, reparation.dateFin, reparation.echeancesACreer),
+        ...phrasesEcheancesReparation(reparation.dateFinBail, reparation.dateFin, reparation.echeancesACreer, false),
         phraseEcheancesCreees(reparation.echeancesACreer)
       ];
       break;

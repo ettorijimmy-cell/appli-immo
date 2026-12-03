@@ -242,6 +242,13 @@ export interface ParametresRealignement {
   nouvelleFin: string | null;
   /** Échéances de loyer NON archivées du bail (les archivées n'existent plus pour le calcul). */
   echeances: readonly EcheanceARealigner[];
+  /**
+   * Dates d'échéance des échéances de loyer ARCHIVÉES du bail (défaut B) :
+   * seules celles des mois À VENIR comptent, pour recréer, à l'annulation
+   * ou au recul, un mois redevenu dû que le job ne générerait jamais (une
+   * échéance du mois, même archivée, l'arrête). Absent : aucune.
+   */
+  datesEcheancesArchivees?: readonly string[];
   /** Date du jour (Paris) : borne des mois créés. */
   dateReference: string;
 }
@@ -302,7 +309,11 @@ export interface PlanRealignement {
  *   partiels) ; les mois manquants à partir de l'ancien mois de fin sont
  *   créés jusqu'au mois courant (pleins, le nouveau mois de fin au
  *   prorata) ; un mois dont l'échéance a été archivée compte comme
- *   manquant, et l'échéance archivée n'est jamais désarchivée ;
+ *   manquant, et l'échéance archivée n'est jamais désarchivée ; au-delà du
+ *   mois courant, un mois redevenu dû (ou le nouveau mois de fin) est aussi
+ *   créé s'il a une échéance ARCHIVÉE et aucune non archivée (défaut B :
+ *   le job ne le générerait jamais) — un mois à venir sans aucune échéance
+ *   reste laissé au job ;
  * - une échéance PAYÉE n'est jamais remontée hors recul ou annulation (même
  *   règle que la résiliation : trop-perçu signalé, montant inchangé).
  * Déclaration avec un mois de fin passé et sans échéance : rien n'est créé
@@ -315,8 +326,12 @@ export interface PlanRealignement {
  */
 export function planRealignementEcheances(parametres: ParametresRealignement): PlanRealignement {
   const { bail, ancienneFin, nouvelleFin, echeances, dateReference } = parametres;
+  const datesEcheancesArchivees = parametres.datesEcheancesArchivees ?? [];
   verifierDateIso(bail.dateDebut, "date de début");
   verifierDateIso(dateReference, "date de référence");
+  for (const date of datesEcheancesArchivees) {
+    verifierDateIso(date, "date d'échéance archivée");
+  }
   if (ancienneFin === null && nouvelleFin === null) {
     throw new Error("Réalignement sans date de fin, ni ancienne ni nouvelle.");
   }
@@ -440,6 +455,16 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
       }
     }
 
+    const echeanceACreer = (mois: string): EcheanceACreer => {
+      const decomposition =
+        nouvelleFin !== null && mois === moisNouvelleFin
+          ? calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin)
+          : decompositionAttendueMoisPlein(bail, mois);
+      const dateEcheance =
+        mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
+      return { dateEcheance, ...decomposition };
+    };
+
     const moisCourant = moisDe(dateReference);
     const dernierMoisACreer =
       moisNouvelleFin !== null && moisNouvelleFin < moisCourant ? moisNouvelleFin : moisCourant;
@@ -447,17 +472,95 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
       if (parMois.has(mois)) {
         continue;
       }
-      const decomposition =
-        nouvelleFin !== null && mois === moisNouvelleFin
-          ? calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin)
-          : decompositionAttendueMoisPlein(bail, mois);
-      const dateEcheance =
-        mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
-      plan.creations.push({ dateEcheance, ...decomposition });
+      plan.creations.push(echeanceACreer(mois));
+    }
+
+    // Défaut B : mois À VENIR redevenus dus (ou nouveau mois de fin) dont
+    // l'échéance a été archivée (par la déclaration ou une date avancée) et
+    // qui n'en ont plus aucune non archivée. Le job ne les générerait jamais
+    // (une échéance du mois, même archivée, l'arrête) : recréés maintenant,
+    // pleins, le nouveau mois de fin au prorata. Strictement après le mois
+    // courant : la boucle ci-dessus couvre déjà les mois passés et courant.
+    const moisArchivesARecreer = [...new Set(datesEcheancesArchivees.map(moisDe))]
+      .filter(
+        (mois) =>
+          mois > moisCourant && !parMois.has(mois) && (estRedevenuDu(mois) || (moisNouvelleFin !== null && mois === moisNouvelleFin))
+      )
+      .sort();
+    for (const mois of moisArchivesARecreer) {
+      plan.creations.push(echeanceACreer(mois));
     }
   }
 
   return plan;
+}
+
+/** Ligne de bail_preavis du bail, active ou archivée. */
+export interface LigneHistoriquePreavis {
+  /** declaree_le, instant ISO 8601. */
+  declareeLe: string;
+  archivee: boolean;
+  motifFin: "corrige" | "annule" | "resilie" | null;
+}
+
+/** Échéance de loyer archivée du bail. */
+export interface EcheanceLoyerArchivee {
+  dateEcheance: string;
+  /** archived_at, instant ISO 8601. */
+  archiveeLe: string;
+}
+
+/**
+ * Option (b) du défaut B (décision de Jimmy du 2026-12-03, 14 h 32) :
+ * dates des échéances de loyer archivées qui peuvent être recréées comme
+ * mois à venir par planRealignementEcheances — seulement celles archivées
+ * à partir de la déclaration du préavis EN COURS (archived_at >=
+ * declaree_le). Une échéance archivée avant (franchise, mois volontairement
+ * non dû, archivage d'un préavis antérieur) n'est jamais recréée.
+ *
+ * Préavis en cours : la ligne active, puis, en remontant dans le temps,
+ * chaque ligne précédente close « corrige » (une correction archive la
+ * ligne et en crée une nouvelle) ; la référence est la declaree_le de la
+ * PREMIÈRE ligne de cette chaîne. Une ligne close « annule » ou « resilie »
+ * arrête la chaîne. Sans ligne active (réparation 1a, préavis manquant ;
+ * décision D2 (i) du 2026-12-03) ou sans aucune ligne : aucune date.
+ *
+ * Comparaison d'instants (les deux colonnes sont des timestamptz) : exacte,
+ * sans passer par la date de Paris — une franchise archivée le matin d'une
+ * déclaration faite l'après-midi reste exclue.
+ */
+export function datesArchiveesDuPreavisEnCours(
+  echeancesArchivees: readonly EcheanceLoyerArchivee[],
+  lignes: readonly LigneHistoriquePreavis[]
+): string[] {
+  const instant = (valeur: string, libelle: string): number => {
+    const ms = Date.parse(valeur);
+    if (Number.isNaN(ms)) {
+      throw new Error(`${libelle} invalide : "${valeur}" (attendu un instant ISO 8601).`);
+    }
+    return ms;
+  };
+  // Du plus récent au plus ancien ; à instant égal, la ligne active
+  // d'abord (une ligne close au même instant appartient au préavis
+  // précédent).
+  const triees = [...lignes]
+    .map((ligne) => ({ ...ligne, ms: instant(ligne.declareeLe, "instant de déclaration") }))
+    .sort((a, b) => b.ms - a.ms || Number(a.archivee) - Number(b.archivee));
+  const indexActive = triees.findIndex((ligne) => !ligne.archivee);
+  // D2 (i), décision du 2026-12-03 (14 h 58) : sans ligne active
+  // (réparation 1a, préavis manquant), aucun préavis n'est en cours, donc
+  // aucun mois à venir n'est recréé.
+  if (indexActive === -1) {
+    return [];
+  }
+  let index = indexActive;
+  while (index + 1 < triees.length && triees[index + 1]!.motifFin === "corrige") {
+    index += 1;
+  }
+  const reference = triees[index]!.ms;
+  return echeancesArchivees
+    .filter((echeance) => instant(echeance.archiveeLe, "instant d'archivage") >= reference)
+    .map((echeance) => echeance.dateEcheance);
 }
 
 export interface EcheanceExistanteRattrapage {
