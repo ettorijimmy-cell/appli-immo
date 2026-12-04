@@ -162,8 +162,9 @@ suites » ; suivi : `docs/backlog.md`, « Petites suites ») :
   - immeuble collectif avec provision : la régularisation des charges de
     sortie passe à « faite » dès que le **solde du dépôt** est réglé,
     entièrement remboursé ou en partie retenu. « Faite » ne concerne que
-    le dépôt ; un complément dû au-delà de la provision s'enregistre à
-    part. Un solde réglé sans date d'approbation des comptes est accepté,
+    le dépôt ; un complément dû au-delà de la provision n'est pas
+    enregistré par Briky : le bailleur doit le saisir à part, sans
+    avertissement automatique. Un solde réglé sans date d'approbation des comptes est accepté,
     avec un signalement non bloquant dans la section et sur la carte
     (« Solde du dépôt réglé le … avant la saisie de la date d'approbation
     des comptes de l'immeuble : saisissez cette date pour vérifier la

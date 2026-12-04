@@ -1,6 +1,9 @@
+import { mkdirSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "path";
 import { electronApp, is, optimizer } from "@electron-toolkit/utils";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { dossierUserDataDeTest, VARIABLE_DOSSIER_TEST } from "./dossier-test";
 import { ecrireFichierTemporaire, viderDossierTemporaire } from "./documents-temp";
 import { connectPowerSync, disconnectPowerSync, setEncryptionKey } from "./powersync";
 import type { StoredPowerSyncCredentials } from "./powersync/credentials-store";
@@ -19,6 +22,55 @@ import { initializePowerSyncEncryption } from "./powersync/encryption-key";
 // depuis le serveur plutôt qu'une simple utilisation de la base locale
 // existante. Appelé avant tout accès à app.getPath (avant app.whenReady).
 app.setName("Briky");
+
+// Essai Electron des tests d'interface (décision de Jimmy du 2026-12-04,
+// 17 h 13) : avec BRIKY_E2E_USER_DATA_DIR, userData ET temp sont redirigés
+// vers le dossier de test créé par le lanceur, AVANT tout autre accès à
+// app.getPath — %APPDATA%\Briky (clé et base PowerSync, profil Chromium) et
+// le dossier temporaire des .docx du vrai Briky ne sont jamais touchés.
+// Toute valeur douteuse refuse le démarrage (dossier-test.ts), y compris
+// dans un build packagé. Sans la variable, rien ne change.
+const demarrageRefuse = !appliquerDossierDeTest();
+
+function appliquerDossierDeTest(): boolean {
+  const valeur = process.env[VARIABLE_DOSSIER_TEST];
+  if (valeur === undefined) {
+    return true;
+  }
+  try {
+    const dossier = dossierUserDataDeTest({
+      valeur,
+      isPackaged: app.isPackaged,
+      dossierTemporaireSysteme: tmpdir(),
+      // Calculé sans app.getPath("userData"), qui CRÉERAIT %APPDATA%\Briky
+      // s'il n'existe pas (relecture du 2026-12-04) : appData existe
+      // toujours et n'est jamais créé.
+      userDataParDefaut: join(app.getPath("appData"), app.getName()),
+      contenuDossier: lireContenuDossier(valeur)
+    });
+    if (dossier === null) {
+      return true;
+    }
+    const dossierTemp = join(dossier, "temp");
+    mkdirSync(dossierTemp);
+    app.setPath("userData", dossier);
+    app.setPath("temp", dossierTemp);
+    console.log(`[e2e] userData de test : ${dossier}`);
+    return true;
+  } catch (error) {
+    console.error(`[e2e] Démarrage refusé : ${error instanceof Error ? error.message : String(error)}`);
+    app.exit(1);
+    return false;
+  }
+}
+
+function lireContenuDossier(chemin: string): string[] | null {
+  try {
+    return readdirSync(chemin);
+  } catch {
+    return null;
+  }
+}
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -104,6 +156,11 @@ ipcMain.handle("documents:ouvrirTemporaire", async (_event, buffer: ArrayBuffer,
 });
 
 void app.whenReady().then(async () => {
+  // Démarrage refusé par appliquerDossierDeTest (app.exit déjà demandé) :
+  // ni clé, ni base, ni fenêtre.
+  if (demarrageRefuse) {
+    return;
+  }
   // Résolu avant toute fenêtre : un échec ici (safeStorage indisponible,
   // clé indéchiffrable) doit bloquer le démarrage, jamais laisser l'app
   // s'ouvrir avec une base locale non protégée ou une nouvelle clé

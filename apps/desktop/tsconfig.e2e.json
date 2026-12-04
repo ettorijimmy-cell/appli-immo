@@ -10,7 +10,9 @@
   },
   "include": [
     "playwright.config.ts",
+    "playwright.electron.config.ts",
     "e2e/**/*.ts",
+    "e2e-electron/**/*.ts",
     "e2e/**/*.d.mts",
     "src/renderer/src/env.d.ts",
     "src/preload/index.d.ts"

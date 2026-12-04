@@ -2236,9 +2236,9 @@ Toute erreur de console ou exception de page fait échouer un test
 
 ### Limites connues
 
-- **Electron n'est jamais lancé** : `window.api` est simulé
-  (`api-electron-simulee.ts`). Le processus principal, PowerSync réel et
-  `%APPDATA%\Briky` ne sont pas testés.
+- **Electron n'est jamais lancé par les parcours** : `window.api` y est
+  simulé (`api-electron-simulee.ts`). Le processus principal n'est couvert
+  que par l'essai Electron ci-dessous, en fumée.
 - **Minuit** : les dates relatives (« demain », date du jour) sont
   calculées par le test, à l'heure de Paris. Un calcul à 23:59:59 suivi
   d'une requête après minuit peut changer le résultat (parcours 4,
@@ -2260,6 +2260,91 @@ Toute erreur de console ou exception de page fait échouer un test
 - **Comptes globaux** : `import-csv.spec.ts` compte les propositions de
   toute l'organisation de test. Ses montants (913,56 ; 413,56 ; 123,45) ne
   doivent être utilisés par aucun autre test.
+
+### Essai Electron (2026-12-04)
+
+`pnpm test:e2e:desktop:electron:clean`
+(`scripts/test-e2e-desktop-electron-clean.mjs`, spec
+`apps/desktop/e2e-electron/fumee.spec.ts`) lance la **vraie application
+Electron** : processus principal, preload et renderer buildé chargé en
+`file://`. Elle tourne contre le même backend réel et le même Postgres
+jetable, avec les mêmes garde-fous (cible, horaires). **Local Windows
+seulement, hors CI** (décision du 2026-12-04, 17 h 13). Environ 30 s, dont
+moins de 3 s pour le test lui-même, avec les builds en cache.
+
+- **Dossier userData de test** : `BRIKY_E2E_USER_DATA_DIR`. Le lanceur
+  crée un dossier vide `briky-e2e-…` directement sous le dossier temporaire
+  du système. `src/main/dossier-test.ts` le revérifie au démarrage
+  (`dossierUserDataDeTest`). Electron refuse de démarrer
+  (`app.exit(1)`, avant toute fenêtre) dans six cas : build packagé, chemin
+  non absolu, chemin qui n'est pas directement sous le temp du système,
+  préfixe absent, chemin qui touche le userData par défaut, dossier absent
+  ou non vide. `userData` **et** `temp` sont redirigés : ni
+  `%APPDATA%\Briky`, ni le dossier temporaire des `.docx` du vrai Briky ne
+  sont touchés. Sans la variable, rien ne change.
+- **Build** : dossier dédié `apps/desktop/build-e2e-electron` (jamais
+  `out/`), en mode `e2e`, avec `VITE_API_URL` du backend de test. Le
+  lanceur vérifie dans le renderer construit que l'URL du backend de test
+  y est et que celle de la production (`.env.production`) n'y est pas ;
+  sinon il refuse de lancer (détail ci-dessous).
+- **Suppression** : à la fin, même en échec, le lanceur supprime le seul
+  dossier de test créé, après revérification de son chemin
+  (`e2e/dossier-test-electron.mjs`), du fait que c'est un vrai dossier, et
+  de l'absence de tout lien ou jonction dans son arbre. C'est la seule
+  suppression de l'essai. Chaque étape du nettoyage est isolée : un échec
+  de l'arrêt du conteneur n'empêche pas cette suppression.
+- **Contrôle du build** : CSP exacte `connect-src 'self'
+  http://localhost:3100` dans `index.html`, URL du backend de test
+  présente dans le code, ni repli `localhost:3000` ni URL de production.
+  Pas de trace Playwright : elle enregistrerait le mot de passe saisi.
+- **Le test vérifie** :
+  - `userData` et `temp` dans le dossier de test, ainsi que `sessionData`,
+    `logs` et `crashDumps` ;
+  - le vrai preload (pas la simulation) ;
+  - la connexion par l'écran, puis Finances (Comptabilité, puis
+    Transactions) ;
+  - la base `powersync.db` et sa clé `powersync-key.enc` créées dans le
+    dossier de test ;
+  - l'échec attendu de la synchronisation PowerSync, sans blocage ;
+  - la déconnexion, puis une fermeture propre (code 0) ;
+  - `%APPDATA%\Briky` identique avant et après, par un instantané en
+    lecture seule (noms, tailles, dates de modification).
+
+  Seules les requêtes vers `file://` et le backend de test sont permises.
+  Les erreurs du processus principal et du renderer ne sont tolérées que
+  si elles sont listées dans le test.
+
+**Limites de l'essai** :
+- **Ce qu'il ne prouve pas** : l'installeur (electron-builder, asar,
+  `isPackaged`), une vraie synchronisation PowerSync, l'ouverture d'un
+  `.docx` dans Word, Linux.
+- **Échec PowerSync attendu** : le backend de test émet un jeton vers
+  `http://127.0.0.1:9`, port que `fetch` refuse (« bad port »). Les trois
+  lignes de cette erreur sont tolérées explicitement. Le SDK réessaie en
+  arrière-plan, sans erreur dans le renderer.
+- **Sortie du processus principal** : elle n'est lue qu'après le
+  lancement. Ce qu'Electron écrit pendant le lancement n'arrive pas
+  jusqu'au test : le démarrage est contrôlé par ses effets (chemins,
+  fichiers). Une sonde écrite par le test prouve que la lecture fonctionne
+  ensuite.
+- **Snapshot de `%APPDATA%\Briky`** : si le vrai Briky tourne pendant
+  l'essai, il modifie lui-même ce dossier et le test échoue. Fermer Briky
+  avant de lancer l'essai.
+- **CI Linux** : non tentée. `safeStorage` y est indisponible sans
+  trousseau, et l'affichage demande `xvfb`.
+- **Relecture du 2026-12-04, points mineurs non traités** :
+  - les six refus ne sont testés que sur la fonction pure : aucun
+    lancement réel d'Electron avec un dossier non vide (code 1, aucune
+    fenêtre, `%APPDATA%\Briky` intact) ;
+  - le contrôle du chemin est textuel, sans `realpath` : un `TMP` en noms
+    courts (8.3) ou passant par une jonction n'est pas résolu ;
+  - les erreurs écrites par le processus principal pendant le lancement
+    (avant la sonde) ne sont pas lues : piste, un journal de démarrage
+    écrit dans le dossier de test ;
+  - l'instantané détecte les écritures dans `%APPDATA%\Briky`, pas les
+    lectures ;
+  - les requêtes émises au tout premier chargement de la fenêtre, avant la
+    pose de la route, ne sont contrôlées que par la CSP, vérifiée au build.
 
 ### Règle de travail
 
@@ -2354,8 +2439,9 @@ heure de Paris, ces dates donnent la veille :
   confirmer. Le texte d'aide Q4 ne dit rien de ce cas.
 - **Ligne de la carte gardée indéfiniment** tant que la date
   d'approbation n'est pas saisie : voulu ?
-- **Complément dû au-delà de la provision** (Q3) : il s'enregistre à part,
-  sans avertissement. L'avertissement est à concevoir.
+- **Complément dû au-delà de la provision** (Q3) : Briky ne l'enregistre
+  pas ; le bailleur doit le saisir à part, et rien ne le lui rappelle.
+  L'avertissement est à concevoir.
 - **Formulaire « Restituer le dépôt » périmé** : juste après une
   restitution, un clic rapide peut ouvrir le formulaire avec l'ancien
   préremplissage. Il n'y a pas de `key` sur `NewRemboursementDepotForm`,
@@ -2456,8 +2542,8 @@ heure de Paris, ces dates donnent la veille :
     `base-e2e.ts` ;
   - revenir à `/#/patrimoine` par l'adresse après `?sciId=` garde la
     fiche de la SCI ouverte (sans gravité, à vérifier).
-- **Lancer Electron** dans les tests : le processus principal n'est pas
-  couvert.
+- **Essai Electron** : CI Linux (`xvfb`, `safeStorage`) à décider ; un
+  parcours métier complet dans Electron, au-delà de la fumée, à décider.
 
 ---
 

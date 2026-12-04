@@ -2,6 +2,9 @@ node_modules/
 dist/
 out/
 build/
+# Build de l'essai Electron des tests d'interface (apps/desktop,
+# scripts/test-e2e-desktop-electron-clean.mjs) : jamais dans out/.
+build-e2e-electron/
 .turbo/
 *.tsbuildinfo
 

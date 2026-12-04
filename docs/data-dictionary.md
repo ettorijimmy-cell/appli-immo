@@ -713,8 +713,9 @@ motif `provision_immeuble_collectif` n'entre pas dans ce cumul.
   - **Hors du signalement** : une date d'approbation saisie après coup,
     même postérieure au règlement (cas non décidé, backlog).
 - **Q3** : « faite » ne concerne **que le dépôt**. Un complément dû par le
-  locataire au-delà de la provision s'enregistre à part ; l'avertissement
-  correspondant est au backlog.
+  locataire au-delà de la provision n'est pas enregistré par Briky : le
+  bailleur doit le saisir à part, sans avertissement automatique
+  (l'avertissement est au backlog).
 - **Q4** : la retenue de régularisation définitive utilise le motif
   **existant** « Charges impayées » (`charges_impayees`). Il n'y a ni
   nouvelle valeur d'énumération, ni migration. Le formulaire « Restituer

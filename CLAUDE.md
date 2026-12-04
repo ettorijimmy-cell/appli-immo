@@ -75,6 +75,7 @@ pnpm build            build de production
 pnpm backup:local     pg_dump du Postgres de dev vers backups/ (horodaté, ignoré par git)
 pnpm test:integration:clean  suite d'intégration backend sur un Postgres jetable (port 5434, recréé à chaque lancement)
 pnpm test:e2e:desktop:clean  tests d'interface du desktop (Playwright, renderer seul, backend réel, Postgres jetable 5434 base *_e2e)
+pnpm test:e2e:desktop:electron:clean  essai Electron (vraie application, userData de test ; local Windows seulement, hors CI)
 ```
 
 `pnpm test:e2e:desktop:clean` (`scripts/test-e2e-desktop-clean.mjs`,
@@ -99,6 +100,17 @@ tests visés. Les données de test sont créées par l'écran ou l'API ;
 **seulement** pour un état inatteignable autrement (préavis incohérent,
 valeur de l'IRL). Parcours couverts et limites connues : docs/backlog.md,
 « Tests d'interface du desktop ».
+
+`pnpm test:e2e:desktop:electron:clean` lance la vraie application Electron
+(build dédié `apps/desktop/build-e2e-electron`, jamais `out/`), avec les
+mêmes garde-fous. Electron y reçoit `BRIKY_E2E_USER_DATA_DIR`, un dossier
+vide `briky-e2e-…` sous le temp du système : `userData` et `temp` y sont
+redirigés (`src/main/dossier-test.ts`, démarrage refusé au moindre doute,
+toujours refusé dans un build packagé). `%APPDATA%\Briky` n'est jamais
+ouvert ; le test vérifie qu'il est intact. Le lanceur supprime ce seul
+dossier à la fin. Fermer le vrai Briky avant l'essai. Local Windows
+seulement, hors CI. Détail et limites : docs/backlog.md, « Essai
+Electron ».
 
 **Règle de travail** : un test manuel à l'écran n'est demandé que si
 aucun test d'interface automatique ne couvre le changement. Chaque
