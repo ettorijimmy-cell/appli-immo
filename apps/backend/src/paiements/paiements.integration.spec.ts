@@ -16,6 +16,7 @@ import { BauxService } from "../baux/baux.service";
 import { BienModule } from "../bien/bien.module";
 import { BienService } from "../bien/bien.service";
 import { CommonModule } from "../common/common.module";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
 import { LocatairesModule } from "../locataires/locataires.module";
@@ -444,7 +445,7 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
 
     expect(resultat.propositions).toHaveLength(1);
     expect(resultat.propositions[0]?.candidats).toEqual([
-      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"] }
+      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"], versementSimilaireExistant: false }
     ]);
 
     // Aucune écriture : le paiement reste impaye tant que la confirmation
@@ -481,8 +482,85 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
     const resultat = await paiementsService.rapprocherCsv({ contenuCsv: csv });
 
     expect(resultat.propositions).toHaveLength(1);
+    // Versement existant de 400,00 du 05/09, ligne de 400,00 du 04/09 : même
+    // montant, à un jour près → second message de 4.3 (décision du
+    // 2026-12-04, 09 h 15 : fenêtre du rapprochement, 5 jours).
     expect(resultat.propositions[0]?.candidats).toEqual([
-      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"] }
+      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"], versementSimilaireExistant: true }
+    ]);
+  });
+
+  // Avertissement 4.3 (décision de Jimmy du 2026-12-03, 16 h 42) : au
+  // réimport, une ligne déjà rapprochée (versement actif de même référence,
+  // même date, même montant) porte la date du rapprochement précédent ; la
+  // ligne reste proposée (aucun refus). La référence elle-même n'est
+  // jamais renvoyée.
+  it("rapprocherCsv signale une ligne déjà rapprochée (date du rapprochement), sans refus ni exposer la référence", async () => {
+    const paiement = await paiementsService.create({ bailId, type: "loyer", montant: "800.00", dateEcheance: "2026-09-01" });
+    const csv = "Date,Montant,Libelle\n2026-09-04,400.00,VIR DUPONT SOLDE\n2026-09-04,123.45,VIR AUTRE\n";
+    const contexte = { utilisateurId: userId, organisationId };
+
+    const avant = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+    expect(avant.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([null, null]);
+
+    const versement = await requestContextService.executerAvecContexte(contexte, () =>
+      versementsService.ajouter({
+        paiementId: paiement.id,
+        montant: "400.00",
+        mode: "virement",
+        dateVersement: "2026-09-04",
+        referenceRapprochement: "VIR DUPONT SOLDE"
+      })
+    );
+
+    const apres = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+    expect(apres.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([dateDuJourParis(), null]);
+    // Toujours proposée pour le solde restant (400,00) : aucun refus.
+    expect(apres.propositions.map((p) => p.ligneCsvId)).toEqual(["ligne-0"]);
+    expect(JSON.stringify(apres)).not.toContain("referenceRapprochement");
+
+    // Une autre organisation ne voit pas ce rapprochement.
+    const ailleurs = await requestContextService.executerAvecContexte(
+      { utilisateurId: userId, organisationId: randomUUID() },
+      () => paiementsService.rapprocherCsv({ contenuCsv: csv })
+    );
+    expect(ailleurs.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([null, null]);
+
+    // Versement annulé : plus de signalement.
+    await requestContextService.executerAvecContexte(contexte, () => versementsService.annuler(versement.id));
+    const annule = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+    expect(annule.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([null, null]);
+  });
+
+  // Second message de 4.3 (décisions de Jimmy du 2026-12-04, 08 h 40 et
+  // 09 h 15) : un versement saisi À LA MAIN (sans référence) du même
+  // montant, daté à 5 jours près de la ligne (fenêtre du rapprochement),
+  // existe déjà sur l'échéance candidate : signalé sur ce candidat, sans
+  // condition de libellé, sans refus. Cas type : versement saisi à la date
+  // d'échéance (01/09), virement bancaire du 04/09.
+  it("rapprocherCsv signale le candidat qui porte déjà un versement du même montant à quelques jours près (saisi à la main le 01/09, ligne du 04/09)", async () => {
+    const paiement = await paiementsService.create({ bailId, type: "loyer", montant: "800.00", dateEcheance: "2026-09-01" });
+    const contexte = { utilisateurId: userId, organisationId };
+    const versement = await requestContextService.executerAvecContexte(contexte, () =>
+      versementsService.ajouter({ paiementId: paiement.id, montant: "400.00", mode: "virement", dateVersement: "2026-09-01" })
+    );
+    const csv = "Date,Montant,Libelle\n2026-09-04,400.00,VIR SANS RAPPORT\n";
+
+    const resultat = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+
+    // Toujours proposée pour le solde restant (400,00) : aucun refus.
+    expect(resultat.propositions).toEqual([
+      { ligneCsvId: "ligne-0", candidats: [expect.objectContaining({ paiementId: paiement.id, versementSimilaireExistant: true })] }
+    ]);
+    // Pas de référence : la ligne n'est pas « déjà rapprochée » au sens du libellé.
+    expect(resultat.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([null]);
+
+    await requestContextService.executerAvecContexte(contexte, () => versementsService.annuler(versement.id));
+    const apresAnnulation = await requestContextService.executerAvecContexte(contexte, () =>
+      paiementsService.rapprocherCsv({ contenuCsv: "Date,Montant,Libelle\n2026-09-04,800.00,VIR SANS RAPPORT\n" })
+    );
+    expect(apresAnnulation.propositions).toEqual([
+      { ligneCsvId: "ligne-0", candidats: [expect.objectContaining({ paiementId: paiement.id, versementSimilaireExistant: false })] }
     ]);
   });
 

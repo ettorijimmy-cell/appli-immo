@@ -2,7 +2,9 @@ import { ConflictException, Inject, Injectable, NotFoundException } from "@nestj
 import {
   calculerMontantRecuTotal,
   calculerStatutPaiement,
+  candidatsAvecVersementSimilaire,
   centimesVersMontant,
+  datesRapprochementAnterieur,
   montantEnCentimes,
   parserReleveCsv,
   proposerRapprochements,
@@ -21,6 +23,7 @@ import {
   type Database
 } from "db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -302,7 +305,69 @@ export class PaiementsService {
 
     const propositions = proposerRapprochements(lignes, paiementsARapprocher);
 
-    return { lignes, propositions, paiements: paiementsCandidats.map((paiement) => this.versDto(paiement)) };
+    // Avertissement 4.3 (décision de Jimmy du 2026-12-03, 16 h 42) : ligne
+    // déjà rapprochée (versement ACTIF de l'organisation, même référence,
+    // même date, même montant : datesRapprochementAnterieur, packages/core).
+    // Comparaison faite ici : reference_rapprochement n'est ni exposée ni
+    // synchronisée ; seule la date du rapprochement (date de Paris de sa
+    // création) est renvoyée. Jamais un refus.
+    const dejaRapprochees = datesRapprochementAnterieur(lignes, await this.versementsRapprochesDe(lignes, organisationId));
+    // Second message de 4.3 (décisions du 2026-12-04, 08 h 40 et 09 h 15) :
+    // versement ACTIF du même montant, daté à 5 jours près de la ligne
+    // (fenêtre du rapprochement), déjà présent sur l'échéance candidate, sans
+    // condition de libellé (versement saisi à la main compris) ; versements
+    // actifs des candidats déjà lus ci-dessus.
+    const versementsSimilaires = candidatsAvecVersementSimilaire(
+      lignes,
+      propositions,
+      versementsDesCandidats.map((versement) => ({
+        paiementId: versement.paiementId,
+        dateVersement: versement.dateVersement,
+        montant: versement.montant
+      }))
+    );
+
+    return {
+      lignes: lignes.map((ligne) => ({ ...ligne, dejaRapprocheeLe: dejaRapprochees.get(ligne.id) ?? null })),
+      propositions: propositions.map((proposition) => ({
+        ...proposition,
+        candidats: proposition.candidats.map((candidat) => ({
+          ...candidat,
+          versementSimilaireExistant: versementsSimilaires.has(`${proposition.ligneCsvId}|${candidat.paiementId}`)
+        }))
+      })),
+      paiements: paiementsCandidats.map((paiement) => this.versDto(paiement))
+    };
+  }
+
+  // Versements actifs portant l'un des libellés du relevé en référence,
+  // limités à l'organisation courante (même jointure que les candidats ;
+  // hors contexte HTTP, sans filtre, comme ci-dessus).
+  private async versementsRapprochesDe(lignes: readonly LigneReleveCsvAvecId[], organisationId: string | null) {
+    const libelles = [...new Set(lignes.map((ligne) => ligne.libelle.trim()).filter((libelle) => libelle !== ""))];
+    if (libelles.length === 0) {
+      return [];
+    }
+    const conditions = and(isNull(versements.archivedAt), inArray(versements.referenceRapprochement, libelles));
+    const lignesLues = await this.db
+      .select({
+        referenceRapprochement: versements.referenceRapprochement,
+        dateVersement: versements.dateVersement,
+        montant: versements.montant,
+        createdAt: versements.createdAt
+      })
+      .from(versements)
+      .innerJoin(paiements, eq(paiements.id, versements.paiementId))
+      .innerJoin(baux, eq(baux.id, paiements.bailId))
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
+      .innerJoin(bien, eq(bien.id, appartements.bienId))
+      .where(organisationId ? and(conditions, eq(bien.organisationId, organisationId)) : conditions);
+    return lignesLues.map((ligne) => ({
+      referenceRapprochement: ligne.referenceRapprochement ?? "",
+      dateVersement: ligne.dateVersement,
+      montant: ligne.montant,
+      rapprocheLe: dateDuJourParis(ligne.createdAt)
+    }));
   }
 
   private async recupererNomsLocatairesParBail(bailIds: string[]): Promise<Map<string, string[]>> {

@@ -33,9 +33,13 @@ export interface PropositionRapprochement {
 // Un loyer est couramment viré à quelques jours de l'échéance (avant ou
 // après le 1er du mois) — 3 jours s'est avéré trop strict à l'usage
 // (constaté en écrivant les tests ci-dessous sur des cas réalistes).
-const TOLERANCE_JOURS_DEFAUT = 5;
+// Exportée (4.3, décision du 2026-12-04, 09 h 15) : la même fenêtre sert à
+// signaler un versement similaire déjà présent sur l'échéance candidate
+// (candidatsAvecVersementSimilaire) — jamais dupliquée.
+export const TOLERANCE_JOURS_RAPPROCHEMENT = 5;
 
-function differenceEnJours(dateA: string, dateB: string): number {
+/** Écart absolu en jours entre deux dates AAAA-MM-JJ. */
+export function differenceEnJours(dateA: string, dateB: string): number {
   const msParJour = 24 * 60 * 60 * 1000;
   return Math.abs(new Date(dateA).getTime() - new Date(dateB).getTime()) / msParJour;
 }
@@ -63,7 +67,7 @@ export function proposerRapprochements(
   paiements: PaiementARapprocher[],
   options: { toleranceJours?: number } = {}
 ): PropositionRapprochement[] {
-  const toleranceJours = options.toleranceJours ?? TOLERANCE_JOURS_DEFAUT;
+  const toleranceJours = options.toleranceJours ?? TOLERANCE_JOURS_RAPPROCHEMENT;
   const propositions: PropositionRapprochement[] = [];
 
   for (const ligne of lignesCsv) {

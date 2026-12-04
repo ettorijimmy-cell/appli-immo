@@ -157,6 +157,8 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
   const carteTotal = carteLigne(revenus, dateLigneTotal, "913,56", libelleTotal);
   const carteSans = carteLigne(revenus, dateLigneSans, "123,45", libelleSans);
   await expect(carteSans).toContainText("Aucun paiement correspondant trouvé.");
+  // Première analyse : aucune ligne n'a encore été rapprochée.
+  await expect(revenus.getByText(/Ligne déjà rapprochée/)).toHaveCount(0);
   // Le montant total de B (913,56), un jour après son échéance, n'est plus
   // proposé : seul le solde restant compte.
   await expect(carteTotal).toContainText("Aucun paiement correspondant trouvé.");
@@ -236,6 +238,14 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
     await expect(carte).toContainText("Aucun paiement correspondant trouvé.");
     await expect(carte).not.toContainText("Rapproché");
   }
+  // Avertissement 4.3 (décision du 2026-12-03) : les lignes A et B, déjà
+  // rapprochées aujourd'hui (même libellé, même date, même montant qu'un
+  // versement actif), sont signalées ; jamais les autres.
+  const avertissement = `Ligne déjà rapprochée le ${dateFr(aujourdhui)} (même libellé, même date, même montant) : vérifiez qu'il ne s'agit pas du même virement avant de la confirmer de nouveau.`;
+  await expect(carteA).toContainText(avertissement);
+  await expect(carteB).toContainText(avertissement);
+  await expect(carteTotal).not.toContainText("déjà rapprochée");
+  await expect(carteSans).not.toContainText("déjà rapprochée");
   expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`)).toEqual(versementsA);
   expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`)).toEqual(versementsB);
   expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceEntree.id}`)).toEqual([]);
@@ -281,4 +291,113 @@ test("import CSV : un double-clic sur « Confirmer ce rapprochement » ne crée 
   const versements = await lire<VersementLu[]>(api, `/versements?paiementId=${echeance.id}`);
   expect(versements).toEqual([expect.objectContaining({ montant: "787.43", dateVersement: dateLigne, archivedAt: null })]);
   expect(await lire<PaiementApi>(api, `/paiements/${echeance.id}`)).toMatchObject({ montant: "787.43", statut: "paye" });
+});
+
+// Second message de 4.3 (décisions de Jimmy du 2026-12-04, 08 h 40 et
+// 09 h 15) : un versement saisi À LA MAIN (sans référence) du même montant,
+// daté à quelques jours près de la ligne (fenêtre du rapprochement, 5
+// jours), existe déjà sur l'échéance proposée : le candidat est signalé, la
+// confirmation reste possible (aucun refus). Cas type : saisie à la date
+// d'échéance, virement bancaire 2 jours plus tard. Montants propres à ce
+// test (642,18 = 612,18 + 30,00 ; moitié 321,09).
+const MESSAGE_VERSEMENT_SIMILAIRE =
+  "Un versement actif du même montant, daté à quelques jours près, existe déjà sur cette échéance : vérifiez qu'il ne s'agit pas du même virement avant de confirmer.";
+
+test("import CSV : versement déjà saisi à la main (même montant, daté à quelques jours près) signalé sur le candidat, sans refus", async ({
+  page,
+  api,
+  suffixe
+}, testInfo) => {
+  const aujourdhui = dateRelative(0);
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "612.18",
+    provisionsCharges: "30.00",
+    dateDebut: jourDuMois(-3, 1)
+  });
+  const dateEcheance = plusJours(aujourdhui, -5);
+  const echeance = await creerEcheanceLoyer(api, bail.id, "642.18", dateEcheance);
+  const dateVirement = plusJours(aujourdhui, -3);
+  // Saisi à la main dans Finances (API, sans référence de relevé), daté de
+  // l'échéance et non du virement bancaire.
+  await creerVersement(api, echeance.id, "321.09", dateEcheance);
+  const libelle = `VIR MANUEL ${suffixe}`;
+  const fichier = testInfo.outputPath("releve-deja-saisi.csv");
+  writeFileSync(fichier, ["Date;Libellé;Montant", `${dateFr(dateVirement)};${libelle};321,09`].join("\n"), "utf8");
+
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles(fichier);
+  await page.getByRole("button", { name: "Analyser le relevé" }).click();
+  const carte = carteLigne(sectionRevenus(page), dateVirement, "321,09", libelle);
+  const candidat = carte.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  await expect(candidat).toHaveCount(1);
+  await expect(candidat).toContainText(MESSAGE_VERSEMENT_SIMILAIRE);
+  // Pas de référence de relevé : pas de message « déjà rapprochée ».
+  await expect(carte).not.toContainText("déjà rapprochée");
+
+  // Aucun refus : la confirmation reste possible (ici, à tort : 2 × 321,09).
+  await candidat.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
+  await expect(carte).toContainText("Rapproché");
+  const versements = await lire<VersementLu[]>(api, `/versements?paiementId=${echeance.id}`);
+  expect(versements.map((v) => v.montant)).toEqual(["321.09", "321.09"]);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeance.id}`)).toMatchObject({ statut: "paye" });
+});
+
+// Décision de Jimmy du 2026-12-04, 09 h 15 : quand la ligne est « déjà
+// rapprochée le … », SEUL ce premier message s'affiche (le versement
+// similaire sur le candidat est ce même rapprochement). Cas : échéance de
+// 573,42 (543,42 + 30,00), une ligne de 286,71 rapprochée par le relevé
+// (échéance partielle, solde 286,71), puis réimport du même relevé : la
+// ligne est reproposée pour le solde, avec le premier message seulement.
+test("import CSV : ligne déjà rapprochée reproposée pour le solde : seul « Ligne déjà rapprochée » s'affiche", async ({
+  page,
+  api,
+  suffixe
+}, testInfo) => {
+  const aujourdhui = dateRelative(0);
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "543.42",
+    provisionsCharges: "30.00",
+    dateDebut: jourDuMois(-3, 1)
+  });
+  const echeance = await creerEcheanceLoyer(api, bail.id, "573.42", plusJours(aujourdhui, -5));
+  // Premier versement de 286,71 saisi à la main : la ligne du relevé de
+  // 286,71 correspond au solde (286,71).
+  await creerVersement(api, echeance.id, "286.71", plusJours(aujourdhui, -5));
+  const dateLigne = plusJours(aujourdhui, -3);
+  const libelle = `VIR MOITIE ${suffixe}`;
+  const fichier = testInfo.outputPath("releve-moitie.csv");
+  writeFileSync(fichier, ["Date;Libellé;Montant", `${dateFr(dateLigne)};${libelle};286,71`].join("\n"), "utf8");
+
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles(fichier);
+  const analyser = page.getByRole("button", { name: "Analyser le relevé" });
+  await analyser.click();
+  const carte = carteLigne(sectionRevenus(page), dateLigne, "286,71", libelle);
+  const candidat = carte.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  // Premier import : le versement saisi à la main est signalé.
+  await expect(candidat).toContainText(MESSAGE_VERSEMENT_SIMILAIRE);
+  await candidat.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
+  await expect(carte).toContainText("Rapproché");
+
+  // Annulation du versement saisi à la main : l'échéance redevient
+  // partielle (solde 286,71) ; le réimport repropose la même ligne.
+  const [saisiALaMain] = (await lire<VersementLu[]>(api, `/versements?paiementId=${echeance.id}`)).filter(
+    (v) => v.dateVersement !== dateLigne
+  );
+  const annulation = await api.patch(`/versements/${saisiALaMain!.id}/annuler`);
+  expect(annulation.status(), await annulation.text()).toBe(200);
+  expect(await lire<PaiementApi>(api, `/paiements/${echeance.id}`)).toMatchObject({ statut: "partiel" });
+
+  const copie = testInfo.outputPath("releve-moitie-bis.csv");
+  writeFileSync(copie, ["Date;Libellé;Montant", `${dateFr(dateLigne)};${libelle};286,71`].join("\n"), "utf8");
+  await page.locator('input[type="file"]').setInputFiles(copie);
+  await expect(page.getByText("releve-moitie-bis.csv", { exact: true })).toBeVisible();
+  await analyser.click();
+  await expect(candidat).toHaveCount(1);
+  await expect(carte).toContainText(`Ligne déjà rapprochée le ${dateFr(aujourdhui)}`);
+  await expect(carte).not.toContainText("daté à quelques jours près");
 });

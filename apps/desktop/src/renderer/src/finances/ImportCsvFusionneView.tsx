@@ -1,4 +1,4 @@
-import { estMontantNegatif, normaliserMontant, valeurAbsolueMontant } from "core";
+import { estMontantNegatif, formaterDateCourteFr, normaliserMontant, valeurAbsolueMontant } from "core";
 import { useRef, useState, type ChangeEvent } from "react";
 import {
   createDepense,
@@ -243,6 +243,15 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                   {confirmee && <span className="font-medium text-green-700">Rapproché</span>}
                 </div>
 
+                {/* Avertissement 4.3 (décision du 2026-12-03) : jamais un refus,
+                    la ligne reste confirmable. */}
+                {!confirmee && ligne.dejaRapprocheeLe && (
+                  <p className="mt-2 text-sm text-amber-700">
+                    Ligne déjà rapprochée le {formaterDateCourteFr(ligne.dejaRapprocheeLe)} (même libellé, même date, même
+                    montant) : vérifiez qu'il ne s'agit pas du même virement avant de la confirmer de nouveau.
+                  </p>
+                )}
+
                 {confirmee ? null : !proposition ? (
                   <p className="mt-2 text-sm text-slate-500">Aucun paiement correspondant trouvé.</p>
                 ) : (
@@ -267,6 +276,16 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                                 montant EST donc le solde. */}
                             {paiement.statut === "partiel" ? ` (solde restant ${normaliserMontant(ligne.montant)} €)` : ""} —
                             critères : {candidat.criteresCorrespondants.join(", ")}
+                            {/* Second message de 4.3 (décisions du 2026-12-04, 08 h 40 et
+                                09 h 15) : versement saisi à la main compris, jamais un
+                                refus ; masqué quand la ligne est « déjà rapprochée » (le
+                                premier message suffit alors). */}
+                            {candidat.versementSimilaireExistant && !ligne.dejaRapprocheeLe && (
+                              <span className="mt-1 block text-amber-700">
+                                Un versement actif du même montant, daté à quelques jours près, existe déjà sur cette
+                                échéance : vérifiez qu'il ne s'agit pas du même virement avant de confirmer.
+                              </span>
+                            )}
                           </span>
                           <button
                             type="button"

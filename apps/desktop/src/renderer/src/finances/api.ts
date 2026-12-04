@@ -105,11 +105,18 @@ export interface LigneReleveCsv {
   date: string;
   montant: string;
   libelle: string;
+  // Avertissement 4.3 : date (Paris) d'un rapprochement antérieur de la même
+  // ligne (versement actif, même référence, date et montant) ; null sinon.
+  dejaRapprocheeLe: string | null;
 }
 
 export interface CandidatRapprochement {
   paiementId: string;
   criteresCorrespondants: CritereCorrespondance[];
+  // Second message de 4.3 : un versement actif du même montant, daté à 5
+  // jours près de la ligne, existe déjà sur cette échéance (saisi à la main
+  // compris).
+  versementSimilaireExistant: boolean;
 }
 
 export interface PropositionRapprochement {

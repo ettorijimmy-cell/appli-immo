@@ -18,6 +18,7 @@ export * from "./paiements/verifier-montant-saisi";
 export * from "./paiements/calculer-statut-paiement";
 export * from "./paiements/parser-releve-csv";
 export * from "./paiements/proposer-rapprochements";
+export * from "./paiements/lignes-deja-rapprochees";
 export * from "./paiements/calculer-provisions-recues";
 export * from "./paiements/calculer-montant-recu-total";
 export * from "./documents/calculer-statut-document";

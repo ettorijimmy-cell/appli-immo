@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { candidatsAvecVersementSimilaire, datesRapprochementAnterieur } from "./lignes-deja-rapprochees";
+import { TOLERANCE_JOURS_RAPPROCHEMENT } from "./proposer-rapprochements";
+
+// Avertissement 4.3 (décision de Jimmy du 2026-12-03, 16 h 42) : au
+// réimport d'un relevé, une ligne déjà rapprochée (versement actif de même
+// libellé de référence, même date, même montant) est signalée « déjà
+// rapprochée le … », sans refus.
+const ligne = (id: string, date: string, montant: string, libelle: string) => ({ id, date, montant, libelle });
+const versement = (referenceRapprochement: string, dateVersement: string, montant: string, rapprocheLe: string) => ({
+  referenceRapprochement,
+  dateVersement,
+  montant,
+  rapprocheLe
+});
+
+describe("datesRapprochementAnterieur", () => {
+  it("même libellé, même date, même montant au centime (virgule ou point) : date du rapprochement", () => {
+    const resultat = datesRapprochementAnterieur(
+      [ligne("ligne-0", "2026-12-01", "400,00", "VIR DUPONT"), ligne("ligne-1", "2026-12-02", "123,45", "VIR AUTRE")],
+      [versement("VIR DUPONT", "2026-12-01", "400.00", "2026-12-03")]
+    );
+    expect(resultat).toEqual(new Map([["ligne-0", "2026-12-03"]]));
+  });
+
+  it("libellé, date ou montant différents : rien", () => {
+    const lignes = [ligne("ligne-0", "2026-12-01", "400.00", "VIR DUPONT")];
+    expect(datesRapprochementAnterieur(lignes, [versement("VIR DUPON", "2026-12-01", "400.00", "2026-12-03")]).size).toBe(0);
+    expect(datesRapprochementAnterieur(lignes, [versement("VIR DUPONT", "2026-12-02", "400.00", "2026-12-03")]).size).toBe(0);
+    expect(datesRapprochementAnterieur(lignes, [versement("VIR DUPONT", "2026-12-01", "400.01", "2026-12-03")]).size).toBe(0);
+  });
+
+  it("libellé comparé après suppression des espaces de début et de fin, casse comprise (référence enregistrée telle quelle)", () => {
+    const lignes = [ligne("ligne-0", "2026-12-01", "400.00", " VIR DUPONT ")];
+    expect(datesRapprochementAnterieur(lignes, [versement("VIR DUPONT", "2026-12-01", "400.00", "2026-12-03")])).toEqual(
+      new Map([["ligne-0", "2026-12-03"]])
+    );
+    expect(datesRapprochementAnterieur(lignes, [versement("vir dupont", "2026-12-01", "400.00", "2026-12-03")]).size).toBe(0);
+  });
+
+  it("plusieurs rapprochements antérieurs : le premier (date la plus ancienne)", () => {
+    const resultat = datesRapprochementAnterieur(
+      [ligne("ligne-0", "2026-12-01", "400.00", "VIR DUPONT")],
+      [
+        versement("VIR DUPONT", "2026-12-01", "400.00", "2026-12-05"),
+        versement("VIR DUPONT", "2026-12-01", "400.00", "2026-12-03")
+      ]
+    );
+    expect(resultat.get("ligne-0")).toBe("2026-12-03");
+  });
+
+  it("aucun versement : rien", () => {
+    expect(datesRapprochementAnterieur([ligne("ligne-0", "2026-12-01", "400.00", "VIR DUPONT")], []).size).toBe(0);
+  });
+});
+
+// Second message de 4.3 (décisions de Jimmy du 2026-12-04, 08 h 40 et
+// 09 h 15) : un versement ACTIF du même montant au centime, daté à
+// TOLERANCE_JOURS_RAPPROCHEMENT jours près de la ligne (la fenêtre du
+// rapprochement, 5 jours), existe déjà sur l'échéance candidate — sans
+// condition de libellé, donc aussi pour un versement saisi à la main (date
+// de saisie ≠ date bancaire). Jamais un refus.
+describe("candidatsAvecVersementSimilaire", () => {
+  const proposition = (ligneCsvId: string, ...paiementIds: string[]) => ({
+    ligneCsvId,
+    candidats: paiementIds.map((paiementId) => ({ paiementId, criteresCorrespondants: ["montant" as const, "date" as const] }))
+  });
+  const actif = (paiementId: string, dateVersement: string, montant: string) => ({ paiementId, dateVersement, montant });
+  const lignes = [ligne("ligne-0", "2026-09-04", "400.00", "VIR")];
+  const propositions = [proposition("ligne-0", "p1")];
+  const signale = (dateVersement: string) =>
+    candidatsAvecVersementSimilaire(lignes, propositions, [actif("p1", dateVersement, "400.00")]).has("ligne-0|p1");
+
+  it("la fenêtre est celle du rapprochement (5 jours)", () => {
+    expect(TOLERANCE_JOURS_RAPPROCHEMENT).toBe(5);
+  });
+
+  it("versement saisi à la main, même date, même montant (virgule ou point) sur l'échéance candidate : signalé", () => {
+    const resultat = candidatsAvecVersementSimilaire(
+      [ligne("ligne-0", "2026-09-04", "400,00", "VIR QUELCONQUE")],
+      [proposition("ligne-0", "p1", "p2")],
+      [actif("p1", "2026-09-04", "400.00")]
+    );
+    expect([...resultat]).toEqual(["ligne-0|p1"]);
+  });
+
+  it("bornes : 5 jours avant ou après la ligne → signalé ; 6 jours avant ou après → rien", () => {
+    expect(signale("2026-08-30")).toBe(true);
+    expect(signale("2026-09-09")).toBe(true);
+    expect(signale("2026-08-29")).toBe(false);
+    expect(signale("2026-09-10")).toBe(false);
+  });
+
+  it("cas du 01/09 saisi à la main pour une ligne bancaire du 04/09 : signalé", () => {
+    expect(signale("2026-09-01")).toBe(true);
+  });
+
+  it("montant différent d'un centime, ou versement sur une autre échéance : rien", () => {
+    expect(candidatsAvecVersementSimilaire(lignes, propositions, [actif("p1", "2026-09-04", "400.01")]).size).toBe(0);
+    expect(candidatsAvecVersementSimilaire(lignes, propositions, [actif("p2", "2026-09-04", "400.00")]).size).toBe(0);
+  });
+
+  it("proposition dont la ligne est inconnue : erreur (jamais ignorée en silence)", () => {
+    expect(() => candidatsAvecVersementSimilaire(lignes, [proposition("ligne-9", "p1")], [])).toThrow(/ligne-9/);
+  });
+
+  it("aucune proposition ou aucun versement : rien", () => {
+    expect(candidatsAvecVersementSimilaire(lignes, [], [actif("p1", "2026-09-04", "400.00")]).size).toBe(0);
+    expect(candidatsAvecVersementSimilaire(lignes, propositions, []).size).toBe(0);
+  });
+});
