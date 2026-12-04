@@ -11,12 +11,14 @@ import {
   provisionPossible,
   regularisationSortieAFaire,
   regularisationSortieEnAttente,
+  signalementSoldeAvantApprobation,
   reglementsDepuisRemboursements,
   RefusRestitutionDepot,
   situationRestitutionDepot,
   verifierSaisieSortie,
   type ObligationEnAttente,
   type PreremplissageRestitution,
+  type EntreeRegularisationSortie,
   type RegularisationSortie,
   type SituationRestitution,
   type TypeHabitat
@@ -118,6 +120,10 @@ export interface SortieDuBail {
   // signalement calculé par packages/core (regularisationSortieAFaire) ;
   // null sans sortie active ou sans date de fin du bail.
   regularisationCharges: RegularisationSortie | null;
+  // Signalement Q2 (décision du 2026-12-04, 08 h 40), non bloquant : solde
+  // du dépôt réglé avant la saisie de la date d'approbation des comptes de
+  // l'immeuble (signalementSoldeAvantApprobation, packages/core) ; null sinon.
+  signalementApprobation: string | null;
 }
 
 // Ligne de la carte « Sorties à régulariser » (commit 8, décision Q1 :
@@ -135,6 +141,9 @@ export interface LigneSortieARegulariser {
   restitution: ObligationEnAttente | null;
   // Régularisation des charges de sortie encore à faire ; null sinon.
   regularisationCharges: RegularisationSortie | null;
+  // Signalement Q2 (solde réglé avant la saisie de la date d'approbation) :
+  // garde la ligne sur la carte tant que la date n'est pas saisie.
+  signalementApprobation: string | null;
   // Situation incalculable (donnée devenue incohérente) ou majoration non
   // calculable : la ligne reste affichée avec ce message (relecture du
   // commit 11, point 1 : un délai légal ne disparaît jamais en silence).
@@ -291,7 +300,9 @@ export class SortieLocataireService {
 
   // Carte « Sorties à régulariser » (décision 11.16, élargie au commit 8) :
   // sorties actives dont une restitution reste due (principal, puis solde)
-  // OU dont la régularisation des charges de sortie est à faire, calculées
+  // OU dont la régularisation des charges de sortie est à faire OU dont le
+  // solde a été réglé avant la saisie de la date d'approbation des comptes
+  // (signalement Q2, 2026-12-04), calculées
   // à chaque appel, jamais stockées. Cloisonnée par baux → appartements →
   // bien. Une situation incalculable garde la ligne, avec son message.
   async sortiesARegulariser(): Promise<LigneSortieARegulariser[]> {
@@ -339,8 +350,11 @@ export class SortieLocataireService {
         };
       }
       const regularisationCharges = regularisationSortieEnAttente(lecture.regularisationCharges) ? lecture.regularisationCharges : null;
-      if (restitution || regularisationCharges) {
-        resultats.push({ ...identite, restitution, regularisationCharges, anomalie: lecture.anomalie });
+      // Signalement Q2 : la ligne reste sur la carte tant que la date
+      // d'approbation des comptes n'est pas saisie.
+      const signalementApprobation = lecture.signalementApprobation;
+      if (restitution || regularisationCharges || signalementApprobation) {
+        resultats.push({ ...identite, restitution, regularisationCharges, signalementApprobation, anomalie: lecture.anomalie });
       }
     }
     // Date limite la plus proche d'abord (restitution, sinon régularisation
@@ -397,7 +411,8 @@ export class SortieLocataireService {
       anomalie: null,
       enAttente: [],
       preremplissage: null,
-      regularisationCharges: null
+      regularisationCharges: null,
+      signalementApprobation: null
     };
     if (!active) {
       return resultat;
@@ -459,7 +474,9 @@ export class SortieLocataireService {
       }
       resultat.anomalie = erreur.message;
     }
-    resultat.regularisationCharges = await this.lireRegularisationCharges(executeur, bail, active, typeHabitat, resultat.situation);
+    const entreeRegularisation = await this.lireEntreeRegularisation(executeur, bail, active, typeHabitat, resultat.situation);
+    resultat.regularisationCharges = regularisationSortieAFaire(entreeRegularisation);
+    resultat.signalementApprobation = signalementSoldeAvantApprobation(entreeRegularisation);
     return resultat;
   }
 
@@ -468,14 +485,15 @@ export class SortieLocataireService {
   // contrôle de chevauchement et le job — relecture du commit 8, S-6) et
   // les parts de charges FIGÉES des
   // échéances de loyer (bail ayant eu des provisions, plan B.5) ; la règle
-  // est dans packages/core (regularisationSortieAFaire).
-  private async lireRegularisationCharges(
+  // est dans packages/core (regularisationSortieAFaire, et le signalement Q2
+  // signalementSoldeAvantApprobation, sur la même entrée).
+  private async lireEntreeRegularisation(
     executeur: Database,
     bail: LigneBail,
     active: LigneSortie,
     typeHabitat: TypeHabitat | null,
     situation: SituationRestitution | null
-  ): Promise<RegularisationSortie | null> {
+  ): Promise<EntreeRegularisationSortie> {
     const [dernier] = await executeur
       .select({ fin: max(bilanRegularisationCharges.periodeFin) })
       .from(bilanRegularisationCharges)
@@ -484,7 +502,7 @@ export class SortieLocataireService {
       .select({ type: paiements.type, montant: paiements.montant, charges: paiements.charges, archivedAt: paiements.archivedAt })
       .from(paiements)
       .where(eq(paiements.bailId, bail.id));
-    return regularisationSortieAFaire({
+    return {
       sortieActive: true,
       statutBail: bail.statut,
       dateDebutBail: bail.dateDebut,
@@ -497,7 +515,7 @@ export class SortieLocataireService {
       soldeImmediatConvenu: active.soldeImmediatConvenu,
       dateApprobationComptesImmeuble: active.dateApprobationComptesImmeuble,
       soldeRegleLe: situation?.solde?.dateReglement ?? null
-    });
+    };
   }
 
   // Dépôt RÉELLEMENT reçu (décision 11.8) : versements actifs des échéances

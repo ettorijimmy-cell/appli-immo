@@ -129,6 +129,9 @@ export interface LigneSortieARegulariser {
   bienAdresse: string;
   restitution: ObligationEnAttente | null;
   regularisationCharges: RegularisationSortie | null;
+  // Signalement Q2 (2026-12-04) : solde réglé avant la saisie de la date
+  // d'approbation des comptes ; garde la ligne tant que la date manque.
+  signalementApprobation: string | null;
   // Situation incalculable ou majoration non calculable : message affiché,
   // la ligne reste (un délai légal ne disparaît jamais en silence).
   anomalie: string | null;

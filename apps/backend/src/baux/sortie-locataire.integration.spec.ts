@@ -693,6 +693,60 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
       expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
     });
 
+    // Signalement Q2 (décision de Jimmy du 2026-12-04, 08 h 40) : solde
+    // réglé AVANT la saisie de la date d'approbation des comptes : accepté
+    // (« faite »), signalé dans la lecture de la sortie et sur la carte, sans
+    // bloquer ; disparaît une fois la date saisie.
+    it("Q2 : solde réglé sans date d'approbation saisie : faite, signalée (lecture et carte) ; signalement retiré une fois la date saisie", async () => {
+      const { bailId, depotId } = await bailResilie({ provisionsCharges: "50.00" });
+      await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise({ provisionConservee: "200.00" })));
+      await bilan(bailId, "2025-01-01", "2026-01-31");
+      await dansMonOrganisation(() =>
+        remboursementsService.create(
+          {
+            bailId,
+            paiementId: depotId,
+            type: "depot_garantie",
+            montantOrigine: "1000.00",
+            montantRembourse: "800.00",
+            dateRemboursement: "2026-03-20",
+            mode: "virement",
+            motifRetenue: "provision_immeuble_collectif"
+          },
+          justificatif()
+        )
+      );
+      expect((await dansMonOrganisation(() => sortieService.consulter(bailId))).signalementApprobation).toBeNull();
+      await dansMonOrganisation(() =>
+        remboursementsService.create({
+          bailId,
+          paiementId: depotId,
+          type: "depot_garantie",
+          montantOrigine: "200.00",
+          montantRembourse: "200.00",
+          dateRemboursement: "2026-04-20",
+          mode: "virement"
+        })
+      );
+
+      const signalement =
+        "Solde du dépôt réglé le 20/04/2026 avant la saisie de la date d'approbation des comptes de l'immeuble : saisissez cette date pour vérifier la régularisation définitive.";
+      const lecture = await dansMonOrganisation(() => sortieService.consulter(bailId));
+      expect(lecture.regularisationCharges).toEqual({ etat: "faite" });
+      expect(lecture.signalementApprobation).toBe(signalement);
+      const lignes = await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser());
+      expect(lignes).toEqual([
+        expect.objectContaining({ bailId, restitution: null, regularisationCharges: null, signalementApprobation: signalement })
+      ]);
+
+      const modifiee = await dansMonOrganisation(() =>
+        sortieService.modifier(bailId, { ...remise({ provisionConservee: "200.00", dateApprobationComptesImmeuble: "2026-04-10" }), version: 1 })
+      );
+      expect(modifiee.signalementApprobation).toBeNull();
+      expect(modifiee.regularisationCharges).toEqual({ etat: "faite" });
+      expect(await dansMonOrganisation(() => tableauDeBordService.getSortiesARegulariser())).toEqual([]);
+    });
+
     it("cloisonnement : une autre organisation ne voit pas la ligne de régularisation", async () => {
       const { bailId, depotId } = await bailResilie({ provisionsCharges: "50.00" });
       await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));

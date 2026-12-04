@@ -24,6 +24,20 @@ describe("normaliserMontant", () => {
   it("retire les espaces en début/fin", () => {
     expect(normaliserMontant("  850.00  ")).toBe("850.00");
   });
+
+  // Formats des relevés bancaires de Jimmy (décision du 2026-12-04, 08 h 40) :
+  // virgule décimale, milliers séparés par une espace, normale ou insécable
+  // (U+00A0, U+202F selon la banque et le tableur), jamais par un point.
+  // « 1.234,56 » (point des milliers) est mal lu : backlog, non prioritaire.
+  it.each([
+    ["1234,56", "sans séparateur de milliers"],
+    ["1 234,56", "espace"],
+    ["1 234,56", "espace insécable U+00A0"],
+    ["1 234,56", "espace fine insécable U+202F"]
+  ])("« %s » (%s) → 1234.56, soit 123456 centimes", (montant) => {
+    expect(normaliserMontant(montant)).toBe("1234.56");
+    expect(montantEnCentimes(montant)).toBe(123456);
+  });
 });
 
 describe("montantEnCentimes", () => {

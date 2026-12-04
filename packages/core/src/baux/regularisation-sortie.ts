@@ -3,6 +3,7 @@ import {
   debutPeriodeRegularisationApres,
   type StatutBailRegularisation
 } from "../charges/periode-regularisation";
+import { formaterDateCourteFr } from "../dates/calendrier";
 import { montantEnCentimes } from "../paiements/montant";
 import { dateLimiteSolde, LIBELLE_DATE_APPROBATION_A_SAISIR, type TypeHabitat } from "./restitution-depot";
 
@@ -102,11 +103,7 @@ export function regularisationSortieAFaire(entree: EntreeRegularisationSortie): 
   if (!entree.aEuDesProvisions) {
     return { etat: "sans_provisions" };
   }
-  const avecSolde =
-    entree.typeHabitat === "collectif" &&
-    !entree.soldeImmediatConvenu &&
-    entree.provisionConserveeCentimes !== null &&
-    entree.provisionConserveeCentimes > 0;
+  const avecSolde = depotAvecSolde(entree);
   if (entree.finDernierBilan === null || entree.finDernierBilan < dateFinBail) {
     return {
       etat: "a_faire",
@@ -130,4 +127,41 @@ export function regularisationSortieAFaire(entree: EntreeRegularisationSortie): 
 /** Une régularisation de sortie reste-t-elle à faire (provisoire, unique ou définitive) ? */
 export function regularisationSortieEnAttente(regularisation: RegularisationSortie | null): boolean {
   return regularisation?.etat === "a_faire" || regularisation?.etat === "definitive_a_faire";
+}
+
+/**
+ * Signalement Q2 (décision de Jimmy du 2026-12-04, 08 h 40), jamais
+ * bloquant : en immeuble collectif avec une provision conservée (le dépôt
+ * a un solde, art. 22, al. 5), le solde réglé alors qu'AUCUNE date
+ * d'approbation des comptes de l'immeuble n'est saisie. La régularisation
+ * passe quand même à « faite » (regularisationSortieAFaire) ; ce message
+ * invite à saisir la date pour vérifier la régularisation définitive, qui
+ * suit l'approbation des comptes. null sinon (sans sortie active, sans
+ * solde, solde non réglé, ou date d'approbation saisie). Un règlement daté
+ * AVANT une date d'approbation saisie n'est pas signalé (non décidé).
+ */
+export function signalementSoldeAvantApprobation(entree: EntreeRegularisationSortie): string | null {
+  if (!depotAvecSolde(entree) || entree.soldeRegleLe === null || entree.dateApprobationComptesImmeuble !== null) {
+    return null;
+  }
+  // Seulement avec une régularisation « faite » (relecture du 2026-12-04) :
+  // ni sans provisions, ni bilan provisoire à faire, ni bail sans date de
+  // fin bornante, ni sans sortie active.
+  if (regularisationSortieAFaire(entree)?.etat !== "faite") {
+    return null;
+  }
+  return `Solde du dépôt réglé le ${formaterDateCourteFr(entree.soldeRegleLe)} avant la saisie de la date d'approbation des comptes de l'immeuble : saisissez cette date pour vérifier la régularisation définitive.`;
+}
+
+// Immeuble collectif avec une provision conservée, sans solde immédiat
+// convenu : le dépôt a un solde, restitué après l'approbation des comptes
+// (art. 22, al. 5). Même condition pour regularisationSortieAFaire et le
+// signalement Q2.
+function depotAvecSolde(entree: EntreeRegularisationSortie): boolean {
+  return (
+    entree.typeHabitat === "collectif" &&
+    !entree.soldeImmediatConvenu &&
+    entree.provisionConserveeCentimes !== null &&
+    entree.provisionConserveeCentimes > 0
+  );
 }

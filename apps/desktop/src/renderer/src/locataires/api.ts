@@ -450,6 +450,9 @@ export interface SortieDuBail {
   preremplissage: PreremplissageRestitution | null;
   // Régularisation des charges de sortie (petites suites, commit 8).
   regularisationCharges: RegularisationSortie | null;
+  // Signalement Q2 (2026-12-04), non bloquant : solde réglé avant la saisie
+  // de la date d'approbation des comptes de l'immeuble ; null sinon.
+  signalementApprobation: string | null;
 }
 
 export interface SaisieSortieInput {

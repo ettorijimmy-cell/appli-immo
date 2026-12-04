@@ -38,6 +38,7 @@ import { messageErreurApi } from "../lib/message-erreur-api";
 import { texteResiliationBail, texteResultatResiliation, texteRetraitGarant } from "../lib/textes-confirmation";
 import { dateMaxResiliation } from "../lib/textes-preavis";
 import {
+  AIDE_RETENUE_REGULARISATION_DEFINITIVE,
   MENTION_INDICATIF,
   MESSAGE_REMBOURSEMENT_PAR_SORTIE,
   texteMajoration,
@@ -1825,6 +1826,9 @@ function NewRemboursementDepotForm({
               <p className="text-xs">{MENTION_INDICATIF}</p>
             </div>
           )}
+          {/* Q4 (décision du 2026-12-04) : aide à la retenue de régularisation
+              définitive, sur le solde du dépôt seulement. */}
+          {obligation.nature === "solde" && <p className="text-xs text-slate-600">{AIDE_RETENUE_REGULARISATION_DEFINITIVE}</p>}
         </div>
       )}
       <div className="grid grid-cols-2 gap-3">

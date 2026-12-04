@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AIDE_DATE_LRAR,
   AIDE_ETAT_DES_LIEUX_SORTIE,
+  AIDE_RETENUE_REGULARISATION_DEFINITIVE,
   citationDelaiArt22,
   LIBELLE_BOUTON_RESTITUER,
   LIBELLE_SOLDE_IMMEDIAT,
@@ -232,5 +233,17 @@ describe("obligationsAAfficher", () => {
       { nature: "principal", ...obligation(60000, "2026-12-02") },
       { nature: "solde", ...obligation(10000) }
     ]);
+  });
+});
+
+// Texte d'aide Q4 (décision de Jimmy du 2026-12-04, 08 h 40) : retenue de
+// régularisation définitive saisie sur le solde du dépôt, motif EXISTANT
+// « Charges impayées » ; justificatif attendu = décompte / comptes
+// approuvés de l'immeuble ; l'application accepte tout document.
+describe("aide à la retenue de régularisation définitive (Q4)", () => {
+  it("texte exact, prudent", () => {
+    expect(AIDE_RETENUE_REGULARISATION_DEFINITIVE).toBe(
+      "Solde du dépôt (régularisation définitive des charges) : si cette régularisation fait apparaître des charges dues par le locataire, vous pouvez les retenir sur ce solde, dans sa limite, avec le motif « Charges impayées ». Justificatif attendu : le décompte de régularisation établi d'après les comptes approuvés de l'immeuble. L'application accepte tout document : vérifiez qu'il justifie bien le montant retenu."
+    );
   });
 });

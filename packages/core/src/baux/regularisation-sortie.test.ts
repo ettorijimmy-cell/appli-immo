@@ -3,6 +3,7 @@ import {
   bailAEuDesProvisions,
   regularisationSortieAFaire,
   regularisationSortieEnAttente,
+  signalementSoldeAvantApprobation,
   type EntreeRegularisationSortie
 } from "./regularisation-sortie";
 
@@ -140,5 +141,56 @@ describe("régularisation des charges de sortie à faire (plan B.3 et B.5, déci
         etat: "faite"
       });
     });
+  });
+});
+
+// Signalement Q2 (décision de Jimmy du 2026-12-04, 08 h 40) : en immeuble
+// collectif avec une provision conservée, le solde du dépôt réglé AVANT la
+// saisie de la date d'approbation des comptes de l'immeuble est accepté
+// (régularisation « faite »), mais signalé, sans jamais bloquer : la
+// régularisation définitive suit l'approbation des comptes (art. 22, al. 5).
+describe("signalement : solde réglé avant la saisie de la date d'approbation des comptes (Q2)", () => {
+  const solde = {
+    sortieActive: true,
+    statutBail: "resilie" as const,
+    dateDebutBail: "2025-01-01",
+    dateFinBail: "2026-01-31",
+    aEuDesProvisions: true,
+    finDernierBilan: "2026-01-31",
+    dateLimiteRestitution: "2026-03-31",
+    typeHabitat: "collectif" as const,
+    provisionConserveeCentimes: 10000,
+    soldeImmediatConvenu: false,
+    dateApprobationComptesImmeuble: null,
+    soldeRegleLe: "2026-04-20"
+  };
+
+  it("solde réglé, aucune date d'approbation saisie : signalé (date de règlement), régularisation faite", () => {
+    expect(signalementSoldeAvantApprobation(solde)).toBe(
+      "Solde du dépôt réglé le 20/04/2026 avant la saisie de la date d'approbation des comptes de l'immeuble : saisissez cette date pour vérifier la régularisation définitive."
+    );
+    expect(regularisationSortieAFaire(solde)).toEqual({ etat: "faite" });
+  });
+
+  it("date d'approbation saisie, solde non réglé, solde immédiat convenu, sans provision, immeuble individuel, ou sans sortie active : rien", () => {
+    expect(signalementSoldeAvantApprobation({ ...solde, dateApprobationComptesImmeuble: "2026-04-10" })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, soldeRegleLe: null })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, soldeImmediatConvenu: true })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, provisionConserveeCentimes: null })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, provisionConserveeCentimes: 0 })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, typeHabitat: "individuel" })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, sortieActive: false })).toBeNull();
+  });
+
+  // Relecture du 2026-12-04 : le signalement n'accompagne QUE la
+  // régularisation « faite » (Q2 : « accepté (faite), avec un
+  // signalement »), jamais un autre état.
+  it("régularisation pas « faite » : pas de signalement (bail sans provisions, bilan provisoire pas fait, bail actif)", () => {
+    expect(regularisationSortieAFaire({ ...solde, aEuDesProvisions: false })).toEqual({ etat: "sans_provisions" });
+    expect(signalementSoldeAvantApprobation({ ...solde, aEuDesProvisions: false })).toBeNull();
+    expect(regularisationSortieAFaire({ ...solde, finDernierBilan: "2025-12-31" })).toMatchObject({ etat: "a_faire" });
+    expect(signalementSoldeAvantApprobation({ ...solde, finDernierBilan: "2025-12-31" })).toBeNull();
+    expect(regularisationSortieAFaire({ ...solde, statutBail: "actif" })).toBeNull();
+    expect(signalementSoldeAvantApprobation({ ...solde, statutBail: "actif" })).toBeNull();
   });
 });

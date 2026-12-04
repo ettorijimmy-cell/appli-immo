@@ -14,7 +14,9 @@ import { getSortiesARegulariser, type LigneSortieARegulariser } from "./api";
 // Carte « Sorties à régulariser » (petites suites, commit 11, décision
 // 11.16 ; élargie et renommée au commit 8, décision Q1) : une ligne par
 // bail tant qu'une restitution du dépôt est due OU qu'une régularisation
-// des charges de sortie est à faire, calculée à chaque affichage par le
+// des charges de sortie est à faire OU que le solde a été réglé avant la
+// saisie de la date d'approbation des comptes (signalement Q2 du
+// 2026-12-04), calculée à chaque affichage par le
 // backend. Masquée s'il n'y a rien. Majoration seulement INDICATIVE
 // (décision 11.15). « Ouvrir » mène à la fiche du bail (mêmes libellé et
 // lien que « Préavis à régulariser ») ; « Ouvrir l'écran Charges »
@@ -55,6 +57,7 @@ export function SortiesARegulariserCard(): React.JSX.Element | null {
               <strong>{libelleBailPreavisARegulariser(ligne)}</strong>
               {ligne.restitution && <span className="block">{texteLigneRestitution(ligne.restitution)}</span>}
               {ligne.regularisationCharges && <span className="block">{texteRegularisationSortie(ligne.regularisationCharges)}</span>}
+              {ligne.signalementApprobation && <span className="block">{ligne.signalementApprobation}</span>}
               {ligne.anomalie && <span className="block">{ligne.anomalie}</span>}
             </span>
             <span className="flex shrink-0 flex-col gap-1">

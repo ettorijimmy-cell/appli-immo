@@ -161,6 +161,11 @@ export function SortieLocataireSection({
             </div>
           )}
 
+          {/* Signalement Q2 (décision du 2026-12-04), jamais bloquant. */}
+          {sortie?.signalementApprobation && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">{sortie.signalementApprobation}</p>
+          )}
+
           {obligations.map((obligation) => (
             <div key={obligation.nature} className="space-y-1 rounded-md bg-slate-50 px-3 py-2">
               <p>{texteObligation(obligation)}</p>

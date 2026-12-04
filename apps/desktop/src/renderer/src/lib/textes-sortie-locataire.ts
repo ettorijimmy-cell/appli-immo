@@ -39,6 +39,14 @@ export const AIDE_ETAT_DES_LIEUX_SORTIE =
   "Délai d'un mois seulement si vous déclarez l'état des lieux de sortie conforme à celui d'entrée ; sinon, deux mois.";
 
 export const LIBELLE_SOLDE_IMMEDIAT = "Solde immédiat convenu avec le locataire (aucune provision conservée)";
+// Q4 (décision de Jimmy du 2026-12-04, 08 h 40) : la retenue de
+// régularisation définitive, saisie sur le SOLDE du dépôt (immeuble
+// collectif, art. 22, al. 5), utilise le motif existant « Charges
+// impayées » ; justificatif attendu : décompte / comptes approuvés de
+// l'immeuble. Formulation prudente : l'application ne contrôle pas le
+// document joint.
+export const AIDE_RETENUE_REGULARISATION_DEFINITIVE =
+  "Solde du dépôt (régularisation définitive des charges) : si cette régularisation fait apparaître des charges dues par le locataire, vous pouvez les retenir sur ce solde, dans sa limite, avec le motif « Charges impayées ». Justificatif attendu : le décompte de régularisation établi d'après les comptes approuvés de l'immeuble. L'application accepte tout document : vérifiez qu'il justifie bien le montant retenu.";
 export const MENTION_INDICATIF = "Indicatif : Briky n'enregistre aucune majoration, c'est à vous de décider.";
 export const LIBELLE_BOUTON_RESTITUER = "Restituer le dépôt";
 // Section « Dépôt de garantie » quand une sortie est enregistrée : l'ancien
