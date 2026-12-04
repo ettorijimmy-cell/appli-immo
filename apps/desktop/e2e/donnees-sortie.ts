@@ -88,6 +88,9 @@ export interface SortieApi {
     motifRetenue: string | null;
   } | null;
   regularisationCharges: Record<string, unknown> | null;
+  // Signalement Q2 (2026-12-04) : solde réglé avant la saisie de la date
+  // d'approbation des comptes ; null sinon.
+  signalementApprobation: string | null;
 }
 
 export function lireSortie(api: APIRequestContext, bailId: string): Promise<SortieApi> {
@@ -98,6 +101,7 @@ export interface LigneCarteApi {
   bailId: string;
   restitution: Record<string, unknown> | null;
   regularisationCharges: Record<string, unknown> | null;
+  signalementApprobation: string | null;
   anomalie: string | null;
 }
 
