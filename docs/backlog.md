@@ -2183,6 +2183,284 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
 
 ---
 
+## Tests d'interface du desktop (2026-12-02 au 2026-12-04)
+
+Le desktop a des tests d'interface Playwright depuis `c209519` :
+`apps/desktop/e2e/`, lancés par `pnpm test:e2e:desktop:clean`, en local
+et dans le job CI `e2e-desktop`. Ils s'ajoutent aux tests core,
+d'intégration et mobile-web.
+
+### Parcours couverts
+
+| Parcours | Fichier | Ce qui est vérifié |
+|---|---|---|
+| 1. Connexion et navigation | `connexion.spec.ts` | identifiants faux, puis justes ; PowerSync en échec sans bloquer ; navigation par la barre latérale depuis une fiche profonde |
+| 2. Encaissement | `encaissement.spec.ts` | montant avec virgule ; 0 et négatif refusés ; impayé → partiel → payé |
+| 3. Annulation et archivage | `annulation-archivage.spec.ts` | annulation d'un versement confirmée, statut recalculé ; refus quand un remboursement existe |
+| 4. Résiliation | `resiliation.spec.ts` | « Annuler » sans effet, date future refusée, échéances archivées ou gardées, trop-perçu |
+| 5. Sortie du locataire | `sortie.spec.ts`, `sortie-archive.spec.ts` | dates refusées, date limite et art. 22, restitution préremplie, délai de deux mois, provision plafonnée à 20 % ; bail archivé ouvert depuis la carte |
+| 6. Carte → écran Charges | `carte-charges.spec.ts` | bail présélectionné, bail archivé proposé, bail sans provisions ni dépôt |
+| 7. Régularisation de sortie | `regularisation.spec.ts` | fin après la fin du bail, chevauchement et trou refusés ; provisoire puis définitive à saisir comme solde |
+| 8. Préavis | `preavis.spec.ts` | préavis reçu, corrigé, annulé, échéances au centime (mois à venir recréé) ; préavis finissant aujourd'hui ; préavis incohérent réparé |
+| 9. Archivage du patrimoine | `archivage.spec.ts` | refus tant qu'un bail est actif ; archivage et désarchivage dans l'ordre |
+| 10. Création d'un bail | `creation-bail.spec.ts` | montants avec virgule, loyer à 0 refusé, activation, échéances au centime, bail Word généré ; archivage d'un brouillon ; bail sans état des lieux sans fausse erreur |
+| 11. Import CSV | `import-csv.spec.ts` | ligne exacte, solde d'une échéance partielle, ligne sans correspondance, débit ; double-clic ; deux avertissements du réimport et masquage |
+| Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
+| Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
+
+Toute erreur de console ou exception de page fait échouer un test
+(`fixtures.ts`), sauf les erreurs attendues, déclarées par test.
+
+### Commande et garde-fous
+
+- `pnpm test:e2e:desktop:clean` (`scripts/test-e2e-desktop-clean.mjs`) :
+  - le renderer est servi par Vite dans Chromium ; le backend réel est
+    compilé ; le Postgres est jetable (`docker-compose.e2e.yml`, port
+    5434, base `*_e2e`), détruit avant et après ;
+  - les arguments sont transmis tels quels à Playwright, sans shell :
+    `pnpm test:e2e:desktop:clean --grep "Remise des clés"` ne lance que
+    les tests visés.
+- **Cible** : le lanceur et `playwright.config.ts` refusent toute base
+  autre que localhost:5434 `*_e2e` (`cible-e2e.mjs`). Le compte de test a
+  un mot de passe aléatoire à chaque lancement, jamais écrit ni affiché.
+- **Horaires** : refus de démarrer de 00:55 à 01:10, de 02:55 à 03:10 et
+  de 03:55 à 04:10 (heure locale du poste, UTC en CI). Les jobs @Cron de
+  1 h, 3 h et 4 h tournent dans le backend de test
+  (`garde-fou-horaire-e2e.mjs`).
+- Jamais en même temps que `pnpm test:integration:clean` : même port
+  5434.
+- **Données** : créées par l'API, avec des montants et des numéros
+  d'appartement propres à chaque test. `base-e2e.ts` écrit directement
+  dans la base jetable, **seulement** pour un état inatteignable par
+  l'écran ou l'API (préavis incohérent, valeur de l'IRL).
+
+### Limites connues
+
+- **Electron n'est jamais lancé** : `window.api` est simulé
+  (`api-electron-simulee.ts`). Le processus principal, PowerSync réel et
+  `%APPDATA%\Briky` ne sont pas testés.
+- **Minuit** : les dates relatives (« demain », date du jour) sont
+  calculées par le test, à l'heure de Paris. Un calcul à 23:59:59 suivi
+  d'une requête après minuit peut changer le résultat (parcours 4,
+  premier avertissement du réimport). L'échec serait bruyant.
+- **Garde-fou horaire** : une suite commencée avant 00:55 qui dépasserait
+  01:00 reste possible ; une suite dure aujourd'hui quelques minutes. À
+  revoir si la suite s'allonge.
+- **Textes non importables** : `lib/textes-confirmation.ts` mène à
+  `import.meta.env` (Vite). Les libellés des modales sont donc écrits en
+  clair dans les specs.
+- **Réponses simulées** (`page.route()`) : il faut servir l'en-tête CORS
+  et la requête préalable OPTIONS, sinon Playwright signale « Route is
+  already handled » ou une erreur CORS. Un 500 simulé ne prouve pas
+  l'absence d'écriture côté backend, puisque la requête ne l'atteint pas.
+  Il prouve seulement que l'écran ne relance pas l'envoi tout seul.
+- **Double chargement** : en développement, le StrictMode de React charge
+  certaines fiches deux fois. Une coupure réseau simulée doit donc être
+  durable sur la ressource.
+- **Comptes globaux** : `import-csv.spec.ts` compte les propositions de
+  toute l'organisation de test. Ses montants (913,56 ; 413,56 ; 123,45) ne
+  doivent être utilisés par aucun autre test.
+
+### Règle de travail
+
+Un test manuel à l'écran n'est demandé que si aucun test d'interface
+automatique ne couvre le changement. Chaque rapport de travail indique
+« couvert par l'e2e : oui/non ».
+
+### Corrigé pendant le chantier
+
+Les détails sont dans docs/error-log.md :
+- clé React (`4a4fbcd`) ;
+- sortie d'un bail archivé (`5a9e110`) ;
+- montants nuls (`641be6d`) ;
+- règle « pas de trou » (`29ba202`) ;
+- argon2 0.45.2 (`1abb8cc`) ;
+- défaut A, état des lieux (`548c8c8`) ;
+- défaut B, mois à venir (`e9fb964`) ;
+- auteur d'un versement (`e541124`) ;
+- double confirmation (`b061529`) ;
+- avertissements du réimport (`cb9f9e8`) ;
+- signalement Q2 et texte Q4 (`ba69beb`).
+
+### Ouvert
+
+**Dates calculées en UTC** (décision 3 du 2026-12-02 : avec les
+prochains petits correctifs). Entre 0 h et 1 h (hiver) ou 2 h (été),
+heure de Paris, ces dates donnent la veille :
+- `FinancesListView.tsx` : date de versement par défaut
+  (`new Date().toISOString().slice(0, 10)`). Exemple : un versement saisi
+  le 15/03 à 00:30 est proposé au 14/03 ;
+- `BailTabs.tsx`, `NewRemboursementDepotForm` (« Restituer le dépôt ») :
+  date du remboursement par défaut ;
+- `alertes-job.service.ts` : date de référence du job de 1 h. En heure
+  d'été, le run du 1er du mois prend encore le dernier jour du mois
+  précédent : l'échéance du nouveau mois n'est générée que la nuit
+  suivante.
+
+**Rapprochement CSV**
+- **Clé d'idempotence serveur** sur `POST /versements`. Le verrou de
+  `b061529` ne protège que l'écran.
+- **Doublon dans un même import** : deux lignes du même relevé peuvent
+  correspondre au même solde. Après confirmation de la première, la
+  seconde reste confirmable sans avertissement, car l'analyse est figée
+  pendant la session : trop-perçu. Même cause : le solde affiché se
+  périme si un versement est annulé ou ajouté ailleurs avant la
+  confirmation.
+- **Faux positif du second avertissement** : un loyer payé en deux parts
+  égales (exemple : 400,00 € puis 400,00 € sur 800,00 €) est signalé
+  chaque mois. Piste à trancher : ne pas signaler un versement qui porte
+  déjà une `reference_rapprochement` différente du libellé de la ligne.
+- **Versement saisi sur une autre échéance du même bail** (exemple :
+  septembre saisi par erreur sur octobre) : la ligne est proposée pour
+  l'échéance restée impayée, sans message.
+- **Autres faux négatifs admis** : libellé modifié par la banque, date de
+  valeur au lieu de la date d'opération, versement archivé puis recréé à
+  la main, versement saisi à sa date de saisie (plus de 5 jours après le
+  virement).
+- **Séparateur de milliers à point** : « 1.234,56 » est lu 1,23 € par
+  `montantEnCentimes` / `normaliserMontant`. Non prioritaire : les
+  relevés de Jimmy n'en ont pas. « 1234,56 » et « 1 234,56 » (espace,
+  U+00A0, U+202F) sont bien lus 1 234,56 € (test unitaire).
+- **Date de calendrier impossible** (30/02) non refusée par
+  `normaliserDateCsv`.
+- **Versement daté dans le futur** accepté : refus ou signalement ? (à
+  trancher).
+- **Mineurs des relectures** :
+  - le solde affiché reprend le texte brut de la ligne (« 413,5 »
+    s'affiche « 413.5 ») ;
+  - affichage du solde conditionné à `statut === "partiel"` ;
+  - « Analyser le relevé » n'est pas désactivé pendant un envoi : une
+    réponse tardive peut marquer « Rapproché » la ligne de même index du
+    nouveau relevé ;
+  - « Enregistrement… » s'affiche sur tous les candidats de la ligne :
+    verrou par ligne voulu, à confirmer ;
+  - tests manquants : 500 puis nouvel essai (un seul versement), comptage
+    des `POST /versements` au double-clic, double-clic sur « Créer cette
+    dépense » ;
+  - premier avertissement affiché même sans proposition ;
+  - `options.toleranceJours` de `proposerRapprochements` ignorée par
+    `candidatsAvecVersementSimilaire` (aucun écart aujourd'hui) ;
+  - pas d'index sur `reference_rapprochement` (SaaS : filtrer aussi par
+    les dates du relevé).
+
+**Sortie du locataire et dépôt**
+- **Approbation saisie après le règlement** : un solde réglé le 20/04
+  avec une date d'approbation saisie au 10/05 ne déclenche plus aucun
+  signalement. Le solde a pourtant été réglé sans comptes approuvés. Q2
+  visait « avant la saisie » : cas à décider.
+- **Régularisation définitive en faveur du locataire** (trop-perçu de
+  provisions) : le formulaire du solde plafonne au montant d'origine. Le
+  trop-perçu passe a priori par un remboursement `trop_percu` : à
+  confirmer. Le texte d'aide Q4 ne dit rien de ce cas.
+- **Ligne de la carte gardée indéfiniment** tant que la date
+  d'approbation n'est pas saisie : voulu ?
+- **Complément dû au-delà de la provision** (Q3) : il s'enregistre à part,
+  sans avertissement. L'avertissement est à concevoir.
+- **Formulaire « Restituer le dépôt » périmé** : juste après une
+  restitution, un clic rapide peut ouvrir le formulaire avec l'ancien
+  préremplissage. Il n'y a pas de `key` sur `NewRemboursementDepotForm`,
+  dont l'état n'est initialisé qu'une fois. Le backend refuse alors en
+  409 (plafond « total ≤ reçu ») : rien n'est faussé en silence.
+- **Plafond d'un remboursement de trop-perçu** = total reçu sur l'échéance
+  (décision 4 du 2026-12-02, inchangé). Il est nécessaire après une
+  résiliation : sur un mois après la fin, tout le reçu est un trop-perçu.
+  Question ouverte : faut-il un contrôle plus fin selon que le mois est dû
+  ou non ?
+- **Mineurs** :
+  - « Régularisation des charges de sortie faite. » s'affiche juste
+    au-dessus du signalement, ce qui se lit un peu comme une
+    contradiction ;
+  - l'affichage du texte Q4 pour le solde seulement n'a pas de test
+    unitaire (il est couvert par l'e2e) ;
+  - à vérifier par l'e2e : la majoration du solde n'est ni calculée ni
+    affichée sans date d'approbation (`majoration: null`).
+
+**Régularisation des charges**
+- **Prescription** (loi n° 89-462, art. 7-1) : le job peut produire une
+  période de plus d'un an, voire de plusieurs années, quand le dernier
+  bilan est ancien. Rien n'est plafonné ni signalé tant que le texte exact
+  de l'art. 7-1 n'a pas été copié depuis Légifrance. Il faudra ensuite
+  décider s'il faut plafonner, ou seulement signaler, une période de plus
+  d'un an (ou de plus de 3 ans).
+- **Écran Charges** : verrouiller le champ « Début » dès qu'un bilan
+  existe. Il n'accepte plus qu'une valeur, le lendemain du dernier bilan ;
+  un 409 serait évité.
+- **Mineurs** :
+  - `StatutBailRegularisation` est identique à `StatutBail` : en faire un
+    alias ;
+  - test serveur manquant : un bail en préavis à date de fin passée
+    accepte une fin égale à sa date de fin ;
+  - pour un préavis à date de fin future, la fiche Sortie et la carte
+    annoncent une période calculable seulement le lendemain de cette date.
+- **À surveiller** :
+  - une résiliation datée avant la fin du dernier bilan n'est pas
+    refusée : les provisions seraient-elles comptées dans le bilan ET dans
+    le trop-perçu de résiliation ?
+  - l'annulation d'un préavis laisse une sortie active ;
+  - l'écran Charges ne relit pas le statut des baux, mais le serveur
+    refuse alors proprement.
+
+**Préavis**
+- **Révision de loyer après la recréation d'un mois à venir** : le mois
+  recréé garde l'ancien loyer, car une révision ne touche jamais les
+  échéances existantes. Options à décider : refus, avertissement, ou mise
+  à jour des échéances à venir impayées.
+- **Fin avancée sur un mois archivé à la main pendant le préavis** : le
+  nouveau mois de fin reste sans échéance, car le job ne génère pas son
+  prorata. C'est l'inverse de D3.
+- **Texte de la réparation 1a** (« à recréer depuis Finances s'il est
+  dû ») : formulation à trancher.
+- Le test « horloge qui avance » est partagé entre les réparations 1a et
+  2b. Le code passe bien le même instant (vérifié à la lecture).
+
+**Audit et sécurité**
+- **`updated_by` à la création** : 59 insertions sur 64 dans
+  apps/backend ne l'écrivent pas (relevé heuristique du 2026-12-03, à
+  relire ligne par ligne avant tout traitement). Priorité proposée :
+  1. tables financières : `paiements` (création manuelle, activation ×3,
+     préavis), `remboursements`, `depense` ×2, `revision_loyer`,
+     `bilan_regularisation_charges` ;
+  2. tables métier saisies par l'utilisateur : baux, bien, appartements,
+     scis, locataires, garants, `bail_locataires`, documents ×5, états des
+     lieux, etc. ;
+  3. le reste.
+
+  Sans objet : `journal_audit` et `indices_irl`, qui n'ont pas les
+  colonnes d'audit standard. `null` est attendu pour ce qu'écrit un job
+  (tâches, alertes, échéances du job mensuel). Question à trancher :
+  auteur à la création pour toutes les tables métier (règle CLAUDE.md), ou
+  trace de création par `journal_audit` là où elle existe ?
+- **`GET /etats-des-lieux?bailId=`** avec un `bailId` qui n'est pas un
+  UUID : 500 (erreur Postgres) au lieu de 400. Ajouter `ParseUUIDPipe`,
+  comme sur `/etats-des-lieux/abandonnes`.
+- **argon2** : si un autre outil qu'argon2 pour Node doit un jour lire
+  les empreintes (vérificateur PHC strict), réécrire à la connexion celles
+  qui sont à l'ancien ordre (option (b), non retenue).
+
+**Tests d'interface**
+- **`encaissement.spec.ts` sous surveillance** : un échec vu une fois le
+  2026-12-03 (`--grep`, deux tests en parallèle), où la nouvelle échéance
+  manquait dans Finances. Hypothèse non prouvée : course dans
+  `FinancesListView.refresh`. Noter chaque échec, en local et en CI. En
+  cas de récidive, corriger à part en ignorant les réponses périmées.
+- **Parcours à compléter** :
+  - parcours 8 : préavis incohérent à `date_fin` vide (rattrapage des
+    mois sautés) et choix « date du bail » ;
+  - parcours 9 : refus « Archivez d'abord l'appartement de ce bien. » et
+    refus avec un bail en préavis ;
+  - écrans de l'état des lieux.
+- **Divers** :
+  - libellé lisible du statut d'un appartement dans la liste du bien
+    (« vacant », « loue » bruts), puis adapter `archivage.spec.ts` ;
+  - uuidv7 au lieu de `gen_random_uuid()` pour l'IRL inséré par
+    `base-e2e.ts` ;
+  - revenir à `/#/patrimoine` par l'adresse après `?sciId=` garde la
+    fiche de la SCI ouverte (sans gravité, à vérifier).
+- **Lancer Electron** dans les tests : le processus principal n'est pas
+  couvert.
+
+---
+
 ## Déploiement de l'étape 4
 
 Checklist de déploiement du chantier PDF étape 4/4b (génération et
@@ -2268,10 +2546,11 @@ production" ci-dessous pour le détail confirmé de chaque point.
 
 ## État de la production
 
-**Dernière mise à jour confirmée : 2026-11-15 (vrai préavis déployé,
-voir plus bas). Dernière migration en production :
-`0079_left_raza.sql`.** Source : runbook de déploiement
-(hors dépôt), qui fait foi.
+**Dernière mise à jour confirmée : 2026-12-04 (correctifs du chantier
+des tests d'interface, image et installeur `d45720c`, voir en fin de
+section). Dernière migration en production : `0080_soft_gargoyle.sql`
+(81 migrations, contrôle du 2026-12-04).** Source : runbook de
+déploiement (hors dépôt), qui fait foi.
 
 - Migrations Drizzle `0058` à `0065` appliquées en base de production
   (confirmé par Jimmy après test manuel réel).
@@ -2386,11 +2665,13 @@ Limites connues de l'étape 5 :
   de son horodatage, en heure locale (« Fait le », badge « Figé par la
   signature… »). Le document imprime `date_entree` / `date_sortie`. Pour une
   signature autour de minuit, les deux peuvent différer d'un jour.
-- **Pas de tests d'interface sur le desktop.** Le desktop n'a pas Playwright :
-  les écrans de l'état des lieux (observations, commentaires de sortie,
-  cartes figées, en-tête) n'ont été vérifiés que par un harnais navigateur
-  local, non versionné. Seules les fonctions pures (`figement-carte.ts`,
-  helpers de `core`) et le typecheck sont dans la CI.
+- **Écrans de l'état des lieux sans test d'interface.** Le desktop a des
+  tests d'interface depuis le 2026-12-02 (voir « Tests d'interface du
+  desktop » ci-dessous), mais aucun parcours ne couvre encore l'état des
+  lieux (observations, commentaires de sortie, cartes figées, en-tête). Ces
+  écrans n'ont été vérifiés que par un harnais navigateur local, non
+  versionné ; seules leurs fonctions pures (`figement-carte.ts`, helpers de
+  `core`) et le typecheck sont dans la CI.
 - **Photos d'origine stockées avec leurs métadonnées, dont le GPS.** Voir
   l'entrée du même nom dans la dette technique : à traiter au chantier RGPD.
 - **Documents déjà figés non régénérés.** Un `.docx` ou un PDF figé produit
@@ -2664,6 +2945,83 @@ Sinon, avec l'ancien code :
   désaligne `baux.date_fin` de `bail_preavis`, et le nouveau code refuse
   ensuite correction, annulation et résiliation (409) jusqu'à une
   réparation à la main.
+
+**Petites suites (commits `ce981f9` à `68997d2`, plus la documentation
+`b9e5262`) — déployées le 2026-12-01 :**
+- Sauvegarde de la base de production `avant-deploiement-petites-suites`.
+- Contrôle de production en lecture seule (script de contrôle, lancé par
+  Jimmy) : requêtes 1 à 11 à 0 ligne.
+- Migration `0080_soft_gargoyle.sql` seule, appliquée avant l'image :
+  - table `bail_sortie`, additive, avec ses triggers qui interdisent la
+    suppression et le vidage ; non synchronisée (hors PowerSync) ;
+  - valeur d'enum `provision_immeuble_collectif` (motif de retenue d'un
+    remboursement), **irréversible** : Postgres ne retire pas une valeur
+    d'enum.
+- Image backend et installeur desktop :
+  `b9e526269dc33c1306b2e1c270b7e53fcd9900b4`.
+
+**Retour arrière** : image et installeur `ea4a6a8`, sans toucher à la
+base. L'ancien code est compatible avec la `0080` : il ignore la table
+`bail_sortie` et la nouvelle valeur d'enum.
+
+**Correctifs du chantier des tests d'interface — déployés le
+2026-12-04 :**
+
+- **Image backend** : tag `d45720c`, hash complet
+  `d45720c6f695508db5212380427627a59948fe3e`. Elle contient aussi
+  mobile-web. Image précédente : `b9e5262`.
+- **Installeur desktop** reconstruit sur le même commit.
+- **Aucune migration** : `packages/db` est inchangé depuis `b9e5262` ; la
+  dernière migration reste `0080_soft_gargoyle.sql`. Aucune nouvelle
+  variable d'environnement. PowerSync, Dockerfile et modèles Word sont
+  inchangés.
+- **Seule dépendance d'exécution modifiée** : argon2 0.45.2 (`1abb8cc`).
+  Le binaire précompilé linux-x64 glibc est présent dans l'image, vérifié
+  par un build local sans démarrage. Les empreintes existantes (ordre
+  0.45.1) restent acceptées et ne sont jamais réécrites. Un retour arrière
+  à 0.45.1 reste sûr.
+- **Contrôle de production avant le déploiement**, lancé par Jimmy en
+  lecture seule : requêtes 1 à 15 du script de contrôle à 0 ligne, 81
+  migrations appliquées.
+- **Contenu** :
+  - backend : `29ba202`, `1abb8cc`, `548c8c8`, `e9fb964`, `e541124`,
+    `cb9f9e8`, `ba69beb` ;
+  - desktop : `4a4fbcd`, `5a9e110`, `641be6d`, `29ba202`, `548c8c8`,
+    `e9fb964`, `b061529`, `cb9f9e8`, `ba69beb`.
+
+  Détail : section « Tests d'interface du desktop » et docs/error-log.md.
+
+**Contrôle de production avant chaque déploiement.** Le script de
+contrôle (hors dépôt, lecture seule) est lancé par Jimmy avant **chaque**
+déploiement, pas une seule fois.
+- **Requêtes 14 et 15** : préavis déclarés avant le correctif B, et mois
+  dus restés sans échéance, mois à venir compris. Elles restent dans le
+  script et se relancent à chaque fois.
+- **Requêtes 12 et 13** : continuité et bornes des bilans de
+  régularisation.
+- **Attendu** : 0 ligne partout, et le nombre de migrations attendu par
+  l'image à déployer.
+
+**Compatibilité desktop / backend** (audit du 2026-12-04, en lecture
+seule) :
+- **Desktop récent face à l'ancien backend** : aucun plantage. Les
+  nouveaux champs (`dejaRapprocheeLe`, `versementSimilaireExistant`,
+  `signalementApprobation`) ne sont lus que derrière une garde. Mais les
+  textes de confirmation du préavis décrivent la recréation des mois à
+  venir, que l'ancien backend ne fait pas : **backend d'abord**.
+- **Ancien desktop (`b9e5262`) face au nouveau backend** : aucun
+  plantage, les réponses ne font qu'ajouter des champs. Une ligne de la
+  carte « Sorties à régulariser » gardée seulement pour le signalement Q2
+  s'affiche sans texte. Les défauts corrigés côté écran (fausse erreur
+  sur l'état des lieux, double confirmation au rapprochement) restent
+  présents jusqu'au nouvel installeur.
+- **Ordre** : contrôle de production, backend, puis installeur peu après.
+
+**Retour arrière** : image `b9e5262` et installeur `b9e5262`, sans
+toucher à la base, puisqu'il n'y a pas de migration. Les empreintes
+argon2 écrites entre-temps restent lisibles par 0.45.1. Les écrans
+retrouvent leurs défauts d'avant : fausse erreur sur l'état des lieux,
+double confirmation possible, mois à venir non recréés.
 
 ---
 

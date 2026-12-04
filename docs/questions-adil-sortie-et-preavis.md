@@ -201,6 +201,52 @@ les questions suivantes sont posées sans citation.
     quittance doit-elle ne porter que le loyer dû au prorata, le surplus
     étant un trop-perçu ?
 
+## D. Régularisation définitive et solde du dépôt (questions du 2026-12-03)
+
+En immeuble collectif, quand une provision a été conservée, Briky propose
+d'abord une régularisation **provisoire** jusqu'à la date de fin du bail.
+La régularisation **définitive** se saisit ensuite comme le **solde du
+dépôt**, par un remboursement, une retenue, ou les deux. Briky la tient
+pour « faite » dès que ce solde est réglé. Texte (art. 22, al. 5) :
+« La régularisation définitive et la restitution du solde, déduction
+faite, le cas échéant, des sommes restant dues au bailleur et des sommes
+dont celui-ci pourrait être tenu en lieu et place du locataire, sont
+effectuées dans le mois qui suit l'approbation définitive des comptes de
+l'immeuble. Toutefois, les parties peuvent amiablement convenir de solder
+immédiatement l'ensemble des comptes. »
+
+25. **Solde entièrement remboursé, sans justificatif.**
+    Quand le bailleur rembourse tout le solde (rien n'est retenu), Briky
+    tient la régularisation définitive pour faite sans demander de
+    justificatif. Le bailleur doit-il quand même garder, ou communiquer
+    au locataire, le décompte établi d'après les comptes approuvés ?
+
+26. **Solde réglé avant l'approbation des comptes.**
+    Briky accepte un solde réglé alors qu'aucune date d'approbation des
+    comptes de l'immeuble n'est saisie. Il ne le refuse pas, mais affiche
+    un signalement qui invite à saisir cette date. Ce choix s'appuie sur la
+    phrase « les parties peuvent amiablement convenir de solder
+    immédiatement l'ensemble des comptes ». Un règlement anticipé, sans
+    accord écrit de solde immédiat, est-il valable ? Le bailleur peut-il
+    encore régulariser après l'approbation des comptes, dans un sens ou
+    dans l'autre ?
+
+27. **Charges dues au-delà de la provision.**
+    « Faite » ne concerne que le dépôt. Si la régularisation définitive
+    fait apparaître des charges dues supérieures à la provision conservée,
+    Briky ne l'enregistre pas : le bailleur doit saisir ce complément à
+    part, et aucun avertissement ne le lui rappelle pour l'instant. Comment le bailleur réclame-t-il ce complément à un
+    locataire parti, et dans quel délai ?
+
+28. **Motif et justificatif de la retenue sur le solde.**
+    Briky enregistre la retenue de régularisation définitive avec le motif
+    existant « Charges impayées ». Une aide indique le justificatif
+    attendu : le décompte de régularisation établi d'après les comptes
+    approuvés de l'immeuble. Briky accepte cependant tout document. Ce
+    motif et ce justificatif suffisent-ils à établir les « sommes restant
+    dues au bailleur » ? Faut-il joindre aussi les comptes approuvés
+    eux-mêmes ?
+
 ## Suivi
 
 Les réponses de l'ADIL seront reportées ici, puis dans `docs/backlog.md`

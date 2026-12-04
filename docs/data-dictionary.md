@@ -444,6 +444,21 @@ art. 25-8 (meublé). Calculs purs dans packages/core
     (déclaration, correction, annulation, réparation) horodate ses
     archivages d'échéances et la `declaree_le` d'une ligne insérée avec le
     **même instant** ;
+  - **D1 (i)**, décision du 2026-12-03, 14 h 58 : règle exacte
+    `archived_at >= declaree_le`, sans tolérance. Les préavis déclarés
+    avant le correctif (`e9fb964`) archivaient leurs échéances quelques
+    millisecondes avant d'écrire leur `declaree_le` : ces mois ne sont
+    donc pas recréés. Les requêtes 14 (archivages concernés) et 15 (mois
+    dus restés sans échéance, mois à venir compris) du script de contrôle
+    de production le vérifient, en lecture seule, avant chaque
+    déploiement ;
+  - **D2 (i)** : la réparation 1a (préavis manquant, sans ligne active) ne
+    recrée aucun mois à venir. Un mois à venir archivé reste alors sans
+    échéance active, et le job ne le génère pas : il est à recréer à la
+    main dans Finances s'il est dû ;
+  - **D3** (confirmé) : un mois archivé à la main **pendant** le préavis
+    (après sa déclaration) est recréé, plein et impayé, à l'annulation ou
+    au recul, puisqu'il redevient dû ;
   - **décision 15** : si un mois à remonter a un trop-perçu déjà
     remboursé (remboursement actif sur son paiement), l'action entière est
     **refusée (409)** — corriger d'abord le remboursement. Le statut d'une
@@ -643,9 +658,11 @@ message affiché, jamais d'erreur 500.
 Carte calculée « Sorties à régulariser » au tableau de bord
 (`GET /tableau-de-bord/sorties-a-regulariser`, décision 11.16, élargie et
 renommée au commit 8, `68997d2`) : une ligne par bail tant qu'une
-restitution est due OU qu'une régularisation des charges de sortie est à
-faire (`{ restitution, regularisationCharges, anomalie }`) ; une anomalie
-garde la ligne (date limite et message), jamais retirée en silence.
+restitution est due, qu'une régularisation des charges de sortie est à
+faire OU que le signalement Q2 est présent (depuis `ba69beb`, voir plus
+bas) (`{ restitution, regularisationCharges, signalementApprobation,
+anomalie }`) ; une anomalie garde la ligne (date limite et message),
+jamais retirée en silence.
 
 **Régularisation des charges de sortie** (`68997d2`, décisions de Jimmy
 du 2026-12-01) : champ `regularisationCharges` de `GET /baux/:id/sortie`,
@@ -669,6 +686,51 @@ sans tâche ni type :
   existant), au plus tard un mois après l'approbation des comptes, ou
   « Date d'approbation des comptes à saisir » ;
 - `faite` sinon (calculer le bilan suffit à fermer le signalement).
+
+**Passage à « faite » en immeuble collectif avec provision** (décisions de
+Jimmy du 2026-12-03, 16 h 42, et du 2026-12-04, 08 h 40 ; `ba69beb`) :
+l'état passe de `definitive_a_faire` à `faite` dès que le **solde du
+dépôt est réglé** (`situation.solde.dateReglement`). « Réglé » = cumul des
+remboursements et des retenues justifiées sur le solde ; une retenue au
+motif `provision_immeuble_collectif` n'entre pas dans ce cumul.
+- **Q1** : un solde entièrement remboursé, sans retenue, passe à
+  « faite » sans justificatif. C'est voulu.
+- **Q2** : un solde réglé **sans** date d'approbation des comptes saisie
+  est accepté, sans refus. La régularisation passe à « faite », avec un
+  signalement **non bloquant**, calculé et jamais stocké
+  (`signalementSoldeAvantApprobation`, packages/core) : « Solde du dépôt
+  réglé le JJ/MM/AAAA avant la saisie de la date d'approbation des comptes
+  de l'immeuble : saisissez cette date pour vérifier la régularisation
+  définitive. »
+  - **Conditions** : immeuble collectif, provision conservée > 0, pas de
+    solde immédiat convenu, solde réglé, aucune date d'approbation, et
+    régularisation à l'état `faite`.
+  - **Exposition** : champ `signalementApprobation` de
+    `GET /baux/:id/sortie` et de chaque ligne de la carte « Sorties à
+    régulariser ». La carte garde la ligne tant que la date n'est pas
+    saisie : elle est retirée par la saisie de la date ou par l'archivage
+    de la sortie.
+  - **Hors du signalement** : une date d'approbation saisie après coup,
+    même postérieure au règlement (cas non décidé, backlog).
+- **Q3** : « faite » ne concerne **que le dépôt**. Un complément dû par le
+  locataire au-delà de la provision s'enregistre à part ; l'avertissement
+  correspondant est au backlog.
+- **Q4** : la retenue de régularisation définitive utilise le motif
+  **existant** « Charges impayées » (`charges_impayees`). Il n'y a ni
+  nouvelle valeur d'énumération, ni migration. Le formulaire « Restituer
+  le dépôt » affiche, pour le **solde seulement**, le texte d'aide
+  `AIDE_RETENUE_REGULARISATION_DEFINITIVE`
+  (`apps/desktop/src/renderer/src/lib/textes-sortie-locataire.ts`) :
+  « Solde du dépôt (régularisation définitive des charges) : si cette
+  régularisation fait apparaître des charges dues par le locataire, vous
+  pouvez les retenir sur ce solde, dans sa limite, avec le motif
+  « Charges impayées ». Justificatif attendu : le décompte de
+  régularisation établi d'après les comptes approuvés de l'immeuble.
+  L'application accepte tout document : vérifiez qu'il justifie bien le
+  montant retenu. »
+
+Les questions Q1 à Q4 sont posées à l'ADIL
+(docs/questions-adil-sortie-et-preavis.md, section D).
 
 Garanties portées par la base (posées à la main dans la migration 0080) :
 aucune suppression ni vidage (triggers `BEFORE DELETE` et
@@ -1193,6 +1255,52 @@ routées par signe : positives (crédit) → section "Revenus à rapprocher"
 `parserReleveCsv`/`proposerRapprochements`/`suggererCategorie`
 (packages/core).
 
+**Rapprochement CSV : solde restant, verrou, réimport** (`b061529`,
+`cb9f9e8`, décisions du 2026-12-03 et du 2026-12-04) :
+- **Candidats** (`POST /paiements/rapprocher-csv`) : seules les échéances
+  non archivées `impaye` ou `partiel` de l'organisation sont candidates,
+  avec leur **solde restant** (montant dû − versements actifs). Un
+  candidat n'est proposé que si ce solde est égal **au centime** au
+  montant de la ligne, et si la date de la ligne est à
+  `TOLERANCE_JOURS_RAPPROCHEMENT` = **5 jours** au plus de la date
+  d'échéance, avant ou après (`proposerRapprochements`). Pour une
+  échéance partielle, l'écran affiche le solde à côté du montant dû
+  (« … € dû le … (solde restant … €) »).
+- **Verrou** : la confirmation est verrouillée par ligne du relevé
+  pendant l'envoi, et un seul versement est créé par confirmation. Il n'y
+  a pas de clé d'idempotence côté serveur (backlog).
+- **`reference_rapprochement`** : le versement créé porte le libellé de
+  la ligne, tel qu'affiché. Ce champ n'est **jamais renvoyé par l'API**,
+  par choix : c'est un libellé bancaire externe. Il sert seulement au
+  contrôle du réimport ci-dessous.
+- **Deux avertissements, jamais un refus** : la ligne reste proposée et
+  confirmable, car deux virements identiques restent possibles.
+  1. `lignes[].dejaRapprocheeLe` (`datesRapprochementAnterieur`) : un
+     versement **actif** de l'organisation porte une
+     `reference_rapprochement` égale au libellé de la ligne (espaces de
+     début et de fin retirés, casse comprise), à la même date et au même
+     montant au centime. Message : « Ligne déjà rapprochée le JJ/MM/AAAA
+     (même libellé, même date, même montant) : vérifiez qu'il ne s'agit
+     pas du même virement avant de la confirmer de nouveau. » La date
+     affichée est celle de la **création** du versement (`created_at`, à
+     Paris), la plus ancienne s'il y en a plusieurs. Pour un versement
+     repris à la bascule paiements → versements, ce serait la date de
+     reprise.
+  2. `propositions[].candidats[].versementSimilaireExistant`
+     (`candidatsAvecVersementSimilaire`) : l'échéance candidate a déjà un
+     versement actif du **même montant au centime**, daté à 5 jours au
+     plus de la ligne (même constante), avant ou après, **sans condition
+     de libellé**. Ce cas couvre un versement saisi à la main. Message :
+     « Un versement actif du même montant, daté à quelques jours près,
+     existe déjà sur cette échéance : vérifiez qu'il ne s'agit pas du même
+     virement avant de confirmer. »
+- **Masquage** : sur une ligne « déjà rapprochée », seul le premier
+  message s'affiche ; le second est masqué sur tous ses candidats.
+- **Limites connues** (docs/backlog.md) : un versement saisi sur une
+  **autre** échéance du même bail n'est pas signalé. Un loyer payé en
+  deux parts égales est signalé à tort. Deux lignes d'un même relevé
+  peuvent viser la même échéance.
+
 ## annexe1_saisie_manuelle (Module Charges et fiscalité, Étape 4, 2026-09-12)
 
 Calcul et affichage ligne par ligne de l'**Annexe 1** (2072-S-A1-SD, cadre
@@ -1638,7 +1746,11 @@ avec l'utilisateur avant tout code :
   IBAN/BIC, action `acces`, voir `AuditService`), jamais à la trace
   générale des créations/modifications/archivages des tables métier
   (exception : déclarations de remise du bail à la caution, voir
-  `journal_audit`).
+  `journal_audit`). **Auteur à la création** : `updated_by` est
+  renseigné dès la création d'un versement depuis `e541124`
+  (2026-12-03), et NULL hors contexte HTTP. Les versements créés avant
+  gardent un `updated_by` vide, sans reprise (décision du 2026-12-03) :
+  ce n'est pas une anomalie (docs/error-log.md).
 - **Trop-perçu à la résiliation** : `resilier()` calcule et expose le
   trop-perçu (`somme des versements actifs − nouveau montant proratisé`,
   si positif), mais ne crée **jamais** de ligne `remboursements`
@@ -2382,6 +2494,63 @@ n'est pas au plus tard la veille (Paris) : « La fin de période doit être au
 plus tard hier (JJ/MM/AAAA) : les versements et dépenses du jour peuvent
 encore être saisis. » Ordre : 404 d'appartenance → refus → calcul. Dates
 au format AAAA-MM-JJ strict (400 sinon).
+
+**Règle « pas de trou »** (`29ba202`, décisions du 2026-12-02). C'est une
+règle de cohérence de l'application, pas une interprétation de l'art. 23
+de la loi n° 89-462. Packages/core, `charges/periode-regularisation.ts` :
+- **premier bilan** d'un bail : il commence à n'importe quelle date à partir
+  du début du bail ;
+- **chaque bilan suivant** commence **exactement le lendemain** du dernier
+  bilan (celui qui finit le plus tard) ;
+- **un bilan placé avant le dernier** (avant le premier, ou dans un trou
+  ancien) est refusé : la régularisation antérieure se fait sur papier ;
+- **job anniversaire** (`periodeRegularisationAnnuelle`) : il reprend au
+  lendemain du dernier bilan, même si celui-ci date de plus d'un an (la
+  période dure alors plus d'un an ; prescription, voir docs/backlog.md).
+  Sans bilan, il ne commence jamais avant le début du bail ;
+- **fin de période bornée par `baux.date_fin`** seulement quand le bail
+  est en préavis, résilié ou archivé (`dateFinBornanteRegularisation`).
+  Cela vaut pour le job et pour le déclenchement manuel : le job borne sa
+  période à cette date, puis ne calcule plus rien. Les dépenses sont
+  rattachées au logement : au-delà de cette date, celles du bail suivant
+  seraient comptées. **Sur un bail actif**, `date_fin` est la fin du
+  contrat, reconduit tacitement : elle ne borne rien (choix (a) du
+  2026-12-02, comme le job des échéances). Même règle pour l'écran
+  Charges et la régularisation de sortie : une sortie restée active sur
+  un bail redevenu actif (préavis annulé) ne signale aucune
+  régularisation de sortie ;
+- **les bilans existants ne sont pas modifiés** : la règle ne vaut que
+  pour les nouveaux. La requête 12 du script de contrôle de production
+  (lecture seule) liste les bilans existants qui ne la respectent pas ; la
+  requête 13 contrôle leurs bornes par rapport aux dates du bail.
+
+Contrôle au point d'enregistrement
+(`TachesJobService.genererTacheRegularisationSiNecessaire`), seul chemin
+d'écriture d'un bilan, manuel et job, sous le verrou du bail : 409 avant
+tout calcul, 404 si le bail est introuvable. **Ordre des refus du
+déclenchement manuel** (`refusPeriodeRegularisationManuelle`) :
+1. date invalide (400) : « Date de début de période invalide : "…"
+   (attendu AAAA-MM-JJ). », ou de même pour la fin ;
+2. « La fin de période ne peut pas précéder le début de période. » ;
+3. « La fin de période ne peut pas dépasser la fin du bail (JJ/MM/AAAA) :
+   les charges du logement après cette date ne concernent plus ce bail. » ;
+4. « La fin de période doit être au plus tard hier (JJ/MM/AAAA) : les
+   versements et dépenses du jour peuvent encore être saisis. » (manuel
+   seulement) ;
+5. chevauchement : « Cette période chevauche le bilan déjà calculé du … au
+   …. Un nouveau bilan peut commencer le …, lendemain du dernier bilan
+   calculé. » ;
+6. trou ou bilan antérieur : « Cette période laisse un trou après le
+   dernier bilan calculé (du … au …) : un nouveau bilan doit commencer le
+   …, lendemain du dernier bilan calculé. », ou « Cette période précède le
+   dernier bilan calculé (du … au …) : un nouveau bilan doit commencer le
+   …, lendemain du dernier bilan calculé. » ; sans bilan : « Le premier
+   bilan ne peut pas commencer avant le début du bail (JJ/MM/AAAA). »
+
+Les étapes 2 à 6 répondent 409. Au point d'enregistrement
+(`refusContinuiteRegularisation`), le même ordre s'applique, sans
+l'étape 4. La règle s'applique bail par bail, pas logement par logement :
+le premier bilan d'un nouveau bail ne dépend pas des bilans de l'ancien.
 
 **Limite levée le 2026-11-28 (`7ecbca9`)** : contrôle et enregistrement
 (bilan et tâche) se font désormais sous la transaction du verrou du bail,

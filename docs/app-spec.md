@@ -155,13 +155,56 @@ suites » ; suivi : `docs/backlog.md`, « Petites suites ») :
     jamais enregistrée ; bouton « Restituer le dépôt » qui préremplit le
     formulaire de remboursement ; signalement « Régularisation des charges
     de sortie à faire (période du … au …) » ;
+  - section « Sortie du locataire » aussi pour un **bail archivé** dont la
+    sortie est active, ouverte par le lien « Ouvrir » de la carte : la
+    date d'approbation des comptes se saisit souvent après l'archivage ;
+  - montants nuls masqués (bail sans dépôt : aucune obligation à 0,00 €) ;
+  - immeuble collectif avec provision : la régularisation des charges de
+    sortie passe à « faite » dès que le **solde du dépôt** est réglé,
+    entièrement remboursé ou en partie retenu. « Faite » ne concerne que
+    le dépôt ; un complément dû au-delà de la provision s'enregistre à
+    part. Un solde réglé sans date d'approbation des comptes est accepté,
+    avec un signalement non bloquant dans la section et sur la carte
+    (« Solde du dépôt réglé le … avant la saisie de la date d'approbation
+    des comptes de l'immeuble : saisissez cette date pour vérifier la
+    régularisation définitive. »). Pour le solde seulement, le formulaire
+    « Restituer le dépôt » affiche une aide : retenue possible au motif
+    existant « Charges impayées », justificatif attendu = décompte établi
+    d'après les comptes approuvés. Texte exact et règles :
+    docs/data-dictionary.md, `bail_sortie` ;
   - remboursements visibles et archivables quel que soit le statut du
     bail, et depuis « Historique des baux ».
 - **Écran Charges** : période proposée du lendemain du dernier bilan à la
-  date de fin du bail (au plus tard hier) ; calcul refusé s'il chevauche un
-  bilan ou finit aujourd'hui ou plus tard ; bail présélectionné par le lien
+  date de fin du bail (au plus tard hier) ; bail présélectionné par le lien
   « Ouvrir l'écran Charges » ; baux archivés proposés s'ils ont une sortie
-  du locataire active.
+  du locataire active. Le calcul est refusé, dans cet ordre, si :
+  - une date est invalide (400) ;
+  - la fin précède le début ;
+  - la fin dépasse la date de fin d'un bail en préavis, résilié ou
+    archivé (jamais pour un bail actif, dont la date de fin est celle du
+    contrat reconduit) ;
+  - la fin est aujourd'hui ou plus tard ;
+  - la période chevauche un bilan ;
+  - la période ne commence pas exactement le lendemain du dernier bilan
+    (règle « pas de trou » : trou, ou bilan placé avant le dernier) ;
+  - sans bilan, elle commence avant le début du bail.
+
+  Messages exacts : docs/data-dictionary.md, Écran Charges. Le job
+  anniversaire reprend lui aussi au lendemain du dernier bilan.
+- **Import CSV (Finances)** : un candidat n'est proposé que si le **solde
+  restant** de l'échéance est égal au montant de la ligne, à 5 jours près
+  de sa date d'échéance ; le solde restant d'une échéance partielle est
+  affiché. Une confirmation est verrouillée pendant l'envoi : un
+  double-clic ne crée qu'un versement. Au réimport, deux avertissements,
+  jamais un refus : « Ligne déjà rapprochée le … » (même libellé, même
+  date, même montant) et, sur un candidat, « Un versement actif du même
+  montant, daté à quelques jours près, existe déjà sur cette échéance… »
+  (masqué si la ligne est déjà rapprochée). Détail :
+  docs/data-dictionary.md, rapprochement CSV.
+- **Préavis annulé ou reculé** : les mois à venir redevenus dus dont
+  l'échéance avait été archivée depuis la déclaration du préavis en cours
+  sont recréés (le dernier au prorata pour un recul). Détail :
+  docs/data-dictionary.md, `baux`, réalignement.
 - **Montants** : toute saisie de montant est contrôlée par le serveur
   (deux décimales au plus, bornes par champ), dont le message s'affiche
   dans le formulaire.

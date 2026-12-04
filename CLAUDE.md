@@ -92,6 +92,23 @@ de 03:55 à 04:10 (heure locale du poste, UTC en CI) : les jobs @Cron de
 backend, actifs dans le backend de test, modifieraient les données des
 tests (`apps/desktop/e2e/garde-fou-horaire-e2e.mjs`).
 
+Les arguments du lanceur passent tels quels à Playwright, sans shell :
+`pnpm test:e2e:desktop:clean --grep "Remise des clés"` ne lance que les
+tests visés. Les données de test sont créées par l'écran ou l'API ;
+`apps/desktop/e2e/base-e2e.ts` écrit directement dans la base jetable,
+**seulement** pour un état inatteignable autrement (préavis incohérent,
+valeur de l'IRL). Parcours couverts et limites connues : docs/backlog.md,
+« Tests d'interface du desktop ».
+
+**Règle de travail** : un test manuel à l'écran n'est demandé que si
+aucun test d'interface automatique ne couvre le changement. Chaque
+rapport de travail indique « couvert par l'e2e : oui/non ».
+
+Hachage des mots de passe : argon2 **0.45.2** depuis `1abb8cc` (0.45.1
+écrivait les paramètres de l'empreinte dans le mauvais ordre). Les
+empreintes écrites avant restent acceptées et ne sont pas réécrites
+(docs/error-log.md, [2026-12-03] argon2 0.45.1).
+
 Le Postgres de dev (`docker-compose.yml`) tourne sur le port 5433, pas 5432,
 pour ne jamais entrer en conflit avec un autre Postgres déjà présent sur la
 machine. La chaîne de connexion de repli (`DEFAULT_DEV_DATABASE_URL`,

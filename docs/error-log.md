@@ -33,6 +33,236 @@ Copier ce modèle pour chaque entrée, la plus récente en premier.
 
 ## Entrées
 
+### [2026-12-03] Rapprochement CSV confirmé deux fois par un double-clic
+
+**Symptôme** : dans Finances › Import CSV, un double-clic sur « Confirmer
+ce rapprochement » créait deux versements du même montant sur l'échéance,
+donc un trop-perçu.
+
+**Contexte** : chantier des tests d'interface du desktop, parcours 11
+(import d'un relevé CSV).
+
+**Cause** : le bouton n'était pas désactivé pendant l'envoi, et
+`POST /versements` n'a pas de clé d'idempotence : le serveur ne peut pas
+reconnaître une seconde requête identique.
+
+**Solution** (`b061529`) : la confirmation est verrouillée **par ligne du
+relevé** pendant l'envoi. Un état React désactive le bouton (« Enregistrement… »)
+et une référence bloque aussitôt un second appel arrivé avant le nouveau
+rendu. Le verrou est libéré au succès comme à l'erreur, pour permettre un
+nouvel essai. Une ligne de relevé est un seul mouvement d'argent : tous ses
+candidats sont bloqués ensemble. Le même commit affiche le solde restant
+d'une échéance partielle sur son candidat.
+
+**Test** : `apps/desktop/e2e/import-csv.spec.ts`, double-clic → un seul
+versement, vérifié par l'API. Le test était rouge avec les deux protections
+neutralisées ; chacune suffit seule.
+
+**Fichiers concernés** :
+`apps/desktop/src/renderer/src/finances/ImportCsvFusionneView.tsx`.
+
+**À surveiller** : la protection est côté écran seulement. La clé
+d'idempotence serveur reste au backlog (section « Tests d'interface du
+desktop »). Le réimport d'un relevé déjà rapproché est traité à part, par
+deux avertissements (`cb9f9e8`, docs/data-dictionary.md, rapprochement CSV).
+
+### [2026-12-03] Versement créé sans auteur (`updated_by` vide)
+
+**Symptôme** : un versement créé (saisie dans Finances, confirmation d'un
+rapprochement CSV) avait `updated_by` à NULL ; seule une annulation
+ultérieure écrivait un auteur.
+
+**Contexte** : parcours 11 des tests d'interface, constaté par l'API.
+
+**Cause** : `VersementsService.ajouter` n'écrivait pas `updatedBy` à
+l'insertion. Les colonnes d'audit n'étaient posées qu'aux modifications.
+L'oubli est général à la création : 59 insertions sur 64 dans
+apps/backend (relevé du 2026-12-03, voir docs/backlog.md).
+
+**Solution** (`e541124`) : `updated_by` = utilisateur courant
+(`RequestContextService`, même source que l'annulation), NULL hors
+contexte HTTP. Même transaction, même verrou du bail.
+
+**Test** : intégration (`annulation-versement-rembourse.integration.spec.ts`),
+auteur dans la réponse et en base.
+
+**Fichiers concernés** : `apps/backend/src/versements/versements.service.ts`.
+
+**À surveiller** : **les versements créés avant `e541124` gardent un
+`updated_by` vide** (aucune reprise, décision du 2026-12-03). Un auteur
+vide sur un ancien versement n'est donc pas une anomalie.
+
+### [2026-12-03] Loyer d'un mois à venir jamais recréé après l'annulation ou le recul d'un préavis (défaut B)
+
+**Symptôme** : après l'annulation d'un préavis (ou le recul de sa date de
+fin), un mois à venir dont l'échéance de loyer avait été archivée par la
+déclaration restait sans loyer, alors qu'il redevenait dû.
+
+**Contexte** : parcours 8 des tests d'interface (préavis).
+
+**Cause** : `planRealignementEcheances` ne créait les mois manquants que
+jusqu'au mois courant. Le job mensuel ne générait jamais ce mois : sa
+requête d'existence compte aussi les échéances **archivées** du mois.
+
+**Solution** (`e9fb964`, piste (b) et option (b) du 2026-12-03) :
+l'annulation et le recul recréent aussi les mois à venir redevenus dus qui
+ont une échéance archivée **depuis la déclaration du préavis en cours** et
+aucune active. Règle détaillée : docs/data-dictionary.md, `baux`,
+réalignement.
+
+**Test** : packages/core (`preavis.test.ts`) ; intégration
+(`preavis.integration.spec.ts`, `preavis-reparation.integration.spec.ts`) ;
+e2e parcours 8 (`preavis.spec.ts`), mois recréé à l'annulation, vu rouge
+sur une casse volontaire.
+
+**Fichiers concernés** : `packages/core/src/baux/preavis.ts`,
+`apps/backend/src/baux/preavis.service.ts`,
+`apps/desktop/src/renderer/src/lib/textes-preavis.ts`.
+
+**À surveiller** : les préavis déclarés **avant** le correctif sont
+exclus, car leurs archivages précèdent leur `declaree_le` de quelques
+millisecondes. Les requêtes 14 et 15 du script de contrôle de production
+le vérifient (lecture seule) ; elles ont rendu 0 ligne avant le
+déploiement du 2026-12-04. Une révision de loyer appliquée après la
+recréation ne met pas le mois recréé à jour (backlog).
+
+### [2026-12-03] argon2 0.45.1 : paramètres de l'empreinte dans le mauvais ordre
+
+**Symptôme** : aucun à l'usage. npm marque argon2 0.45.1 « deprecated :
+bug in hash encoding ».
+
+**Contexte** : montée de version vérifiée pendant le chantier des tests
+d'interface.
+
+**Cause** : argon2 0.45.1, utilisé depuis le premier commit, écrit les
+paramètres de l'empreinte dans l'ordre m,p,t au lieu de m,t,p, exigé par
+le format PHC. Le sel et le hash sont identiques d'une version à l'autre.
+Sources : notes de version node-argon2 0.45.2, PR #562, issue #559.
+
+**Solution** (`1abb8cc`, option (a) du 2026-12-03) : montée à `^0.45.2`.
+Aucune réécriture des empreintes existantes. Un essai croisé hors dépôt l'a
+montré : 0.45.2 vérifie les empreintes 0.45.1 et inversement, et un
+mauvais mot de passe est refusé dans les deux sens. La connexion n'est
+donc jamais bloquée, et un retour arrière à 0.45.1 reste sûr.
+
+**Test** : `apps/backend/src/auth/argon2-format.spec.ts`. Une nouvelle
+empreinte est en ordre m,t,p ; une empreinte figée au format 0.45.1 est
+acceptée par `argon2.verify` et `AuthService.validateUser`, et un mauvais
+mot de passe est refusé.
+
+**Fichiers concernés** : `apps/backend/package.json`, `pnpm-lock.yaml`.
+
+**À surveiller** : `needsRehash` ne signale pas l'ancien ordre. Les
+empreintes existantes le gardent jusqu'à un nouveau `pnpm seed:user`. Si
+un autre outil qu'argon2 pour Node devait un jour lire ces empreintes
+(vérificateur PHC strict), il faudrait les réécrire à la connexion
+(backlog).
+
+### [2026-12-03] « Impossible de charger l'état des lieux » sur tout bail sans état des lieux (défaut A)
+
+**Symptôme** : la fiche de tout bail sans état des lieux affichait
+« Impossible de charger l'état des lieux ». Le mobile avait le même
+défaut sur sa page d'état des lieux.
+
+**Contexte** : parcours 10 des tests d'interface (création d'un bail).
+
+**Cause** : `GET /etats-des-lieux?bailId=` renvoie `null` pour un bail
+sans état des lieux. NestJS répond alors 200 avec un corps **vide**, et
+`authenticatedFetch` appelait `response.json()`, qui lève une
+`SyntaxError`. Par ailleurs, l'appartenance du bail n'était contrôlée que
+par ricochet : un bail d'une autre organisation sans état des lieux
+répondait 200 `null`.
+
+**Solution** (`548c8c8`) : desktop et mobile-web lisent un 200 au corps
+vide comme `null`. Côté serveur, `findByBailId` contrôle d'abord le bail :
+404 « Bail introuvable », identique pour un bail inexistant ou d'une autre
+organisation. Effet de bord voulu : l'abonnement calendrier sans jeton
+n'affiche plus d'erreur.
+
+**Test** : tests unitaires de `authenticatedFetch` (desktop et mobile) ;
+intégration `etats-des-lieux-scoping.integration.spec.ts` ; e2e
+`creation-bail.spec.ts` (« Aucun état des lieux pour ce bail. », aucune
+alerte).
+
+**Fichiers concernés** :
+`apps/desktop/src/renderer/src/lib/authenticated-fetch.ts`,
+`apps/mobile-web/src/lib/authenticated-fetch.ts`,
+`apps/backend/src/etats-des-lieux/etats-des-lieux.service.ts`.
+
+**À surveiller** : toute route qui renvoie `null`. Un `bailId` qui n'est
+pas un UUID donne encore 500 au lieu de 400 (`ParseUUIDPipe` manquant,
+backlog).
+
+### [2026-12-02] Sortie du locataire introuvable à l'écran pour un bail archivé
+
+**Symptôme** : la sortie du locataire d'un bail archivé n'était visible
+sur aucun écran. Le lien « Ouvrir » de la carte « Sorties à régulariser »
+n'ouvrait que la section préavis. Or la date d'approbation des comptes de
+l'immeuble, qui fait courir le délai du solde du dépôt (loi n° 89-462,
+art. 22, al. 5), se saisit souvent après l'archivage.
+
+**Contexte** : parcours 5 et 6 des tests d'interface.
+
+**Cause** : `BailActuelTab` ne passe à `BailActuelDetail` qu'un bail en
+cours ou résilié. Le backend permet pourtant de modifier une sortie sur un
+bail archivé.
+
+**Solution** (`5a9e110`) : `SortieBailCible`, sur le modèle de
+`PreavisBailCible`, affiche la section « Sortie du locataire » du bail
+ciblé par `?bailId=` quand sa sortie est active. Couvre aussi un bail
+résilié remplacé par un nouveau bail.
+
+**Test** : e2e `sortie-archive.spec.ts`. Le bail archivé s'ouvre depuis
+la carte, la date d'approbation est saisie, et la date limite du solde
+s'affiche à l'écran et par l'API.
+
+**Fichiers concernés** :
+`apps/desktop/src/renderer/src/patrimoine/BailTabs.tsx`.
+
+### [2026-12-02] « Dépôt à restituer … : 0,00 € » sur un bail sans dépôt
+
+**Symptôme** : pour un bail sans dépôt de garantie, la section « Sortie
+du locataire » affichait une obligation de restitution de 0,00 €.
+
+**Contexte** : parcours 6 des tests d'interface.
+
+**Cause** : la section listait toutes les obligations, alors que la carte
+« Sorties à régulariser » filtre déjà les montants nuls
+(`obligationsEnAttente`, packages/core).
+
+**Solution** (`641be6d`) : `obligationsAAfficher`
+(`lib/textes-sortie-locataire.ts`) masque les montants nuls. Une
+obligation déjà réglée reste affichée (« restitué le … »), contrairement à
+la carte.
+
+**Test** : tests unitaires (`textes-sortie-locataire.test.ts`) ; e2e
+`carte-charges.spec.ts`, bail sans provisions ni dépôt.
+
+**Fichiers concernés** :
+`apps/desktop/src/renderer/src/lib/textes-sortie-locataire.ts`,
+`apps/desktop/src/renderer/src/patrimoine/SortieLocataireSection.tsx`.
+
+### [2026-12-02] Clé React manquante dans la liste des paiements
+
+**Symptôme** : React émettait « Each child in a list should have a unique
+"key" prop » à chaque affichage de la liste de Finances.
+
+**Contexte** : trouvé par la fixture des tests d'interface qui fait
+échouer un test sur toute erreur de console.
+
+**Cause** : dans `FinancesListView`, le fragment qui regroupe la ligne
+d'un paiement et son panneau de versements n'avait pas de clé ; les clés
+étaient posées sur les `<tr>` intérieurs.
+
+**Solution** (`4a4fbcd`) : clé déplacée sur un `Fragment`. Aucun
+changement de comportement.
+
+**Test** : tout parcours e2e qui affiche Finances (`encaissement.spec.ts`
+notamment) échoue sur une erreur de console (`apps/desktop/e2e/fixtures.ts`).
+
+**Fichiers concernés** :
+`apps/desktop/src/renderer/src/finances/FinancesListView.tsx`.
+
 ### [2026-11-29] Bail en préavis sans date de fin : le job des échéances le saute chaque mois
 
 **Symptôme** : pour un bail au statut `preavis` dont `baux.date_fin` est
