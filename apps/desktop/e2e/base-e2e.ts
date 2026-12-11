@@ -42,6 +42,55 @@ export async function forcerDepotBailEnBase(bailId: string, depotGarantie: strin
   expect(lignes.map((ligne) => ligne["id"] as string), "une seule ligne modifiée, le bail visé").toEqual([bailId]);
 }
 
+// Indices d'une révision de loyer (lot B, 2026-12-11) : même source
+// injoignable que fournirIrlEnBase (plus bas). Date de publication au JO fournie, et
+// vérification INSEE « maintenant » (sans elle, le job n'ose choisir aucun
+// indice). Même règle que la synchronisation : une valeur connue n'est
+// jamais réécrite, seule une date de publication vide est complétée.
+export async function fournirIndicesRevisionEnBase(
+  trimestre: number,
+  indices: { annee: number; valeur: string; datePublication: string }[]
+): Promise<void> {
+  for (const indice of indices) {
+    await avecBaseE2e(
+      (sql) => sql`INSERT INTO indices_irl (id, annee, trimestre, valeur, date_publication, date_derniere_verification)
+        VALUES (gen_random_uuid(), ${indice.annee}, ${trimestre}, ${indice.valeur}, ${indice.datePublication}, now())
+        ON CONFLICT (annee, trimestre) DO UPDATE
+          SET date_publication = COALESCE(indices_irl.date_publication, EXCLUDED.date_publication),
+              date_derniere_verification = now()`
+    );
+  }
+}
+
+// Modèle de courrier « revision_loyer » : posé hors de l'application par un
+// script (apps/backend/scripts/seed-modele-revision-loyer.ts), aucune API ni
+// aucun écran ne le crée ; sans lui, appliquer une révision échoue (404).
+// Texte court de test, rattaché à l'organisation de la SCI donnée ; un
+// modèle déjà présent n'est pas réécrit (code unique).
+export async function fournirModeleRevisionLoyerEnBase(sciId: string): Promise<void> {
+  await avecBaseE2e(
+    (sql) => sql`INSERT INTO modele_courrier (id, code, nom, canal, objet, corps, variables_requises, organisation_id)
+      SELECT gen_random_uuid(), 'revision_loyer', 'Révision annuelle du loyer (e2e)', 'email',
+        'Révision de votre loyer — {{libelleBien}}',
+        'Bonjour {{nomLocataire}}, nouveau loyer pour {{libelleBien}} : {{loyerApres}} € (au lieu de {{loyerAvant}} €) à compter du {{dateEffet}}.',
+        ${JSON.stringify(["nomLocataire", "libelleBien", "loyerAvant", "loyerApres", "dateEffet"])}::jsonb,
+        organisation_id
+      FROM organisation_sci WHERE sci_id = ${sciId} AND date_fin IS NULL
+      ON CONFLICT (code) DO NOTHING`
+  );
+}
+
+// Tâche de révision dont la limite d'un an est passée : état atteint
+// seulement en laissant passer le temps (le job ne crée jamais de tâche pour
+// un anniversaire de plus d'un an). La date convenue de LA tâche visée est
+// reculée ; une seule ligne modifiée.
+export async function reculerDateConvenueTacheEnBase(tacheId: string, dateConvenue: string): Promise<void> {
+  const lignes = await avecBaseE2e(
+    (sql) => sql`UPDATE tache SET date_echeance = ${dateConvenue} WHERE id = ${tacheId} AND type = 'revision_loyer' RETURNING id`
+  );
+  expect(lignes.map((ligne) => ligne["id"] as string), "une seule ligne modifiée, la tâche visée").toEqual([tacheId]);
+}
+
 // Valeur de l'IRL : la table n'est alimentée que par le job quotidien, qui
 // l'interroge sur l'API de l'INSEE — injoignable depuis les tests (seuls le
 // renderer et le backend de test sont joignables). Sans valeur récente, la

@@ -7,7 +7,9 @@ const LABELS: Record<AlerteType, string> = {
   document_expire_proche: "Document bientôt expiré",
   entretien_equipement: "Entretien d'équipement",
   impaye: "Impayé",
-  sinistre_stagnation: "Dossier sinistre sans mouvement"
+  sinistre_stagnation: "Dossier sinistre sans mouvement",
+  revision_loyer_limite_proche: "Révision du loyer : limite proche",
+  revision_loyer_prescrite: "Révision du loyer prescrite"
 };
 
 // Vue minimale pour ce module (docs/backlog.md, Module 6 : "action traiter

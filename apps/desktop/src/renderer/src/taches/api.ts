@@ -1,4 +1,5 @@
 import { authenticatedFetch, authenticatedFetchBlob } from "../lib/authenticated-fetch";
+import type { ContexteRevision } from "../lib/textes-revision-loyer";
 
 export type TacheType =
   | "impaye"
@@ -63,11 +64,17 @@ export function marquerTacheAnnulee(id: string): Promise<Tache> {
 // Action dédiée pour une tâche type='revision_loyer' — jamais marquerFait,
 // le montant proposé par le job doit pouvoir être ajusté avant application
 // (apps/backend/src/taches/taches.service.ts, appliquerRevision).
-export function appliquerRevisionTache(id: string, nouveauLoyerValide: string): Promise<Tache> {
+export function appliquerRevisionTache(id: string, nouveauLoyerValide: string, dateDemande: string): Promise<Tache> {
   return authenticatedFetch<Tache>(`/taches/${id}/appliquer-revision`, {
     method: "PATCH",
-    body: JSON.stringify({ nouveauLoyerValide })
+    body: JSON.stringify({ nouveauLoyerValide, dateDemande })
   });
+}
+
+// Lot B3 : date convenue, limite d'un an et classe DPE du logement, pour
+// prévenir sur la carte avant l'envoi (TachesService.contexteRevision).
+export function lireContexteRevision(id: string): Promise<ContexteRevision> {
+  return authenticatedFetch<ContexteRevision>(`/taches/${id}/contexte-revision`);
 }
 
 // Forme de tache.metadata pour type='revision_loyer', posée par

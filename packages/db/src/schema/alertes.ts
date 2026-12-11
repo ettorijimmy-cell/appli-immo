@@ -12,7 +12,12 @@ export const alerteTypeEnum = pgEnum("alerte_type", [
   // une durée écoulée depuis le dernier changement de statut, pas un état
   // binaire — même mécanique que entretien_equipement (date cible calculée
   // depuis une ancre + un intervalle, voir regles-alertes.ts).
-  "sinistre_stagnation"
+  "sinistre_stagnation",
+  // Lot B3 des textes légaux (2026-12-11, décision 4 de 10 h 47) :
+  // révision du loyer, limite d'un an (art. 7-1 al. 2, art. 17-1 I).
+  // entite_id = bail. Jamais de tâche dérivée (décision 1 de 10 h 31).
+  "revision_loyer_limite_proche",
+  "revision_loyer_prescrite"
 ]);
 
 // 'resolue' : fermée automatiquement par le job quand la condition

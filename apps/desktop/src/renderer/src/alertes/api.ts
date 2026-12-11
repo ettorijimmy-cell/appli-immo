@@ -6,7 +6,10 @@ export type AlerteType =
   | "document_expire_proche"
   | "entretien_equipement"
   | "impaye"
-  | "sinistre_stagnation";
+  | "sinistre_stagnation"
+  // Lot B3 (2026-12-11) : limite d'un an de la révision du loyer.
+  | "revision_loyer_limite_proche"
+  | "revision_loyer_prescrite";
 export type AlerteStatut = "active" | "traitee" | "ignoree" | "resolue";
 
 export interface Alerte {

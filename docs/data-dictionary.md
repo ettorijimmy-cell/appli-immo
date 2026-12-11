@@ -1933,8 +1933,8 @@ fiche locataire du desktop) et imprimé dans l'acte de cautionnement
 ## alertes
 | Champ | Type | Description |
 |---|---|---|
-| type | enum | `bail_fin_proche` \| `document_expire` \| `document_expire_proche` \| `entretien_equipement` \| `impaye` \| `sinistre_stagnation` (voir section `sinistre` ci-dessous) |
-| entite_id | uuid | Id de la ligne concernée — la table cible se déduit de `type` (bail pour bail_fin_proche, paiement pour impaye, document pour document_expire(_proche), equipement pour entretien_equipement, sinistre pour sinistre_stagnation). Pas de FK possible (cibles différentes selon le type), même principe que `documents.entite_id` |
+| type | enum | `bail_fin_proche` \| `document_expire` \| `document_expire_proche` \| `entretien_equipement` \| `impaye` \| `sinistre_stagnation` (voir section `sinistre` ci-dessous) \| `revision_loyer_limite_proche` \| `revision_loyer_prescrite` (migration 0082, lot B3 du 2026-12-11, voir section « Révision de loyer » : jamais de tâche dérivée, délai de 60 jours fixe, non configurable) |
+| entite_id | uuid | Id de la ligne concernée — la table cible se déduit de `type` (bail pour bail_fin_proche et les deux alertes de révision, paiement pour impaye, document pour document_expire(_proche), equipement pour entretien_equipement, sinistre pour sinistre_stagnation). Pas de FK possible (cibles différentes selon le type), même principe que `documents.entite_id` |
 | statut | enum | `active` \| `traitee` \| `ignoree` \| `resolue` — voir cycle de vie ci-dessous |
 | message | text | Résumé lisible, généré à la création de l'alerte |
 | date_reference | date | Date métier à laquelle l'alerte se rapporte (`date_fin` du bail, `date_expiration` du document, prochaine date d'entretien calculée, `date_echeance` du paiement en retard, ou `date_changement_statut` du sinistre) |
@@ -2369,6 +2369,57 @@ dédiée, **pas `marquerFait`** : le montant proposé par le job doit pouvoir
    actuellement bloquée sur la vérification Google OAuth — l'envoi Gmail
    lui-même est hors périmètre de cette étape, `TODO` explicite laissé à
    l'endroit exact où il sera branché).
+
+**Lot B3 du 2026-12-11 (décisions de Jimmy de 10 h 47, loi n° 89-462,
+art. 7-1 al. 2 et art. 17-1)** — `appliquerRevision(id, nouveauLoyerValide,
+dateDemande)` ; `dateDemande` = date de la demande au locataire,
+**aujourd'hui (Paris) par défaut** (DTO : facultative, AAAA-MM-JJ
+stricte ; `null` reçu en JSON vaut absente). Avant toute écriture, dans
+cet ordre :
+- demande datée dans le futur → 400 `MESSAGE_DEMANDE_REVISION_FUTURE` ;
+- demande antérieure à la date de début du bail (décision 2 de 11 h 42,
+  faute de frappe) → 400 `messageRefusDemandeAvantDebutBail` (le jour du
+  début est accepté) ;
+- logement classé F ou G (`appartements.classe_dpe`, art. 17-1 III) →
+  409 `MESSAGE_REVISION_INTERDITE_DPE` ;
+- demande **postérieure** à la limite (date convenue + un an) → 409
+  `messageRefusRevisionTardive` (une demande le jour de la limite passe) ;
+- ligne `revision_loyer` du bail avec `date_effet` postérieure à la date
+  convenue de la tâche (révision plus récente) → 409
+  `messageRefusRevisionPlusRecente`.
+Puis `revision_loyer.date_effet` = **la plus tardive de la date convenue et
+de la date de la demande** (`dateEffetRevision`, art. 17-1 I al. 4 : pas
+d'effet rétroactif) ; `tache.date_echeance` reste la date convenue
+(anniversaire). La date de la demande elle-même n'est pas conservée à
+part (seule la date d'effet l'est). Messages exacts : packages/core,
+`regles-revision-loyer.ts` et `choix-indices-revision.ts`, réutilisés tels
+quels par la carte Tâches du desktop (`lib/textes-revision-loyer.ts`,
+`CarteRevisionLoyer.tsx`) qui prévient avant l'envoi : date d'effet,
+refus (bouton désactivé), avertissements « DPE non renseigné » (sans
+blocage) et « limite dans moins de 60 jours ». Contexte de la carte :
+`GET /taches/:id/contexte-revision` → `{ dateConvenue, dateLimite,
+dateDebutBail, classeDpe }`.
+
+**Alertes de la limite d'un an (lot B3, décision 4)** —
+`AlertesJobService`, packages/core `etatAlertesRevisionLoyer`, pour chaque
+bail `actif` avec clause d'indexation et logement pas classé F ou G
+(entite_id = bail), **sans dépendre des indices IRL** :
+- `revision_loyer_limite_proche` : dernière date convenue non traitée dont
+  la limite tombe dans les 60 jours (limite incluse ; le jour d'un nouvel
+  anniversaire, c'est encore le précédent, demandable ce jour-là) ;
+  `date_reference` = limite ;
+- `revision_loyer_prescrite` : date convenue précédant le dernier
+  anniversaire, non traitée, limite passée ; fausse le jour même de
+  l'anniversaire, qui sépare deux occurrences pour le moteur d'alertes.
+  **Seulement pour une date convenue postérieure ou égale au jour de la
+  saisie du bail dans Briky** (`baux.created_at`, date de Paris ; décision 1
+  de Jimmy du 2026-12-11 11 h 42) : une date convenue antérieure a pu être
+  révisée hors de Briky, rien ne permet d'affirmer qu'elle est prescrite.
+  « Limite proche » et la tâche de rattrapage n'ont pas cette restriction.
+Une date convenue est « traitée » si une tâche `revision_loyer` de cette
+date est `en_cours`, `fait` ou `annulee` (renonciation), ou si une ligne
+`revision_loyer` sans tâche porte cette `date_effet`. Jamais de tâche
+dérivée (`genererTachesDepuisAlertes` les ignore).
 
 ## revision_loyer
 | Champ | Type | Description |

@@ -61,7 +61,16 @@ export class TachesController {
   // montant proposé doit pouvoir être ajusté avant application.
   @Patch(":id/appliquer-revision")
   appliquerRevision(@Param("id") id: string, @Body() dto: AppliquerRevisionDto) {
-    return this.tachesService.appliquerRevision(id, dto.nouveauLoyerValide);
+    // `dateDemande: null` reçu en JSON vaut « absente » : aujourd'hui par
+    // défaut, comme undefined (jamais une erreur 500).
+    return this.tachesService.appliquerRevision(id, dto.nouveauLoyerValide, dto.dateDemande ?? undefined);
+  }
+
+  // Lot B3 : date convenue, limite d'un an et classe DPE, pour la carte
+  // Tâches (avertissements avant application).
+  @Get(":id/contexte-revision")
+  contexteRevision(@Param("id") id: string) {
+    return this.tachesService.contexteRevision(id);
   }
 
   // Action générique (Module Tâches, Étape 3 — intégration Gmail,

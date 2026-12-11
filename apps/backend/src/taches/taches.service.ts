@@ -1,5 +1,17 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { formaterListeNoms, resoudreModeleCourrier, type ResultatClassification } from "core";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  dateEffetRevision,
+  dateLimiteRevision,
+  formaterListeNoms,
+  MESSAGE_DEMANDE_REVISION_FUTURE,
+  MESSAGE_REVISION_INTERDITE_DPE,
+  messageRefusRevisionPlusRecente,
+  messageRefusDemandeAvantDebutBail,
+  messageRefusRevisionTardive,
+  resoudreModeleCourrier,
+  revisionInterditeParDpe,
+  type ResultatClassification
+} from "core";
 import {
   appartements,
   bailLocataires,
@@ -13,7 +25,8 @@ import {
   tache,
   type Database
 } from "db";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import type { PieceJointeEmail } from "../messagerie/smtp-envoi.service";
@@ -108,15 +121,45 @@ export class TachesService {
   }
 
   /**
+   * Contexte de la carte Tâches pour une révision (lot B3) : date convenue,
+   * limite d'un an, classe DPE du logement (null = inconnue →
+   * avertissement « renseignez le DPE », sans blocage).
+   */
+  async contexteRevision(
+    id: string
+  ): Promise<{ dateConvenue: string; dateLimite: string; dateDebutBail: string; classeDpe: string | null }> {
+    const tacheRow = await this.resoudreTacheAvecAppartenance(id);
+    if (tacheRow.type !== "revision_loyer" || !tacheRow.bailId || !tacheRow.dateEcheance) {
+      throw new BadRequestException("Cette action n'est disponible que pour une tâche de type 'revision_loyer'.");
+    }
+    const [ligne] = await this.db
+      .select({ classeDpe: appartements.classeDpe, dateDebut: baux.dateDebut })
+      .from(baux)
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
+      .where(eq(baux.id, tacheRow.bailId))
+      .limit(1);
+    if (!ligne) {
+      throw new NotFoundException("Bail introuvable");
+    }
+    return {
+      dateConvenue: tacheRow.dateEcheance,
+      dateLimite: dateLimiteRevision(tacheRow.dateEcheance),
+      dateDebutBail: ligne.dateDebut,
+      classeDpe: ligne.classeDpe
+    };
+  }
+
+  /**
    * Action dédiée, pas `marquerFait` seul : le montant proposé par le job
    * doit pouvoir être ajusté avant application, jamais appliqué
    * automatiquement (Module Tâches, Étape 5, docs/backlog.md). Crée
    * l'historique (revision_loyer), met à jour le loyer courant du bail,
    * résout la notification à partir du vrai modèle de courrier, et passe
    * la tâche à `en_cours` — jamais `fait` directement, l'envoi Gmail restant
-   * hors périmètre de cette étape.
+   * hors périmètre de cette étape. Lot B3 : date de la demande, refus et
+   * date d'effet, voir docs/data-dictionary.md, « Révision de loyer ».
    */
-  async appliquerRevision(id: string, nouveauLoyerValide: string) {
+  async appliquerRevision(id: string, nouveauLoyerValide: string, dateDemande: string = dateDuJourParis()) {
     // Contrôle d'appartenance AVANT toute résolution de bail/notification
     // (Priorité 1, Catégorie C, chantier scoping multi-organisation,
     // 2026-09-18) : sans lui, cette méthode réécrivait le loyer réel d'un
@@ -152,7 +195,44 @@ export class TachesService {
       throw new NotFoundException("Bien introuvable");
     }
 
-    const dateEffet = tacheRow.dateEcheance;
+    // Lot B3 (décisions de Jimmy du 2026-12-11 10 h 47). La date convenue
+    // (anniversaire) reste la date d'échéance de la tâche.
+    const dateConvenue = tacheRow.dateEcheance;
+    if (dateDemande > dateDuJourParis()) {
+      throw new BadRequestException(MESSAGE_DEMANDE_REVISION_FUTURE);
+    }
+    // Décision 2 de 11 h 42 : borne basse, la date de début du bail.
+    const refusAvantDebut = messageRefusDemandeAvantDebutBail(bail.dateDebut, dateDemande);
+    if (refusAvantDebut) {
+      throw new BadRequestException(refusAvantDebut);
+    }
+    // Décision 6 (art. 17-1 III) : logement classé F ou G → refus.
+    if (revisionInterditeParDpe(appartement.classeDpe)) {
+      throw new ConflictException(MESSAGE_REVISION_INTERDITE_DPE);
+    }
+    // Décision 3 (art. 17-1 I al. 3, art. 7-1 al. 2) : refus si la demande
+    // est postérieure à la limite d'un an.
+    const refusTardif = messageRefusRevisionTardive(dateConvenue, dateDemande);
+    if (refusTardif) {
+      throw new ConflictException(refusTardif);
+    }
+    // Décision 5 : refus si une révision plus récente est déjà appliquée
+    // (effet après la date convenue de cette tâche). Une révision de
+    // l'année précédente demandée tard a un effet au plus tard à cette
+    // date convenue (limite d'un an), donc ne bloque jamais.
+    const [plusRecente] = await this.db
+      .select({ dateEffet: revisionLoyer.dateEffet })
+      .from(revisionLoyer)
+      .where(and(eq(revisionLoyer.bailId, bail.id), gt(revisionLoyer.dateEffet, dateConvenue)))
+      .orderBy(desc(revisionLoyer.dateEffet))
+      .limit(1);
+    if (plusRecente) {
+      throw new ConflictException(messageRefusRevisionPlusRecente(plusRecente.dateEffet));
+    }
+
+    // Décision 2 (art. 17-1 I al. 4, « prend effet à compter de sa
+    // demande ») : pas d'effet rétroactif.
+    const dateEffet = dateEffetRevision(dateConvenue, dateDemande);
     const loyerAvant = bail.loyerMensuel;
 
     // Historique complet : jamais de update() prévu sur revision_loyer,

@@ -7,7 +7,11 @@ const LABELS: Record<AlerteType, string> = {
   document_expire_proche: "Document bientôt expiré",
   entretien_equipement: "Entretien d'équipement",
   impaye: "Impayé",
-  sinistre_stagnation: "Dossier sinistre sans mouvement"
+  sinistre_stagnation: "Dossier sinistre sans mouvement",
+  // Délai fixé à 60 jours (décision de Jimmy du 2026-12-11) : jamais listé
+  // comme seuil configurable, libellé présent pour l'exhaustivité.
+  revision_loyer_limite_proche: "Révision du loyer : limite proche",
+  revision_loyer_prescrite: "Révision du loyer prescrite"
 };
 
 export function ParametresAlertesView(): React.JSX.Element {

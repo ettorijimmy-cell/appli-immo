@@ -11,10 +11,27 @@ import {
   calculerBornesMoisCalendaire,
   calculerProchaineDateEntretien,
   calculerStatutDocument,
-  echeanceRecurrenteAGenerer
+  echeanceRecurrenteAGenerer,
+  etatAlertesRevisionLoyer,
+  messageAlerteLimiteRevision,
+  messageAlerteRevisionPrescrite,
+  revisionInterditeParDpe
 } from "core";
-import { alertes, baux, documents, equipements, mettreAJourAvecAudit, paiements, sinistre, type Database } from "db";
-import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import {
+  alertes,
+  appartements,
+  baux,
+  documents,
+  equipements,
+  mettreAJourAvecAudit,
+  paiements,
+  revisionLoyer,
+  sinistre,
+  tache,
+  type Database
+} from "db";
+import { and, desc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { AlertesConfigService } from "./alertes-config.service";
@@ -160,6 +177,7 @@ export class AlertesJobService {
     await this.genererAlertesEntretienEquipement(dateReference);
     await this.genererAlertesImpaye(dateReference);
     await this.genererAlertesSinistreStagnation(dateReference);
+    await this.genererAlertesRevisionLoyer(dateReference);
   }
 
   /**
@@ -374,6 +392,82 @@ export class AlertesJobService {
         conditionActuelle: condition,
         dateReference: dateChangementStatutIso,
         message: `Le sinistre (${ligne.type}) n'a pas changé de statut (${ligne.statut}) depuis le ${dateChangementStatutIso} (seuil ${seuil} j).`
+      });
+    }
+  }
+
+  /**
+   * Lot B3 des textes légaux (décision 4 de Jimmy, 2026-12-11 10 h 47) :
+   * « limite proche » 60 jours avant la limite d'un an d'une révision non
+   * appliquée, et « révision prescrite » pour un anniversaire manqué
+   * (art. 7-1, al. 2 ; art. 17-1, I). Règles : packages/core,
+   * etatAlertesRevisionLoyer — indépendantes des indices IRL. Bail concerné :
+   * actif (même périmètre que la tâche de révision), avec clause
+   * d'indexation (trimestre de référence), logement pas classé F ou G
+   * (aucune révision possible, art. 17-1 III). Tous les baux sont parcourus
+   * pour refermer une alerte devenue sans objet. Jamais de tâche dérivée.
+   */
+  private async genererAlertesRevisionLoyer(dateReference: string): Promise<void> {
+    const tousLesBaux = await this.db
+      .select({
+        id: baux.id,
+        statut: baux.statut,
+        dateDebut: baux.dateDebut,
+        createdAt: baux.createdAt,
+        trimestreReferenceRevision: baux.trimestreReferenceRevision,
+        classeDpe: appartements.classeDpe
+      })
+      .from(baux)
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId));
+
+    // Anniversaires traités : tâche de révision appliquée (en cours, faite)
+    // ou annulée (renonciation), et révision enregistrée sans tâche à sa
+    // date d'effet (historique antérieur aux tâches).
+    const tachesTraitees = await this.db
+      .select({ bailId: tache.bailId, dateEcheance: tache.dateEcheance })
+      .from(tache)
+      .where(and(eq(tache.type, "revision_loyer"), inArray(tache.statut, ["en_cours", "fait", "annulee"])));
+    const revisionsSansTache = await this.db
+      .select({ bailId: revisionLoyer.bailId, dateEffet: revisionLoyer.dateEffet })
+      .from(revisionLoyer)
+      .where(isNull(revisionLoyer.tacheId));
+    const traitesParBail = new Map<string, string[]>();
+    const ajouter = (bailId: string | null, date: string | null) => {
+      if (!bailId || !date) return;
+      traitesParBail.set(bailId, [...(traitesParBail.get(bailId) ?? []), date]);
+    };
+    tachesTraitees.forEach((t) => ajouter(t.bailId, t.dateEcheance));
+    revisionsSansTache.forEach((r) => ajouter(r.bailId, r.dateEffet));
+
+    for (const bail of tousLesBaux) {
+      const concerne =
+        bail.statut === "actif" && bail.trimestreReferenceRevision !== null && !revisionInterditeParDpe(bail.classeDpe);
+      const etat = concerne
+        ? etatAlertesRevisionLoyer({
+            dateDebut: bail.dateDebut,
+            // Décision 1 de 11 h 42 : jour de la saisie du bail dans
+            // Briky, heure de Paris.
+            dateSaisieBail: dateDuJourParis(bail.createdAt),
+            dateReference,
+            anniversairesTraites: traitesParBail.get(bail.id) ?? []
+          })
+        : { limiteProche: null, prescrite: null };
+
+      await this.synchroniserAlerte({
+        type: "revision_loyer_limite_proche",
+        entiteId: bail.id,
+        conditionActuelle: etat.limiteProche !== null,
+        dateReference: etat.limiteProche?.dateLimite ?? dateReference,
+        message: etat.limiteProche
+          ? messageAlerteLimiteRevision(etat.limiteProche.dateConvenue, etat.limiteProche.dateLimite)
+          : ""
+      });
+      await this.synchroniserAlerte({
+        type: "revision_loyer_prescrite",
+        entiteId: bail.id,
+        conditionActuelle: etat.prescrite !== null,
+        dateReference: etat.prescrite?.dateLimite ?? dateReference,
+        message: etat.prescrite ? messageAlerteRevisionPrescrite(etat.prescrite.dateConvenue, etat.prescrite.dateLimite) : ""
       });
     }
   }

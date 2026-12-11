@@ -128,6 +128,12 @@ export class TachesJobService {
       if (alerte.type === "bail_fin_proche" || alerte.type === "document_expire_proche") {
         continue;
       }
+      // Alertes de révision (lot B3, 2026-12-11) : jamais de tâche dérivée.
+      // La tâche de révision vient du job planifié ; un anniversaire
+      // prescrit n'a jamais de tâche (décision 1 de 10 h 31).
+      if (alerte.type === "revision_loyer_limite_proche" || alerte.type === "revision_loyer_prescrite") {
+        continue;
+      }
 
       // Idempotence : ne jamais créer une deuxième tâche active pour la
       // même alerte source — même principe de vérification préalable que
@@ -728,6 +734,8 @@ export class TachesJobService {
     switch (alerte.type) {
       case "bail_fin_proche":
       case "document_expire_proche":
+      case "revision_loyer_limite_proche":
+      case "revision_loyer_prescrite":
         return null;
       case "impaye": {
         const [paiement] = await this.db

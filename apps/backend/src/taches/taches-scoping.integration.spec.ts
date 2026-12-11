@@ -505,7 +505,11 @@ describe("TachesService.appliquerRevision / envoyerNotification — contrôle d'
 
   describe("appliquerRevision", () => {
     it("réussit normalement quand la tâche appartient à l'organisation appelante", async () => {
-      const resultat = await contexteOrgA(() => tachesService.appliquerRevision(orgA.tacheRevisionId, "810.00"));
+      // Date de la demande explicite (lot B3) : la tâche date de 1999, une
+      // demande « aujourd'hui » dépasserait la limite d'un an.
+      const resultat = await contexteOrgA(() =>
+        tachesService.appliquerRevision(orgA.tacheRevisionId, "810.00", "1999-06-15")
+      );
       expect(resultat.statut).toBe("en_cours");
     });
 
@@ -529,7 +533,7 @@ describe("TachesService.appliquerRevision / envoyerNotification — contrôle d'
 
     it("hors contexte HTTP (organisationId absent), le contrôle est ignoré — comportement préexistant préservé", async () => {
       const resultat = await requestContextService.executerAvecContexte({ utilisateurId: orgA.userId }, () =>
-        tachesService.appliquerRevision(orgA.tacheRevisionId, "810.00")
+        tachesService.appliquerRevision(orgA.tacheRevisionId, "810.00", "1999-06-15")
       );
       expect(resultat.statut).toBe("en_cours");
     });

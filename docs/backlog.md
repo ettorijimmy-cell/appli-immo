@@ -2208,6 +2208,7 @@ d'intégration et mobile-web.
 | Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
 | Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
 | Plafond du dépôt de garantie | `plafond-depot.spec.ts` | plafond indiqué sous le champ (vide, meublé, sans loyer), refus du serveur affiché à la création, égalité acceptée ; ancien bail actif au-delà du plafond signalé sur sa fiche, dépôt, type et date de début verrouillés, le reste modifiable |
+| Révision de loyer (carte Tâches) | `revision-loyer.spec.ts` | tâche créée par le vrai job (rattrapage, indices publiés fournis en base) ; demande aujourd'hui par défaut, date d'effet à la demande ou à la date convenue, DPE inconnu signalé sans blocage, révision appliquée (loyer, notification) ; limite d'un an dépassée refusée, demande le jour de la limite acceptée ; logement classé G refusé. Écritures directes en base (base-e2e.ts) : indices et vérification INSEE, modèle de courrier `revision_loyer` (posé seulement par un script), tâche dont la date convenue est reculée (le temps qui passe) |
 
 Toute erreur de console ou exception de page fait échouer un test
 (`fixtures.ts`), sauf les erreurs attendues, déclarées par test.
@@ -2600,11 +2601,49 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
       manuel entre minuit et 2 h ;
     - baux en préavis exclus du job (défaut antérieur) : un bail passé en
       préavis après son anniversaire n'a jamais de proposition.
-  - **B3, limite d'un an, date de la demande, alertes : à faire.** Le
-    contrôle de doublon du job par `date_effet = anniversaire` est à
-    revoir quand la date d'effet devient la plus tardive de l'anniversaire
-    et de la demande.
-  - **B4, « Corriger le loyer » : à faire.**
+  - **B3, limite d'un an, date de la demande, alertes : fait.** Date de la
+    demande au locataire (aujourd'hui par défaut), date d'effet = la plus
+    tardive de l'anniversaire et de la demande (art. 17-1 I al. 4) ; refus
+    d'une demande postérieure à la limite d'un an, d'une révision quand une
+    plus récente est appliquée, d'un logement classé F ou G ; avertissement
+    « DPE non renseigné » ; alertes « limite proche » (60 jours) et
+    « révision prescrite » (migration 0082). Détail : docs/data-dictionary.md,
+    « Révision de loyer ». Le contrôle de doublon du job par
+    `date_effet = anniversaire` reste sûr : une révision appliquée a sa
+    tâche (vérifiée quel que soit son statut) ; il ne sert qu'aux
+    révisions enregistrées sans tâche.
+    Constat : appliquer une révision exige le modèle de courrier
+    `revision_loyer`, posé seulement par
+    `apps/backend/scripts/seed-modele-revision-loyer.ts` (404 sinon). À
+    vérifier en production avant d'utiliser la révision.
+    Décisions de 11 h 42 (après la relecture) : « prescrite » seulement
+    pour une date convenue postérieure ou égale à la saisie du bail dans
+    Briky (`baux.created_at`) ; demande antérieure au début du bail
+    refusée ; `{"dateDemande": null}` vaut aujourd'hui.
+    Points mineurs de la relecture B3, non corrigés :
+    - l'alerte « prescrite » s'éteint le jour exact de l'anniversaire pour
+      séparer deux années : si le job ne passe pas ce jour-là, l'alerte
+      active garde le message de l'année précédente, et une alerte
+      traitée ou ignorée ne réapparaît pas pour la nouvelle année (piste :
+      un changement de `date_reference` = nouvelle occurrence). Sans
+      effet financier, le serveur refuse de toute façon ;
+    - date du job d'alertes calculée en UTC (`toISOString`, code
+      antérieur) : « limite proche » peut durer un jour de trop,
+      « prescrite » arriver un jour tard ;
+    - révision N-1 appliquée le jour de sa limite (= date convenue N) : la
+      tâche N, créée avant, propose un loyer calculé sur l'ancien loyer et
+      affiche l'ancien « loyer actuel » (fenêtre d'un jour, montant
+      modifiable) ;
+    - pas de test d'intégration de l'égalité stricte de la règle « révision
+      plus récente » (date d'effet = date convenue : non bloquante).
+  - **B4, « Corriger le loyer » et « Révision faite hors Briky » : à faire.**
+    Filtrer `nature = 'indexation'` dans la règle « révision plus récente »
+    (`TachesService.appliquerRevision`) et dans les dates « traitées »
+    (`AlertesJobService.genererAlertesRevisionLoyer`). Seconde relecture
+    B3 : une révision « hors Briky » a une date d'effet qui peut être la
+    date de la demande ; la rattacher à la période [date convenue, limite]
+    plutôt qu'à l'égalité exacte `date_effet = anniversaire` (alertes et
+    contrôle de doublon du job de tâches).
 - **Lot C, prescription de trois ans : après l'ADIL.** Signaux seulement,
   jamais de refus ni d'effacement : régularisation des charges sur une
   période ancienne (voir « Régularisation des charges », Prescription),

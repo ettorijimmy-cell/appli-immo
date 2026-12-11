@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../lib/authenticated-fetch";
-import { messageErreurApi } from "../lib/message-erreur-api";
 import { obtenirStatutBoiteMailDediee } from "../messagerie/api";
 import {
-  appliquerRevisionTache,
   envoyerNotificationTache,
   genererDocumentQuittance,
   lireMetadataNotification,
@@ -16,6 +14,7 @@ import {
   type TacheStatut,
   type TacheType
 } from "./api";
+import { CarteRevisionLoyer } from "./CarteRevisionLoyer";
 import { creerCacheLibellesTaches, resoudreLibelleTache } from "./libelle-tache";
 
 const TYPE_LABELS: Record<TacheType, string> = {
@@ -166,9 +165,6 @@ function TacheItem({
   const metadataRevision = tache.type === "revision_loyer" ? lireMetadataRevisionLoyer(tache.metadata) : null;
   const metadataNotification = lireMetadataNotification(tache.metadata);
   const motifNotificationIndisponible = lireMotifNotificationIndisponible(tache.metadata);
-  const [loyerAjuste, setLoyerAjuste] = useState(metadataRevision?.loyerPropose ?? "");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [isGeneratingDocument, setIsGeneratingDocument] = useState(false);
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [isSendingNotification, setIsSendingNotification] = useState(false);
@@ -199,18 +195,6 @@ function TacheItem({
   async function handleMarquerAnnulee(): Promise<void> {
     await marquerTacheAnnulee(tache.id);
     await onChanged();
-  }
-
-  async function handleAppliquerRevision(): Promise<void> {
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      await appliquerRevisionTache(tache.id, loyerAjuste);
-      await onChanged();
-    } catch (erreur) {
-      setError(messageErreurApi(erreur, "Impossible d'appliquer la révision"));
-      setIsSubmitting(false);
-    }
   }
 
   // Téléchargement seul, aucun changement de statut (contrairement à
@@ -246,30 +230,7 @@ function TacheItem({
       </div>
 
       {tache.type === "revision_loyer" && tache.statut === "a_faire" && metadataRevision ? (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500">Loyer actuel {metadataRevision.loyerActuel} €</span>
-          <input
-            value={loyerAjuste}
-            onChange={(event) => setLoyerAjuste(event.target.value)}
-            className="w-24 rounded-md border border-slate-300 px-2 py-1 text-sm"
-            aria-label="Nouveau loyer proposé"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              void handleAppliquerRevision();
-            }}
-            disabled={isSubmitting}
-            className="text-sm text-indigo-700 hover:text-indigo-800 disabled:opacity-50"
-          >
-            Appliquer la révision
-          </button>
-          {error && (
-            <span role="alert" className="text-xs text-red-600">
-              {error}
-            </span>
-          )}
-        </div>
+        <CarteRevisionLoyer tache={tache} metadata={metadataRevision} onChanged={onChanged} />
       ) : (
         (tache.statut === "a_faire" || tache.statut === "en_cours") && (
           <div className="flex items-center gap-3">

@@ -120,6 +120,8 @@ export class AlertesService {
   private async resoudreIdsValidesPourType(type: AlerteType, organisationId: string): Promise<string[]> {
     switch (type) {
       case "bail_fin_proche":
+      case "revision_loyer_limite_proche":
+      case "revision_loyer_prescrite":
         return this.organisationResolution.resoudreEntiteIdsOrganisation("bail", organisationId);
       case "sinistre_stagnation":
         return this.organisationResolution.resoudreEntiteIdsOrganisation("sinistre", organisationId);

@@ -40,6 +40,7 @@ export * from "./baux/calculer-libelle-depot-garantie";
 export * from "./baux/plafond-depot-garantie";
 export * from "./baux/anniversaire-revision";
 export * from "./baux/choix-indices-revision";
+export * from "./baux/regles-revision-loyer";
 export * from "./baux/ordonner-parties-bail";
 export * from "./baux/locataire-cautionne";
 export * from "./baux/formater-fourchette-depenses-energie";
