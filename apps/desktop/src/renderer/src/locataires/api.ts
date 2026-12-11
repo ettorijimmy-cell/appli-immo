@@ -273,6 +273,39 @@ export function activerBail(id: string): Promise<Bail> {
   return authenticatedFetch<Bail>(`/baux/${id}/activer`, { method: "PATCH" });
 }
 
+// Lot B4 (décisions de Jimmy du 2026-12-11 16 h 04) : hors brouillon, le
+// loyer change par « Corriger le loyer » (erreur de saisie) ou « Révision
+// faite hors Briky ». Aucune échéance n'est modifiée : la correction
+// renvoie celles à revoir (messageEcheances, null s'il n'y en a pas).
+export interface ResultatCorrectionLoyer {
+  bail: Bail;
+  echeancesACorriger: Array<{ id: string; dateEcheance: string; loyerHorsChargesCentimes: number | null }>;
+  messageEcheances: string | null;
+  // Décisions de 17 h 40 (correction seulement) : courrier de révision en
+  // attente mis à jour, ou avertissement si déjà envoyé ; absent pour une
+  // révision hors Briky.
+  messageCourrier?: string | null;
+}
+
+export function corrigerLoyer(id: string, input: { nouveauLoyer: string; motif: string }): Promise<ResultatCorrectionLoyer> {
+  return authenticatedFetch<ResultatCorrectionLoyer>(`/baux/${id}/corriger-loyer`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+// Décision 3 de 16 h 40 : même liste d'échéances à revoir, depuis la date
+// d'effet de la révision.
+export function enregistrerRevisionHorsBriky(
+  id: string,
+  input: { dateEffet: string; nouveauLoyer: string; motif: string }
+): Promise<ResultatCorrectionLoyer> {
+  return authenticatedFetch<ResultatCorrectionLoyer>(`/baux/${id}/revisions-hors-briky`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
 export interface TropPercu {
   paiementId: string;
   montant: string;

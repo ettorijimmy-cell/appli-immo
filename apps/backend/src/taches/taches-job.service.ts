@@ -3,6 +3,7 @@ import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerRevisionLoyer,
   choisirIndicesRevision,
+  dateConvenueRattachee,
   dateFinBornanteRegularisation,
   decomposerDate,
   derniereDateAnniversairePassee,
@@ -192,8 +193,9 @@ export class TachesJobService {
    * `periodeRecurrence` = année de l'anniversaire, en texte. Idempotence :
    * aucune tâche si une tâche revision_loyer existe déjà pour cette
    * période, QUEL QUE SOIT son statut (une révision faite ou annulée n'est
-   * jamais reproposée), ni si une révision est déjà enregistrée à cette date
-   * (`revision_loyer.date_effet`). L'index unique partiel
+   * jamais reproposée), ni si une indexation est déjà enregistrée à cette
+   * date (`revision_loyer.date_effet`), ou, sans tâche (révision faite hors
+   * Briky, lot B4), dans la période [anniversaire, limite[. L'index unique partiel
    * `tache_bail_periode_revision_active_unique` reste la garantie en cas
    * de concurrence. Indices (décision 1 du 2026-12-11 10 h 47, art. 17-1
    * I) : packages/core, choisirIndicesRevision — dernier indice du
@@ -235,12 +237,27 @@ export class TachesJobService {
       if (tacheExistante) {
         continue;
       }
-      const [revisionExistante] = await this.db
-        .select({ id: revisionLoyer.id })
+      // Lot B4 : seules les indexations comptent (jamais une correction).
+      // Une indexation sans tâche (révision faite hors Briky, historique)
+      // traite toute sa période [date convenue, limite[ ; une indexation
+      // issue d'une tâche, seulement à sa date exacte (sa tâche est déjà
+      // trouvée plus haut sinon).
+      const indexations = await this.db
+        .select({ dateEffet: revisionLoyer.dateEffet, tacheId: revisionLoyer.tacheId })
         .from(revisionLoyer)
-        .where(and(eq(revisionLoyer.bailId, bail.id), eq(revisionLoyer.dateEffet, dateAnniversaire)))
-        .limit(1);
-      if (revisionExistante) {
+        .where(
+          and(
+            eq(revisionLoyer.bailId, bail.id),
+            eq(revisionLoyer.nature, "indexation"),
+            isNull(revisionLoyer.archivedAt)
+          )
+        );
+      const periodeDejaTraitee = indexations.some(
+        (r) =>
+          r.dateEffet === dateAnniversaire ||
+          (r.tacheId === null && dateConvenueRattachee(bail.dateDebut, r.dateEffet) === dateAnniversaire)
+      );
+      if (periodeDejaTraitee) {
         continue;
       }
 

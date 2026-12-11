@@ -988,7 +988,11 @@ export class PreavisService {
       const revisions = await tx
         .select({ dateEffet: revisionLoyer.dateEffet, createdAt: revisionLoyer.createdAt })
         .from(revisionLoyer)
-        .where(and(eq(revisionLoyer.bailId, bail.id), isNull(revisionLoyer.archivedAt)));
+        // Lot B4 (décision 1) : seules les indexations ; une correction de
+        // loyer (erreur de saisie) vaut depuis la dernière indexation.
+        .where(
+          and(eq(revisionLoyer.bailId, bail.id), eq(revisionLoyer.nature, "indexation"), isNull(revisionLoyer.archivedAt))
+        );
       refusRealignementEn409(() =>
         refuserSiRevisionDepuisPremierMoisTouche(
           premierMoisTouche,

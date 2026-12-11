@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerActionAlerte,
+  dateConvenueRattachee,
   calculerAlerteBailFinProche,
   calculerAlerteDocumentExpire,
   calculerAlerteDocumentExpireProche,
@@ -421,23 +422,28 @@ export class AlertesJobService {
       .innerJoin(appartements, eq(appartements.id, baux.appartementId));
 
     // Anniversaires traités : tâche de révision appliquée (en cours, faite)
-    // ou annulée (renonciation), et révision enregistrée sans tâche à sa
-    // date d'effet (historique antérieur aux tâches).
+    // ou annulée (renonciation), et indexation enregistrée sans tâche
+    // (révision faite hors Briky, historique) rattachée à la période
+    // [date convenue, limite[ qui contient sa date d'effet (lot B4 ; une
+    // correction de loyer ne compte jamais).
     const tachesTraitees = await this.db
       .select({ bailId: tache.bailId, dateEcheance: tache.dateEcheance })
       .from(tache)
       .where(and(eq(tache.type, "revision_loyer"), inArray(tache.statut, ["en_cours", "fait", "annulee"])));
     const revisionsSansTache = await this.db
-      .select({ bailId: revisionLoyer.bailId, dateEffet: revisionLoyer.dateEffet })
+      .select({ bailId: revisionLoyer.bailId, dateEffet: revisionLoyer.dateEffet, dateDebut: baux.dateDebut })
       .from(revisionLoyer)
-      .where(isNull(revisionLoyer.tacheId));
+      .innerJoin(baux, eq(baux.id, revisionLoyer.bailId))
+      .where(
+        and(isNull(revisionLoyer.tacheId), eq(revisionLoyer.nature, "indexation"), isNull(revisionLoyer.archivedAt))
+      );
     const traitesParBail = new Map<string, string[]>();
     const ajouter = (bailId: string | null, date: string | null) => {
       if (!bailId || !date) return;
       traitesParBail.set(bailId, [...(traitesParBail.get(bailId) ?? []), date]);
     };
     tachesTraitees.forEach((t) => ajouter(t.bailId, t.dateEcheance));
-    revisionsSansTache.forEach((r) => ajouter(r.bailId, r.dateEffet));
+    revisionsSansTache.forEach((r) => ajouter(r.bailId, dateConvenueRattachee(r.dateDebut, r.dateEffet)));
 
     for (const bail of tousLesBaux) {
       const concerne =

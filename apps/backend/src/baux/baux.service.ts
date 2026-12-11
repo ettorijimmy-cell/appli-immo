@@ -8,14 +8,35 @@ import {
   centimesVersMontant,
   classerEcheancesParRapportAFin,
   deciderEcheanceApresFin,
+  echeancesACorrigerApresCorrection,
   estDateIsoValide,
+  MESSAGE_LOYER_BAIL_BROUILLON,
+  MESSAGE_LOYER_CORRIGE_IDENTIQUE,
+  MESSAGE_LOYER_NON_RENSEIGNE,
+  MESSAGE_MOTIF_OBLIGATOIRE,
   MESSAGE_RESILIATION_PREAVIS_INCOHERENT,
+  MESSAGE_REVISION_INTERDITE_DPE,
+  messageEcheancesACorriger,
+  MESSAGE_DEPOT_VIDE_HORS_BROUILLON,
+  MESSAGE_LOYER_VIDE_HORS_BROUILLON,
+  MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION,
+  MESSAGE_TRIMESTRE_REFERENCE_ABSENT,
+  messageCourrierRevisionDejaEnvoye,
+  messageCourrierRevisionMisAJour,
+  dateConvenueRattachee,
+  messageRefusDateEffetHorsBriky,
+  messageRefusHorsBrikyAvantPremierAnniversaire,
+  messageRefusPeriodeDejaTraitee,
+  messageRefusRevisionPlusRecente,
+  messageVerrouLoyer,
   montantEnCentimes,
+  motifRenseigne,
   peutActiverBail,
   preremplirLoyerBail,
   recalculerEcheanceMoisFin,
   refusDateFinResiliation,
   refusDateFinResiliationApresPreavis,
+  revisionInterditeParDpe,
   verifierPlafondDepotGarantie,
   type DecisionEcheanceApresFin
 } from "core";
@@ -28,10 +49,12 @@ import {
   mettreAJourFicheNonArchiveeAvecAudit,
   paiements,
   remboursements,
+  revisionLoyer,
+  tache,
   versements,
   type Database
 } from "db";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne } from "drizzle-orm";
 import { dateDuJourParis } from "../common/date-paris";
 import { exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier } from "../common/fiche-archivee";
 import { RequestContextService } from "../common/request-context";
@@ -43,6 +66,8 @@ import {
   type ResilierBailDto
 } from "./dto/resilier-bail.dto";
 import type { UpdateBailDto } from "./dto/update-bail.dto";
+import { preparerCourrierRevision } from "../taches/courrier-revision";
+import { traitementPeriodeRevision } from "./periode-revision";
 
 type BailRow = typeof baux.$inferSelect;
 
@@ -290,11 +315,39 @@ export class BauxService {
       //   ancien brouillon au-delà du plafond reste modifiable sur le reste
       //   (l'activation, elle, le refusera).
       if (bailExistant.statut !== "brouillon") {
-        if (dto.depotGarantie !== undefined && !memeMontant(dto.depotGarantie, bailExistant.depotGarantie)) {
+        // Décision 5 de 16 h 40 : `null` reçu en JSON (le DTO le laisse
+        // passer, @IsOptional) → 400 lisible plutôt qu'une erreur 500 dans
+        // montantEnCentimes. Un champ déjà vide renvoyé vide reste accepté.
+        const loyerRecu: unknown = dto.loyerMensuel;
+        const depotRecu: unknown = dto.depotGarantie;
+        if (loyerRecu === null && bailExistant.loyerMensuel !== null) {
+          throw new BadRequestException(MESSAGE_LOYER_VIDE_HORS_BROUILLON);
+        }
+        if (depotRecu === null && bailExistant.depotGarantie !== null) {
+          throw new BadRequestException(MESSAGE_DEPOT_VIDE_HORS_BROUILLON);
+        }
+        if (
+          dto.depotGarantie !== undefined &&
+          depotRecu !== null &&
+          !memeMontant(dto.depotGarantie, bailExistant.depotGarantie)
+        ) {
           throw new ConflictException(messageVerrouDepotGarantie(bailExistant.statut));
         }
         if (dto.typeBail !== undefined && dto.typeBail !== bailExistant.typeBail) {
           throw new ConflictException(messageVerrouTypeBail(bailExistant.statut));
+        }
+        // Lot B4 (décision 4 du lot B, 2026-12-11) : hors brouillon, le
+        // loyer ne change que par une révision ou « Corriger le loyer »
+        // (tracés dans revision_loyer). Valeur inchangée acceptée
+        // (formulaire complet). Un bail sans loyer (donnée ancienne) peut
+        // recevoir son premier loyer ici : il n'y a rien à tracer.
+        if (
+          dto.loyerMensuel !== undefined &&
+          loyerRecu !== null &&
+          bailExistant.loyerMensuel !== null &&
+          montantEnCentimes(dto.loyerMensuel) !== montantEnCentimes(bailExistant.loyerMensuel)
+        ) {
+          throw new ConflictException(messageVerrouLoyer(bailExistant.statut));
         }
       } else if (dto.typeBail !== undefined || dto.loyerMensuel !== undefined || dto.depotGarantie !== undefined) {
         const refusPlafond = verifierPlafondDepotGarantie({
@@ -338,6 +391,297 @@ export class BauxService {
       }
       return this.versDto(bail as BailRow);
     });
+  }
+
+  /**
+   * « Corriger le loyer » (lot B4, décisions de Jimmy du 2026-12-11
+   * 16 h 04) : répare une erreur de saisie sur un bail hors brouillon.
+   * Ligne revision_loyer de nature « correction », sans tâche, datée du
+   * jour (Paris, non saisissable, décision 4), motif obligatoire. Elle vaut
+   * depuis la dernière indexation (décision 1) : la sortie, le préavis et
+   * les règles de révision l'ignorent. Aucune échéance n'est modifiée
+   * (décision 2) : la réponse liste celles à revoir (packages/core,
+   * echeancesACorrigerApresCorrection).
+   */
+  async corrigerLoyer(id: string, dto: { nouveauLoyer: string; motif: string }) {
+    await this.verifierAppartenanceBail(id);
+    if (!motifRenseigne(dto.motif)) {
+      throw new BadRequestException(MESSAGE_MOTIF_OBLIGATOIRE);
+    }
+    return this.db.transaction(async (tx) => {
+      // Décision de 17 h 40 : le courrier de la tâche de révision en
+      // attente peut être réécrit. Verrou des tâches de révision ouvertes
+      // du bail PUIS du bail, même ordre que TachesService.appliquerRevision
+      // (pas d'interblocage) ; une application concurrente se termine
+      // avant, et son indexation est vue ci-dessous.
+      await tx
+        .select({ id: tache.id })
+        .from(tache)
+        .where(
+          and(eq(tache.bailId, id), eq(tache.type, "revision_loyer"), inArray(tache.statut, ["a_faire", "en_cours"]))
+        )
+        .for("update");
+      const { bail, organisationId } = await this.lireBailPourChangementDeLoyer(tx, id);
+      if (montantEnCentimes(dto.nouveauLoyer) === montantEnCentimes(bail.loyerMensuel)) {
+        throw new BadRequestException(MESSAGE_LOYER_CORRIGE_IDENTIQUE);
+      }
+      const nouveauLoyer = centimesVersMontant(montantEnCentimes(dto.nouveauLoyer));
+
+      // Lue AVANT l'insertion de la correction : seules les indexations
+      // non archivées comptent (décision 2).
+      const [derniereIndexation] = await tx
+        .select({
+          dateEffet: revisionLoyer.dateEffet,
+          tacheId: revisionLoyer.tacheId,
+          loyerAvant: revisionLoyer.loyerAvant,
+          loyerApres: revisionLoyer.loyerApres
+        })
+        .from(revisionLoyer)
+        .where(
+          and(eq(revisionLoyer.bailId, id), eq(revisionLoyer.nature, "indexation"), isNull(revisionLoyer.archivedAt))
+        )
+        .orderBy(desc(revisionLoyer.dateEffet))
+        .limit(1);
+
+      await tx.insert(revisionLoyer).values({
+        bailId: id,
+        nature: "correction",
+        motif: dto.motif.trim(),
+        dateEffet: dateDuJourParis(),
+        loyerAvant: bail.loyerMensuel,
+        loyerApres: nouveauLoyer,
+        organisationId
+      });
+      const [bailCorrige] = await mettreAJourAvecAudit(
+        tx,
+        baux,
+        id,
+        { loyerMensuel: nouveauLoyer },
+        this.requestContext.getUtilisateurId()
+      );
+      if (!bailCorrige) {
+        throw new NotFoundException("Bail introuvable");
+      }
+      const messageCourrier = await this.courrierRevisionApresCorrection(tx, bail, derniereIndexation, nouveauLoyer);
+
+      return {
+        bail: this.versDto(bailCorrige as BailRow),
+        ...(await this.echeancesARevoir(tx, bail, derniereIndexation?.dateEffet ?? null, nouveauLoyer, "corrige")),
+        messageCourrier
+      };
+    });
+  }
+
+  /**
+   * Décisions de Jimmy du 2026-12-11 17 h 40. Seule la tâche de la
+   * dernière indexation est concernée : la correction vaut depuis cette
+   * indexation (Q1 (a) de 16 h 04) ; le courrier d'une révision plus
+   * ancienne annonce un loyer juste et n'est jamais réécrit.
+   * - tâche en_cours (courrier non envoyé) : courrier régénéré au loyer
+   *   corrigé, par la même fonction qu'à l'application ; modèle absent →
+   *   404 et la transaction entière est annulée ;
+   * - tâche fait (courrier envoyé) : avertissement avec le montant du
+   *   courrier envoyé ;
+   * - sinon : null.
+   */
+  private async courrierRevisionApresCorrection(
+    tx: Pick<Database, "select" | "update">,
+    bail: { id: string; appartementId: string },
+    derniereIndexation: { dateEffet: string; tacheId: string | null; loyerAvant: string; loyerApres: string } | undefined,
+    nouveauLoyer: string
+  ): Promise<string | null> {
+    if (!derniereIndexation?.tacheId) {
+      return null;
+    }
+    const [tacheRevision] = await tx
+      .select({ id: tache.id, statut: tache.statut, metadata: tache.metadata })
+      .from(tache)
+      .where(and(eq(tache.id, derniereIndexation.tacheId), isNull(tache.archivedAt)))
+      .limit(1);
+    if (!tacheRevision) {
+      return null;
+    }
+    const metadata = (tacheRevision.metadata ?? {}) as Record<string, unknown>;
+    if (tacheRevision.statut === "en_cours") {
+      const courrier = await preparerCourrierRevision(tx, {
+        bailId: bail.id,
+        appartementId: bail.appartementId,
+        loyerAvant: derniereIndexation.loyerAvant,
+        loyerApres: nouveauLoyer,
+        dateEffet: derniereIndexation.dateEffet
+      });
+      if (!courrier) {
+        throw new NotFoundException(MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION);
+      }
+      await mettreAJourAvecAudit(
+        tx,
+        tache,
+        tacheRevision.id,
+        {
+          metadata: {
+            ...metadata,
+            notificationObjet: courrier.objet,
+            notificationCorps: courrier.corps,
+            notificationLoyerApres: nouveauLoyer
+          }
+        },
+        this.requestContext.getUtilisateurId()
+      );
+      return messageCourrierRevisionMisAJour(nouveauLoyer);
+    }
+    if (tacheRevision.statut === "fait") {
+      const loyerDuCourrier =
+        typeof metadata.notificationLoyerApres === "string" ? metadata.notificationLoyerApres : derniereIndexation.loyerApres;
+      return messageCourrierRevisionDejaEnvoye(loyerDuCourrier);
+    }
+    return null;
+  }
+
+  // Décision 2 de 16 h 04 (correction) et décision 3 de 16 h 40 (révision
+  // hors Briky) : échéances déjà émises à revoir, jamais modifiées.
+  // `depuis` null = depuis le début du bail.
+  private async echeancesARevoir(
+    tx: Pick<Database, "select">,
+    bail: { id: string; dateDebut: string },
+    depuis: string | null,
+    nouveauLoyer: string,
+    origine: "corrige" | "revise"
+  ) {
+    const echeances = await tx
+      .select({
+        id: paiements.id,
+        type: paiements.type,
+        dateEcheance: paiements.dateEcheance,
+        archivedAt: paiements.archivedAt,
+        loyerHorsCharges: paiements.loyerHorsCharges
+      })
+      .from(paiements)
+      .where(eq(paiements.bailId, bail.id));
+    const loyerCentimes = montantEnCentimes(nouveauLoyer);
+    const echeancesACorriger = echeancesACorrigerApresCorrection({
+      echeances: echeances.map((e) => ({
+        id: e.id,
+        type: e.type,
+        dateEcheance: e.dateEcheance,
+        archivee: e.archivedAt !== null,
+        loyerHorsChargesCentimes: e.loyerHorsCharges === null ? null : montantEnCentimes(e.loyerHorsCharges)
+      })),
+      dateDebutBail: bail.dateDebut,
+      dateDerniereIndexation: depuis,
+      loyerCorrigeCentimes: loyerCentimes
+    });
+    return { echeancesACorriger, messageEcheances: messageEcheancesACorriger(echeancesACorriger, loyerCentimes, origine) };
+  }
+
+  /**
+   * « Révision faite hors Briky » (lot B4) : indexation déjà notifiée au
+   * locataire hors de l'application. Ligne revision_loyer de nature
+   * « indexation », sans tâche ni indices, date d'effet saisie (du début du
+   * bail à aujourd'hui, décision 4), motif obligatoire. Comptée comme
+   * traitée pour sa période [date convenue, limite[ (rattrapage et
+   * alertes). Refusée pour un logement classé F ou G (art. 17-1 III, même
+   * message que la révision) et si une indexation plus récente existe.
+   * Décisions de 16 h 40 : refusée sans trimestre de référence, avant le
+   * premier anniversaire et dans une période déjà traitée ; la réponse
+   * liste les échéances à revoir depuis la date d'effet.
+   */
+  async enregistrerRevisionHorsBriky(id: string, dto: { dateEffet: string; nouveauLoyer: string; motif: string }) {
+    await this.verifierAppartenanceBail(id);
+    if (!motifRenseigne(dto.motif)) {
+      throw new BadRequestException(MESSAGE_MOTIF_OBLIGATOIRE);
+    }
+    return this.db.transaction(async (tx) => {
+      const { bail, organisationId, classeDpe } = await this.lireBailPourChangementDeLoyer(tx, id);
+      const refusDate = messageRefusDateEffetHorsBriky(bail.dateDebut, dto.dateEffet, dateDuJourParis());
+      if (refusDate) {
+        throw new BadRequestException(refusDate);
+      }
+      // Décision 4 de 16 h 40 : sans clause d'indexation ni avant le
+      // premier anniversaire, aucune révision n'est prévue.
+      if (bail.trimestreReferenceRevision === null) {
+        throw new ConflictException(MESSAGE_TRIMESTRE_REFERENCE_ABSENT);
+      }
+      const dateConvenue = dateConvenueRattachee(bail.dateDebut, dto.dateEffet);
+      if (dateConvenue === null) {
+        throw new BadRequestException(messageRefusHorsBrikyAvantPremierAnniversaire(dto.dateEffet, bail.dateDebut));
+      }
+      if (revisionInterditeParDpe(classeDpe)) {
+        throw new ConflictException(MESSAGE_REVISION_INTERDITE_DPE);
+      }
+      // Décision 2 de 16 h 40 : une seule indexation par période.
+      const traitement = await traitementPeriodeRevision(tx, { bailId: id, dateDebutBail: bail.dateDebut, dateConvenue });
+      if (traitement) {
+        throw new ConflictException(messageRefusPeriodeDejaTraitee(dateConvenue, traitement.dateEffet));
+      }
+      const [plusRecente] = await tx
+        .select({ dateEffet: revisionLoyer.dateEffet })
+        .from(revisionLoyer)
+        .where(
+          and(
+            eq(revisionLoyer.bailId, id),
+            eq(revisionLoyer.nature, "indexation"),
+            isNull(revisionLoyer.archivedAt),
+            gte(revisionLoyer.dateEffet, dto.dateEffet)
+          )
+        )
+        .orderBy(desc(revisionLoyer.dateEffet))
+        .limit(1);
+      if (plusRecente) {
+        throw new ConflictException(messageRefusRevisionPlusRecente(plusRecente.dateEffet));
+      }
+      const nouveauLoyer = centimesVersMontant(montantEnCentimes(dto.nouveauLoyer));
+      await tx.insert(revisionLoyer).values({
+        bailId: id,
+        nature: "indexation",
+        motif: dto.motif.trim(),
+        dateEffet: dto.dateEffet,
+        loyerAvant: bail.loyerMensuel,
+        loyerApres: nouveauLoyer,
+        organisationId
+      });
+      const [bailRevise] = await mettreAJourAvecAudit(
+        tx,
+        baux,
+        id,
+        { loyerMensuel: nouveauLoyer },
+        this.requestContext.getUtilisateurId()
+      );
+      if (!bailRevise) {
+        throw new NotFoundException("Bail introuvable");
+      }
+      return {
+        bail: this.versDto(bailRevise as BailRow),
+        ...(await this.echeancesARevoir(tx, bail, dto.dateEffet, nouveauLoyer, "revise"))
+      };
+    });
+  }
+
+  // Bail verrouillé (FOR UPDATE, même verrou que update() et le préavis),
+  // non archivé, hors brouillon (en brouillon le loyer se modifie depuis
+  // « Modifier »), avec l'organisation et la classe DPE du logement.
+  private async lireBailPourChangementDeLoyer(tx: Pick<Database, "select">, id: string) {
+    const [bail] = await tx.select().from(baux).where(eq(baux.id, id)).limit(1).for("update");
+    if (!bail) {
+      throw new NotFoundException("Bail introuvable");
+    }
+    exigerNonArchiveePourModifier(bail);
+    if (bail.statut === "brouillon") {
+      throw new ConflictException(MESSAGE_LOYER_BAIL_BROUILLON);
+    }
+    const loyerMensuel = bail.loyerMensuel;
+    if (loyerMensuel === null) {
+      throw new ConflictException(MESSAGE_LOYER_NON_RENSEIGNE);
+    }
+    const [logement] = await tx
+      .select({ organisationId: bien.organisationId, classeDpe: appartements.classeDpe })
+      .from(appartements)
+      .innerJoin(bien, eq(bien.id, appartements.bienId))
+      .where(eq(appartements.id, bail.appartementId))
+      .limit(1);
+    if (!logement) {
+      throw new NotFoundException("Appartement introuvable");
+    }
+    return { bail: { ...bail, loyerMensuel }, organisationId: logement.organisationId, classeDpe: logement.classeDpe };
   }
 
   // Transactionnel : l'activation du bail et le passage de l'appartement à

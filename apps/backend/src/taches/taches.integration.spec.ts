@@ -1,10 +1,11 @@
 import { randomUUID } from "crypto";
 import path from "path";
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
   alertes,
+  appartements,
   bailLocataires,
   baux,
   bilanRegularisationCharges,
@@ -16,6 +17,7 @@ import {
   equipements,
   indicesIrl,
   locataires,
+  modeleCourrier,
   organisations,
   paiements,
   revisionLoyer,
@@ -1148,6 +1150,27 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     return bail;
   }
 
+  // Second bail actif, sur un autre logement du même immeuble (lot B4) ;
+  // trimestre null = bail sans clause d'indexation.
+  async function nouveauBailIndexeSurAutreLogement(dateDebut: string, trimestre: number | null = 1) {
+    const [logement] = await db.select({ bienId: appartements.bienId }).from(appartements).where(eq(appartements.id, appartementId));
+    const autreLogement = await appartementsService.create({
+      bienId: logement!.bienId,
+      numero: `B4-${randomUUID().slice(0, 6)}`,
+      type: "T2",
+      nombrePiecesPrincipales: 2,
+      modeChauffage: "individuel",
+      modeEauChaude: "individuel",
+      loyerReference: "800.00"
+    });
+    const bail = await bauxService.create({ appartementId: autreLogement.id, typeBail: "vide", dateDebut, loyerMensuel: "800.00", jourEcheance: 5 });
+    await bauxService.activer(bail.id);
+    if (trimestre !== null) {
+      await bauxService.update(bail.id, { trimestreReferenceRevision: trimestre });
+    }
+    return bail;
+  }
+
   // Indices avec date de publication au JO et vérification INSEE
   // postérieure aux anniversaires testés (décision 1 du 2026-12-11
   // 10 h 47, choisirIndicesRevision). Trimestre 1 (paru mi-avril) : la base
@@ -1362,6 +1385,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         anneeReference: 1999,
         indiceReferenceValeur: "145.50",
         indicePrecedentValeur: "143.00",
+        motif: "Historique antérieur aux tâches (test)",
         organisationId
       });
       expect(await tachesJobService.genererTachesRevisionLoyer("1999-07-01")).toBe(0);
@@ -1551,6 +1575,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         anneeReference: 2000,
         indiceReferenceValeur: "147.00",
         indicePrecedentValeur: "145.50",
+        motif: "Révision faite hors Briky (test)",
         organisationId
       });
       await expect(tachesService.appliquerRevision(tacheId, "813.98", "1999-06-20")).rejects.toThrow(
@@ -1566,7 +1591,10 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         dateConvenue: "1999-06-15",
         dateLimite: "2000-06-15",
         dateDebutBail: "1998-06-15",
-        classeDpe: null
+        classeDpe: null,
+        // Décision 1 de 16 h 40 : loyer lu sur le bail, proposition recalculée.
+        loyerActuel: "800.00",
+        loyerPropose: "813.98"
       });
     });
   });
@@ -1664,6 +1692,484 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
       await alertesJobService.genererAlertes("2000-06-16");
       await alertesJobService.genererAlertes("2000-05-01");
       expect(await alertesDuBail(bail.id)).toHaveLength(0);
+    });
+  });
+
+  // Lot B4 (décisions de Jimmy du 2026-12-11 16 h 04) : « Révision faite
+  // hors Briky » (indexation sans tâche, comptée comme traitée pour sa
+  // période [date convenue, limite[) et « Corriger le loyer » (correction,
+  // ignorée par les règles de révision).
+  describe("lot B4 : révision faite hors Briky et correction du loyer", () => {
+    const MESSAGE_DPE =
+      "Révision impossible : le logement est classé F ou G au DPE. La révision du loyer ne peut pas être appliquée dans les logements de la classe F ou de la classe G (loi n° 89-462, art. 17-1, III).";
+
+    async function historique(bailId: string) {
+      return db.select().from(revisionLoyer).where(eq(revisionLoyer.bailId, bailId));
+    }
+
+    async function loyerDuBail(bailId: string) {
+      const [ligne] = await db.select({ loyerMensuel: baux.loyerMensuel }).from(baux).where(eq(baux.id, bailId));
+      return ligne?.loyerMensuel;
+    }
+
+    describe("révision faite hors Briky", () => {
+      it("enregistrée : indexation sans tâche ni indices, motif, loyer du bail mis à jour", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, {
+          dateEffet: "1999-09-01",
+          nouveauLoyer: "813.98",
+          motif: "  Courrier papier du 20/08/1999  "
+        });
+        const [ligne] = await historique(bail.id);
+        expect(ligne).toMatchObject({
+          nature: "indexation",
+          tacheId: null,
+          motif: "Courrier papier du 20/08/1999",
+          dateEffet: "1999-09-01",
+          loyerAvant: "800.00",
+          loyerApres: "813.98",
+          trimestreReference: null,
+          anneeReference: null,
+          indiceReferenceValeur: null,
+          indicePrecedentValeur: null
+        });
+        expect(await loyerDuBail(bail.id)).toBe("813.98");
+      });
+
+      it("rattachée à sa période : le job ne propose pas de tâche pour cet anniversaire", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        expect(await tachesJobService.genererTachesRevisionLoyer("1999-09-02")).toBe(0);
+      });
+
+      it("rattachée à sa période : pas d'alerte « limite proche » pour cet anniversaire", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-05-01", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        await alertesJobService.genererAlertes("2000-05-02");
+        const actives = await db
+          .select()
+          .from(alertes)
+          .where(and(eq(alertes.entiteId, bail.id), eq(alertes.type, "revision_loyer_limite_proche"), eq(alertes.statut, "active")));
+        expect(actives).toHaveLength(0);
+      });
+
+      it("la tâche de la même période ne s'applique plus (même date d'effet que la date convenue) : 409, rien d'écrit", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-06-15", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        await expect(tachesService.appliquerRevision(t!.id, "813.98", "1999-06-20")).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 15/06/1999). Une seule révision par année de révision du bail."
+          )
+        );
+        expect(await historique(bail.id)).toHaveLength(1);
+      });
+
+      it("révision hors Briky en milieu de période : la tâche de cette période est refusée avec le même message", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        await expect(tachesService.appliquerRevision(t!.id, "813.98", "1999-06-20")).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 01/09/1999). Une seule révision par année de révision du bail."
+          )
+        );
+      });
+
+      it("seconde indexation dans la même période refusée (décision 2 de 16 h 40) : deux hors Briky, ou tâche appliquée puis hors Briky", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-07-01", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "830.00", motif: "Double saisie" })
+        ).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 01/07/1999). Une seule révision par année de révision du bail."
+          )
+        );
+
+        const autre = await nouveauBailIndexeSurAutreLogement("1998-06-15");
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: autre.id });
+        await tachesService.appliquerRevision(t!.id, "813.98", "1999-06-15");
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(autre.id, { dateEffet: "1999-09-01", nouveauLoyer: "830.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 15/06/1999). Une seule révision par année de révision du bail."
+          )
+        );
+        expect(await historique(bail.id)).toHaveLength(1);
+        expect(await historique(autre.id)).toHaveLength(1);
+      });
+
+      it("tâche de la période marquée faite sans historique : hors Briky refusée", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        await tachesService.marquerFait(t!.id);
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/1999 est déjà traitée (tâche de révision faite). Une seule révision par année de révision du bail."
+          )
+        );
+      });
+
+      it("avant le premier anniversaire : 400 ; bail sans trimestre de référence : 409 (décision 4 de 16 h 40)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-06-14", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new BadRequestException(
+            "Révision impossible : la date d'effet du 14/06/1999 précède le premier anniversaire du bail (15/06/1999) ; aucune révision n'est prévue avant cette date."
+          )
+        );
+        const sansClause = await nouveauBailIndexeSurAutreLogement("1998-06-15", null);
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(sansClause.id, { dateEffet: "1999-09-01", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : le trimestre IRL de référence du bail n'est pas renseigné. Renseignez-le depuis « Modifier » (fiche du bail)."
+          )
+        );
+        expect(await historique(bail.id)).toHaveLength(0);
+        expect(await historique(sansClause.id)).toHaveLength(0);
+      });
+
+      it("liste des échéances à revoir depuis la date d'effet (décision 3 de 16 h 40)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await db.insert(paiements).values([
+          { bailId: bail.id, type: "loyer", montant: "800.00", dateEcheance: "1999-08-05", loyerHorsCharges: "800.00", charges: "0.00" },
+          { bailId: bail.id, type: "loyer", montant: "800.00", dateEcheance: "1999-09-05", loyerHorsCharges: "800.00", charges: "0.00" }
+        ]);
+        const resultat = await bauxService.enregistrerRevisionHorsBriky(bail.id, {
+          dateEffet: "1999-09-01",
+          nouveauLoyer: "813.98",
+          motif: "Hors Briky"
+        });
+        expect(resultat.bail.loyerMensuel).toBe("813.98");
+        expect(resultat.echeancesACorriger.map((e) => e.dateEcheance)).toEqual(["1999-09-05"]);
+        expect(resultat.messageEcheances).toBe(
+          "Pensez à corriger les échéances déjà émises dont le loyer diffère du loyer révisé (813,98 €) : échéance du 05/09/1999 (loyer 800,00 €). Aucune échéance n'a été modifiée ; les prochaines seront générées au loyer révisé."
+        );
+      });
+
+      it.each(["F", "G"] as const)("logement classé %s : 409, même message que la révision", async (classe) => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await appartementsService.update(appartementId, { classeDpe: classe });
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" })
+        ).rejects.toThrow(new ConflictException(MESSAGE_DPE));
+        expect(await historique(bail.id)).toHaveLength(0);
+      });
+
+      it("indexation plus récente déjà enregistrée : 409 ; même date : 409", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-06-15", nouveauLoyer: "820.00", motif: "Hors Briky" });
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-06-15", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new ConflictException("Révision impossible : une révision plus récente, avec effet au 15/06/2000, est déjà appliquée sur ce bail.")
+        );
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-06-15", nouveauLoyer: "830.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : la révision prévue le 15/06/2000 est déjà enregistrée (effet au 15/06/2000). Une seule révision par année de révision du bail."
+          )
+        );
+        expect(await historique(bail.id)).toHaveLength(1);
+      });
+
+      it("une correction plus récente ne bloque pas (seules les indexations comptent)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "790.00", motif: "Erreur de saisie" });
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "803.85", motif: "Hors Briky" });
+        expect(await loyerDuBail(bail.id)).toBe("803.85");
+      });
+
+      it("date d'effet hors bornes (avant le début du bail, dans le futur) : 400", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1998-06-14", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(
+          new BadRequestException("La date d'effet de la révision ne peut pas être antérieure à la date de début du bail (15/06/1998).")
+        );
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2999-01-01", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(new BadRequestException("La date d'effet de la révision ne peut pas être postérieure à aujourd'hui."));
+        expect(await historique(bail.id)).toHaveLength(0);
+      });
+
+      it("motif vide : 400 ; bail en brouillon : 409", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "810.00", motif: "   " })
+        ).rejects.toThrow(new BadRequestException("Indiquez le motif (obligatoire)."));
+        const brouillon = await bauxService.create({ appartementId, typeBail: "vide", dateDebut: "1998-06-15", loyerMensuel: "800.00", jourEcheance: 5 });
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(brouillon.id, { dateEffet: "1999-09-01", nouveauLoyer: "810.00", motif: "Hors Briky" })
+        ).rejects.toThrow(new ConflictException("Ce bail est en brouillon : modifiez le loyer depuis « Modifier »."));
+        expect(await historique(bail.id)).toHaveLength(0);
+      });
+    });
+
+    describe("corriger le loyer", () => {
+      it("correction datée du jour (Paris), motif, loyer du bail mis à jour", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "850.00", motif: "Erreur de saisie à la création" });
+        const [ligne] = await historique(bail.id);
+        expect(ligne).toMatchObject({
+          nature: "correction",
+          tacheId: null,
+          motif: "Erreur de saisie à la création",
+          dateEffet: dateDuJourParis(),
+          loyerAvant: "800.00",
+          loyerApres: "850.00",
+          trimestreReference: null
+        });
+        expect(resultat.bail.loyerMensuel).toBe("850.00");
+        expect(await loyerDuBail(bail.id)).toBe("850.00");
+        // Aucune tâche de révision sur ce bail : aucun message de courrier.
+        expect(resultat.messageCourrier).toBeNull();
+      });
+
+      it("liste des échéances à corriger (décision 2) : depuis la dernière indexation, message exact, aucune échéance modifiée", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-06-15", nouveauLoyer: "820.00", motif: "Hors Briky" });
+        const echeance = (dateEcheance: string, loyerHorsCharges: string | null, archivedAt: Date | null = null) => ({
+          bailId: bail.id,
+          type: "loyer" as const,
+          montant: loyerHorsCharges ?? "870.00",
+          dateEcheance,
+          loyerHorsCharges,
+          charges: loyerHorsCharges === null ? null : "0.00",
+          archivedAt
+        });
+        await db
+          .insert(paiements)
+          .values([
+            echeance("2000-06-05", "800.00"),
+            echeance("2000-07-05", "820.00"),
+            echeance("2000-08-05", "850.00"),
+            echeance("2000-09-05", "820.00", new Date("2000-09-10T10:00:00Z")),
+            echeance("2000-10-05", null)
+          ]);
+        const avant = await db.select().from(paiements).where(eq(paiements.bailId, bail.id));
+
+        const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "850.00", motif: "Erreur de saisie" });
+
+        expect(resultat.echeancesACorriger.map((e) => e.dateEcheance)).toEqual(["2000-07-05", "2000-10-05"]);
+        expect(resultat.messageEcheances).toBe(
+          "Pensez à corriger les échéances déjà émises dont le loyer diffère du loyer corrigé (850,00 €) : échéance du 05/07/2000 (loyer 820,00 €), échéance du 05/10/2000 (loyer non détaillé). Aucune échéance n'a été modifiée ; les prochaines seront générées au loyer corrigé."
+        );
+        expect(await db.select().from(paiements).where(eq(paiements.bailId, bail.id))).toEqual(avant);
+      });
+
+      it("motif vide : 400 ; loyer identique : 400 ; brouillon : 409 ; rien n'est écrit", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await expect(bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "850.00", motif: "" })).rejects.toThrow(
+          new BadRequestException("Indiquez le motif (obligatoire).")
+        );
+        await expect(bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "800.0", motif: "Erreur" })).rejects.toThrow(
+          new BadRequestException("Le loyer corrigé est identique au loyer actuel.")
+        );
+        const brouillon = await bauxService.create({ appartementId, typeBail: "vide", dateDebut: "1998-06-15", loyerMensuel: "800.00", jourEcheance: 5 });
+        await expect(bauxService.corrigerLoyer(brouillon.id, { nouveauLoyer: "850.00", motif: "Erreur" })).rejects.toThrow(
+          new ConflictException("Ce bail est en brouillon : modifiez le loyer depuis « Modifier ».")
+        );
+        expect(await historique(bail.id)).toHaveLength(0);
+        expect(await loyerDuBail(bail.id)).toBe("800.00");
+      });
+
+      it("bloquant de la relecture (décision 1 de 16 h 40) : 800 → tâche 816,19 → correction 850 → proposition recalculée 867,20, loyer_avant 850", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices([
+          { annee: 1999, trimestre: 1, valeur: "145.17", datePublication: "1999-04-15" },
+          { annee: 1998, trimestre: 1, valeur: "142.29", datePublication: "1998-04-15" }
+        ]);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        expect(t?.metadata).toMatchObject({ loyerActuel: "800.00", loyerPropose: "816.19" });
+
+        await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "850.00", motif: "Loyer saisi à 800 au lieu de 850" });
+
+        // La carte lit le loyer actuel du bail et la proposition recalculée
+        // (850 × 145,17 / 142,29 = 867,204…, tronqué au centime).
+        expect(await tachesService.contexteRevision(t!.id)).toMatchObject({ loyerActuel: "850.00", loyerPropose: "867.20" });
+
+        // Au-delà du maximum recalculé : refus, rien n'est écrit.
+        await expect(tachesService.appliquerRevision(t!.id, "867.21", "1999-06-20")).rejects.toThrow(
+          new ConflictException(
+            "Révision impossible : le nouveau loyer (867,21 €) dépasse le maximum de la révision, 867,20 €, calculé sur le loyer actuel du bail (850,00 €) et les indices IRL de la tâche. La variation ne peut excéder, à la hausse, celle de l'indice de référence des loyers (loi n° 89-462, art. 17-1, I)."
+          )
+        );
+        expect(await loyerDuBail(bail.id)).toBe("850.00");
+
+        // L'ancienne proposition (816,19) reste acceptée : c'est une baisse
+        // volontaire, sous le maximum. Ici, la proposition recalculée.
+        await tachesService.appliquerRevision(t!.id, "867.20", "1999-06-20");
+        const indexation = (await historique(bail.id)).find((l) => l.nature === "indexation");
+        expect(indexation).toMatchObject({ loyerAvant: "850.00", loyerApres: "867.20", tacheId: t!.id });
+        expect(await loyerDuBail(bail.id)).toBe("867.20");
+      });
+
+      describe("courrier de révision (décisions de 17 h 40)", () => {
+        // 800 → tâche 816,19, appliquée par erreur à 186,19 (sous le maximum,
+        // donc acceptée) : la tâche passe en_cours avec un courrier à 186,19.
+        async function revisionAppliqueeA18619() {
+          const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+          await insererIndices([
+            { annee: 1999, trimestre: 1, valeur: "145.17", datePublication: "1999-04-15" },
+            { annee: 1998, trimestre: 1, valeur: "142.29", datePublication: "1998-04-15" }
+          ]);
+          await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+          const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+          await tachesService.appliquerRevision(t!.id, "186.19", "1999-06-20");
+          const [appliquee] = await db.select().from(tache).where(eq(tache.id, t!.id));
+          const metadata = appliquee!.metadata as Record<string, unknown>;
+          expect(metadata.notificationCorps).toContain("186.19");
+          expect(metadata.notificationLoyerApres).toBe("186.19");
+          return { bail, tacheId: t!.id, metadata };
+        }
+
+        async function metadataTache(tacheId: string) {
+          const [ligne] = await db.select().from(tache).where(eq(tache.id, tacheId));
+          return { statut: ligne!.statut, metadata: ligne!.metadata as Record<string, unknown> };
+        }
+
+        it("186,19 → correction 816,19 : courrier de la tâche en_cours régénéré à 816,19, message exact, historique conservé", async () => {
+          const { bail, tacheId, metadata } = await revisionAppliqueeA18619();
+
+          const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.19", motif: "Faute de frappe : 186,19 au lieu de 816,19" });
+
+          expect(resultat.messageCourrier).toBe("Le courrier de révision en attente a été mis à jour : 816,19 €.");
+          const apres = await metadataTache(tacheId);
+          expect(apres.statut).toBe("en_cours");
+          // Même gabarit, mêmes variables : seul le nouveau loyer change
+          // (loyer avant la révision et date d'effet inchangés).
+          expect(apres.metadata.notificationCorps).toBe(String(metadata.notificationCorps).replace("186.19", "816.19"));
+          expect(apres.metadata.notificationObjet).toBe(metadata.notificationObjet);
+          expect(apres.metadata.notificationLoyerApres).toBe("816.19");
+          expect(apres.metadata.loyerPropose).toBe("816.19");
+          // Historique : l'indexation au montant saisi, puis la correction.
+          const lignes = await historique(bail.id);
+          expect(lignes.find((l) => l.nature === "indexation")).toMatchObject({ loyerAvant: "800.00", loyerApres: "186.19", tacheId });
+          expect(lignes.find((l) => l.nature === "correction")).toMatchObject({ loyerAvant: "186.19", loyerApres: "816.19", tacheId: null });
+          expect(await loyerDuBail(bail.id)).toBe("816.19");
+        });
+
+        it("tâche faite (courrier envoyé) : correction acceptée avec l'avertissement exact, courrier inchangé", async () => {
+          const { bail, tacheId, metadata } = await revisionAppliqueeA18619();
+          // État posé directement : l'envoi réel passe par la boîte mail.
+          await db.update(tache).set({ statut: "fait" }).where(eq(tache.id, tacheId));
+
+          const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.19", motif: "Faute de frappe" });
+
+          expect(resultat.messageCourrier).toBe(
+            "Un courrier de révision a déjà été envoyé avec 186,19 € : pensez à informer le locataire du bon montant."
+          );
+          const apres = await metadataTache(tacheId);
+          expect(apres.statut).toBe("fait");
+          expect(apres.metadata.notificationCorps).toBe(metadata.notificationCorps);
+          expect(await loyerDuBail(bail.id)).toBe("816.19");
+        });
+
+        it("courrier déjà régénéré puis envoyé : l'avertissement cite le montant du courrier envoyé", async () => {
+          const { bail, tacheId } = await revisionAppliqueeA18619();
+          await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.19", motif: "Faute de frappe" });
+          await db.update(tache).set({ statut: "fait" }).where(eq(tache.id, tacheId));
+
+          const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.00", motif: "Arrondi convenu" });
+
+          expect(resultat.messageCourrier).toBe(
+            "Un courrier de révision a déjà été envoyé avec 816,19 € : pensez à informer le locataire du bon montant."
+          );
+        });
+
+        it("modèle de courrier absent : correction entière refusée, rien n'est écrit", async () => {
+          const { bail, tacheId, metadata } = await revisionAppliqueeA18619();
+          // Dans la transaction du test, annulée à la fin.
+          await db.update(modeleCourrier).set({ code: "revision_loyer_absent_test" }).where(eq(modeleCourrier.code, "revision_loyer"));
+
+          await expect(bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.19", motif: "Faute de frappe" })).rejects.toThrow(
+            new NotFoundException(
+              "Correction impossible : le courrier de révision en attente doit être mis à jour, mais le modèle de courrier « revision_loyer » est introuvable (lancer seed:modele-revision-loyer). Rien n'a été enregistré."
+            )
+          );
+          expect(await loyerDuBail(bail.id)).toBe("186.19");
+          expect((await historique(bail.id)).filter((l) => l.nature === "correction")).toHaveLength(0);
+          expect((await metadataTache(tacheId)).metadata.notificationCorps).toBe(metadata.notificationCorps);
+
+          // Sans tâche de révision en attente, le modèle n'est pas nécessaire.
+          const autre = await nouveauBailIndexeSurAutreLogement("1998-06-15");
+          const sansTache = await bauxService.corrigerLoyer(autre.id, { nouveauLoyer: "850.00", motif: "Erreur de saisie" });
+          expect(sansTache.messageCourrier).toBeNull();
+        });
+
+        it("tâche en_cours d'une révision plus ancienne que la dernière indexation : courrier jamais régénéré", async () => {
+          const { bail, tacheId, metadata } = await revisionAppliqueeA18619();
+          // Révision suivante faite hors Briky : la correction porte sur elle.
+          await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-06-15", nouveauLoyer: "830.00", motif: "Courrier papier" });
+
+          const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "835.00", motif: "Erreur de saisie" });
+
+          expect(resultat.messageCourrier).toBeNull();
+          expect((await metadataTache(tacheId)).metadata.notificationCorps).toBe(metadata.notificationCorps);
+        });
+      });
+
+      it("une correction ne bloque pas l'application d'une révision (filtre nature = indexation)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        // Correction datée d'aujourd'hui, donc après la date convenue de 1999.
+        await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "790.00", motif: "Erreur de saisie" });
+        // 790 × 145,50 / 143,00 = 803,81 : maximum recalculé sur le loyer corrigé.
+        await tachesService.appliquerRevision(t!.id, "803.81", "1999-06-20");
+        expect(await loyerDuBail(bail.id)).toBe("803.81");
+      });
+
+      it("une correction ne compte pas comme révision traitée : le job propose quand même la tâche", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        // Ligne posée à la date anniversaire, sur l'id du bail de test.
+        await db.insert(revisionLoyer).values({
+          bailId: bail.id,
+          nature: "correction",
+          motif: "Erreur de saisie",
+          dateEffet: "1999-06-15",
+          loyerAvant: "900.00",
+          loyerApres: "800.00",
+          organisationId
+        });
+        expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-16")).toBe(1);
+      });
+    });
+
+    it("CHECK en base : une correction liée à une tâche ou une ligne sans tâche ni motif sont refusées", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await insererIndices(INDICES_T1);
+      await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+      const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      const base = { bailId: bail.id, dateEffet: "1999-06-15", loyerAvant: "800.00", loyerApres: "810.00", organisationId };
+      await expect(
+        db.transaction((tx) => tx.insert(revisionLoyer).values({ ...base, nature: "correction", motif: "x", tacheId: t!.id }))
+      ).rejects.toThrow();
+      await expect(db.transaction((tx) => tx.insert(revisionLoyer).values({ ...base, motif: "  " }))).rejects.toThrow();
+      await expect(
+        db.transaction((tx) => tx.insert(revisionLoyer).values({ ...base, tacheId: t!.id }))
+      ).rejects.toThrow();
+      expect(await historique(bail.id)).toHaveLength(0);
     });
   });
 
@@ -2507,7 +3013,8 @@ describe("Tâches — régularisation des charges (intégration Postgres réelle
       // Le bail est révisé APRÈS les versements : si le calcul se basait sur
       // le loyer courant plutôt que sur paiements.loyerHorsCharges/charges
       // figés, le résultat changerait ici — il ne doit pas bouger.
-      await bauxService.update(bail.id, { loyerMensuel: "1200.00" });
+      // Lot B4 : hors brouillon, le loyer change par « Corriger le loyer ».
+      await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "1200.00", motif: "Test : loyer modifié après les versements" });
       const bilanApres = await regularisationChargesService.calculerBilanPourBail(bail.id, "2025-03-15", "2026-03-15");
       expect(bilanApres.provisionsRecues).toBe("130.00");
       expect(bilanApres.solde).toBe("50.00");

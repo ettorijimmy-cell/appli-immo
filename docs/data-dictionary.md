@@ -2337,7 +2337,10 @@ seulement l'alerte de prescription (lot B3, à venir). `periode_recurrence` = **
 l'anniversaire** en texte (ex. `'2026'`). Aucune tâche si une tâche
 `revision_loyer` existe déjà pour `(bail_id, periode_recurrence)`, **quel
 que soit son statut** (faite ou annulée : jamais reproposée), ni si une
-ligne `revision_loyer` existe déjà à cette `date_effet`. L'index unique
+ligne `revision_loyer` de nature `indexation` (non archivée) existe déjà à
+cette `date_effet`, ou, **sans tâche** (révision faite hors Briky, lot B4),
+dans la période `[anniversaire, limite[` (`dateConvenueRattachee`). Une
+correction de loyer ne compte jamais. L'index unique
 partiel `tache_bail_periode_revision_active_unique` reste la garantie en
 cas de concurrence. Logement classé F ou G (`appartements.classe_dpe`,
 art. 17-1 III) : aucune tâche. Indices : `choisirIndicesRevision` (voir
@@ -2384,9 +2387,12 @@ cet ordre :
   409 `MESSAGE_REVISION_INTERDITE_DPE` ;
 - demande **postérieure** à la limite (date convenue + un an) → 409
   `messageRefusRevisionTardive` (une demande le jour de la limite passe) ;
-- ligne `revision_loyer` du bail avec `date_effet` postérieure à la date
-  convenue de la tâche (révision plus récente) → 409
-  `messageRefusRevisionPlusRecente`.
+- (lot B4) période de cette date convenue déjà traitée (révision faite
+  hors Briky, autre indexation, tâche faite) → 409
+  `messageRefusPeriodeDejaTraitee` ;
+- ligne `revision_loyer` de nature `indexation` (lot B4 : jamais une
+  correction) avec `date_effet` postérieure à la date convenue de la tâche
+  (révision plus récente) → 409 `messageRefusRevisionPlusRecente`.
 Puis `revision_loyer.date_effet` = **la plus tardive de la date convenue et
 de la date de la demande** (`dateEffetRevision`, art. 17-1 I al. 4 : pas
 d'effet rétroactif) ; `tache.date_echeance` reste la date convenue
@@ -2418,20 +2424,124 @@ bail `actif` avec clause d'indexation et logement pas classé F ou G
   « Limite proche » et la tâche de rattrapage n'ont pas cette restriction.
 Une date convenue est « traitée » si une tâche `revision_loyer` de cette
 date est `en_cours`, `fait` ou `annulee` (renonciation), ou si une ligne
-`revision_loyer` sans tâche porte cette `date_effet`. Jamais de tâche
-dérivée (`genererTachesDepuisAlertes` les ignore).
+`revision_loyer` sans tâche, de nature `indexation`, non archivée, a sa
+`date_effet` dans la période `[date convenue, limite[` (lot B4 ; avant :
+égalité exacte avec la date convenue). Jamais de tâche dérivée
+(`genererTachesDepuisAlertes` les ignore).
+
+**Lot B4 du 2026-12-11 (décisions de Jimmy de 16 h 04) : « Corriger le
+loyer » et « Révision faite hors Briky »** — hors brouillon, le loyer ne
+change plus par `PATCH /baux/:id` : `loyerMensuel` différent de la valeur
+enregistrée → 409 `messageVerrouLoyer(statut)` (valeur inchangée acceptée ;
+un bail sans loyer, donnée ancienne, peut recevoir le sien). Deux actions
+tracées dans `revision_loyer`, sur un bail `actif`, `preavis` ou `resilie`
+(brouillon → 409 `MESSAGE_LOYER_BAIL_BROUILLON` ; archivé → refus habituel ;
+bail sans loyer → 409 `MESSAGE_LOYER_NON_RENSEIGNE`), motif obligatoire
+(vide ou blanc → 400 `MESSAGE_MOTIF_OBLIGATOIRE`, enregistré sans les
+espaces de bord, 500 caractères au plus), bail verrouillé `FOR UPDATE` :
+- `POST /baux/:id/corriger-loyer` `{ nouveauLoyer, motif }` — erreur de
+  saisie. Ligne `nature = 'correction'`, sans tâche ni indices,
+  `date_effet` = **jour de la correction (Paris), non saisissable**
+  (décision 4). Loyer identique → 400 `MESSAGE_LOYER_CORRIGE_IDENTIQUE`.
+  Une correction **vaut depuis la dernière indexation** (décision 1) : la
+  sortie (loyer en vigueur à la remise des clés), le préavis (refus de
+  réalignement après une révision), la règle « révision plus récente » et
+  les dates traitées ne lisent que les lignes `indexation`. **Aucune
+  échéance n'est modifiée** (décision 2) ; la réponse
+  `{ bail, echeancesACorriger, messageEcheances }` liste les échéances
+  `paiements` de type `loyer`, non archivées, datées depuis la dernière
+  indexation (incluse ; à défaut depuis le début du bail), dont
+  `loyer_hors_charges` diffère du loyer corrigé (une échéance sans loyer
+  détaillé, `loyer_hors_charges` NULL, est listée) — packages/core
+  `echeancesACorrigerApresCorrection`, `messageEcheancesACorriger`. Les
+  échéances suivantes sont générées au loyer corrigé (`baux.loyer_mensuel`).
+  **Courrier de révision (décisions de 17 h 40)** : la réponse porte aussi
+  `messageCourrier`. Seule la tâche de la **dernière indexation** est
+  concernée (le courrier d'une révision plus ancienne annonce un loyer
+  juste) :
+  - tâche `en_cours` (courrier non envoyé) : `notificationObjet` /
+    `notificationCorps` régénérés au loyer corrigé, par la même fonction
+    qu'à l'application (`apps/backend/src/taches/courrier-revision.ts`,
+    `preparerCourrierRevision` : modèle `revision_loyer`, mêmes variables ;
+    loyer avant et date d'effet repris de la ligne d'indexation) ;
+    `messageCourrierRevisionMisAJour`. Modèle absent → 404
+    `MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION` et **rien n'est écrit** ;
+  - tâche `fait` (courrier envoyé) : correction acceptée,
+    `messageCourrierRevisionDejaEnvoye` avec le montant du courrier envoyé ;
+  - sinon `null`.
+
+  L'historique garde l'indexation au montant saisi, puis la ligne de
+  correction. `tache.metadata.notificationLoyerApres` : montant annoncé
+  par le courrier, posé à l'application, mis à jour à la régénération.
+  Verrous : tâches de révision `a_faire` / `en_cours` du bail, puis bail
+  (même ordre que `appliquerRevision`).
+- `POST /baux/:id/revisions-hors-briky` `{ dateEffet, nouveauLoyer, motif }`
+  — révision déjà demandée au locataire hors de l'application. Ligne
+  `nature = 'indexation'`, sans tâche ni indices. Dans cet ordre : date
+  d'effet avant le début du bail ou dans le futur → 400
+  `messageRefusDateEffetHorsBriky` ; bail sans trimestre de référence → 409
+  `MESSAGE_TRIMESTRE_REFERENCE_ABSENT` ; date d'effet avant le premier
+  anniversaire → 400 `messageRefusHorsBrikyAvantPremierAnniversaire`
+  (décision 4 de 16 h 40) ; logement classé F ou G → 409
+  `MESSAGE_REVISION_INTERDITE_DPE` (même message que la révision, art. 17-1
+  III) ; période déjà traitée → 409 `messageRefusPeriodeDejaTraitee`
+  (décision 2 de 16 h 40, voir plus bas) ; indexation plus récente → 409
+  `messageRefusRevisionPlusRecente`. Comptée comme traitée pour sa période
+  `[date convenue, limite[` (rattrapage, alertes, tâche de la même période).
+  Réponse `{ bail, echeancesACorriger, messageEcheances }` : mêmes
+  échéances à revoir que pour une correction, **depuis la date d'effet**
+  (décision 3 de 16 h 40), message « … loyer révisé … ».
+
+**Une seule indexation par période (décision 2 de 16 h 40)** — packages/core
+`traitementDeLaPeriode`, lu par `apps/backend/src/baux/periode-revision.ts`
+pour la révision hors Briky comme pour l'application d'une tâche : une
+période `[date convenue, limite[` est traitée par une indexation non
+archivée (issue d'une tâche : date convenue de la tâche ; sans tâche :
+période qui contient sa date d'effet) ou par une tâche de révision
+`en_cours` / `fait` (sans ligne : « tâche de révision faite »).
+
+**Application d'une tâche après un changement de loyer (décision 1 de
+16 h 40)** — `appliquerRevision` s'exécute dans une transaction qui
+verrouille la tâche et le bail (`FOR UPDATE`) ; le maximum est recalculé
+(`calculerRevisionLoyer`, centimes) sur le loyer **actuel** du bail et les
+indices de la tâche ; un montant supérieur → 409
+`messageRefusLoyerAuDelaDuMaximum` (art. 17-1 I, al. 2) ; un montant
+inférieur reste permis ; `loyer_avant` = loyer actuel du bail. Le contexte
+de la carte (`GET /taches/:id/contexte-revision`) renvoie aussi
+`loyerActuel` (lu sur le bail) et `loyerPropose` (recalculé) : la carte
+les affiche à la place des valeurs figées dans `tache.metadata`.
+
+**`PATCH /baux/:id` hors brouillon avec `loyerMensuel` ou `depotGarantie`
+à `null`** (décision 5 de 16 h 40) → 400 `MESSAGE_LOYER_VIDE_HORS_BROUILLON`
+/ `MESSAGE_DEPOT_VIDE_HORS_BROUILLON` (un champ déjà vide renvoyé vide reste
+accepté).
+Les deux mettent `baux.loyer_mensuel` à jour (`loyer_avant` = loyer
+enregistré avant l'action). Desktop : fiche du bail, section « Loyer »
+(`ChangementLoyerSection.tsx`) ; champ loyer désactivé dans « Modifier »
+hors brouillon. `revision_loyer` n'est pas synchronisée (PowerSync
+inchangé).
 
 ## revision_loyer
 | Champ | Type | Description |
 |---|---|---|
 | bail_id | uuid, FK `baux`, NOT NULL | |
-| tache_id | uuid, FK `tache`, nullable | Nullable délibérément : l'historique financier ne doit jamais dépendre du cycle de vie d'une tâche (une tâche pourrait en théorie être nettoyée plus tard, la révision appliquée reste tracée) |
-| date_effet | date, NOT NULL | Date anniversaire à laquelle la révision prend effet |
+| tache_id | uuid, FK `tache`, nullable | Nullable délibérément : l'historique financier ne doit jamais dépendre du cycle de vie d'une tâche (une tâche pourrait en théorie être nettoyée plus tard, la révision appliquée reste tracée). Vide aussi pour une révision faite hors Briky ou une correction (lot B4) |
+| nature | enum `revision_loyer_nature` : `indexation` \| `correction`, NOT NULL, défaut `indexation` | Migration 0083 (lot B4) ; lignes existantes = `indexation`. `correction` = « Corriger le loyer » (erreur de saisie) : ignorée par la sortie, le préavis et les règles de révision |
+| motif | text, nullable | Migration 0083 (lot B4). Obligatoire (non vide) quand `tache_id` est vide |
+| date_effet | date, NOT NULL | Date d'effet : la plus tardive de la date convenue et de la demande (révision par tâche), saisie (hors Briky), jour de la correction (correction) |
 | loyer_avant, loyer_apres | decimal, NOT NULL (les deux) | Même précision que `baux.loyer_mensuel` (10,2) |
-| trimestre_reference | integer, NOT NULL | Copie de `baux.trimestre_reference_revision` au moment de l'application — trace même si le bail change de trimestre de référence plus tard |
-| annee_reference | integer, NOT NULL | Année de l'indice de référence retenu — depuis le lot B2 (2026-12-11), dernier indice du trimestre publié à la date anniversaire, qui peut précéder l'année de l'anniversaire (avant : année de l'anniversaire). `indice_reference_valeur` porte sur cette année, `indice_precedent_valeur` sur `annee_reference - 1`, même trimestre |
-| indice_reference_valeur, indice_precedent_valeur | decimal(6,2), NOT NULL (les deux) | Valeurs IRL effectivement utilisées pour ce calcul, tracées même si `indices_irl` est corrigé rétroactivement plus tard |
+| trimestre_reference | integer, nullable (NOT NULL jusqu'à 0083) | Copie de `baux.trimestre_reference_revision` au moment de l'application — trace même si le bail change de trimestre de référence plus tard. Vide pour une révision hors Briky ou une correction |
+| annee_reference | integer, nullable (NOT NULL jusqu'à 0083) | Année de l'indice de référence retenu — depuis le lot B2 (2026-12-11), dernier indice du trimestre publié à la date anniversaire, qui peut précéder l'année de l'anniversaire (avant : année de l'anniversaire). `indice_reference_valeur` porte sur cette année, `indice_precedent_valeur` sur `annee_reference - 1`, même trimestre |
+| indice_reference_valeur, indice_precedent_valeur | decimal(6,2), nullable (NOT NULL jusqu'à 0083) | Valeurs IRL effectivement utilisées pour ce calcul, tracées même si `indices_irl` est corrigé rétroactivement plus tard |
 | organisation_id | uuid, FK `organisations`, NOT NULL | |
+
+Contraintes CHECK (migration 0083, lot B4) :
+- `revision_loyer_indices_si_tache` : `tache_id` renseigné → les quatre
+  colonnes d'indices renseignées ;
+- `revision_loyer_motif_si_sans_tache` : `tache_id` vide → `motif` non vide
+  (`btrim(motif) <> ''`) ;
+- `revision_loyer_correction_sans_tache` : une `correction` n'a jamais de
+  tâche.
 
 Jamais de `update()` prévu sur cette table : une révision appliquée est un
 fait historique, pas modifiable après coup (cohérent avec la règle CLAUDE.md

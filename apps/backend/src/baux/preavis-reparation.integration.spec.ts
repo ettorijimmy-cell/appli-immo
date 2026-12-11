@@ -764,17 +764,28 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
     // une révision a une date retenue (la plus tardive de date_effet et de
     // la date d'application, created_at en date de Paris) au 1er jour du
     // premier mois touché ou après ; pas de borne haute.
-    const revision = (bailId: string, dateEffet: string, dateApplication = dateEffet) =>
+    // Ligne sans tâche : motif obligatoire depuis le lot B4 (CHECK
+    // revision_loyer_motif_si_sans_tache).
+    const revision = (
+      bailId: string,
+      dateEffet: string,
+      dateApplication = dateEffet,
+      nature: "indexation" | "correction" = "indexation"
+    ) =>
       db.insert(revisionLoyer).values({
         bailId,
         organisationId,
+        nature,
+        motif: "Révision de test",
         dateEffet,
         loyerAvant: "500.00",
         loyerApres: "510.00",
-        trimestreReference: 2,
-        anneeReference: 2026,
-        indiceReferenceValeur: "145.17",
-        indicePrecedentValeur: "142.29",
+        ...(nature === "indexation" && {
+          trimestreReference: 2,
+          anneeReference: 2026,
+          indiceReferenceValeur: "145.17",
+          indicePrecedentValeur: "142.29"
+        }),
         createdAt: new Date(`${dateApplication}T10:00:00Z`)
       });
     const messageRevision = (date: string, mois: string) =>
@@ -787,6 +798,16 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       aujourdHui("2027-03-20");
 
       await refusSansEcriture(bailId, messageRevision("01/03/2027", "de février 2027"));
+    });
+
+    it("lot B4 (décision 1) : une correction du loyer le 01/03/2027 ne bloque pas le rattrapage (seules les indexations comptent)", async () => {
+      aujourdHui("2027-01-20");
+      const bailId = await preavisSansDateFin(["2026-10", "2026-11", "2026-12", "2027-01"]);
+      await revision(bailId, "2027-03-01", "2027-03-01", "correction");
+      aujourdHui("2027-03-20");
+
+      const resultat = await reparer(bailId, { forme: "date_fin_divergente", choix: "date_du_preavis" });
+      expect(resultat.realignement.echeancesCreees.map((e) => e.dateEcheance)).toEqual(["2027-02-05", "2027-03-05"]);
     });
 
     it("Q9 (exemple I2) : révision d'effet le 10/01/2027 appliquée en retard le 12/03/2027 : 409, aucune écriture", async () => {

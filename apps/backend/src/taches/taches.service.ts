@@ -1,22 +1,22 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  calculerRevisionLoyer,
   dateEffetRevision,
   dateLimiteRevision,
-  formaterListeNoms,
   MESSAGE_DEMANDE_REVISION_FUTURE,
   MESSAGE_REVISION_INTERDITE_DPE,
   messageRefusRevisionPlusRecente,
   messageRefusDemandeAvantDebutBail,
+  messageRefusLoyerAuDelaDuMaximum,
+  messageRefusPeriodeDejaTraitee,
   messageRefusRevisionTardive,
-  resoudreModeleCourrier,
+  montantEnCentimes,
   revisionInterditeParDpe,
   type ResultatClassification
 } from "core";
 import {
   appartements,
-  bailLocataires,
   baux,
-  bien,
   contact,
   locataires,
   mettreAJourAvecAudit,
@@ -25,7 +25,8 @@ import {
   tache,
   type Database
 } from "db";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
+import { traitementPeriodeRevision } from "../baux/periode-revision";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -33,8 +34,8 @@ import type { PieceJointeEmail } from "../messagerie/smtp-envoi.service";
 import { SmtpEnvoiService } from "../messagerie/smtp-envoi.service";
 import { ModelesCourrierService } from "../modeles-courrier/modeles-courrier.service";
 import { QuittanceDocumentDocxService } from "../quittance-document-docx/quittance-document-docx.service";
+import { CODE_MODELE_REVISION_LOYER, preparerCourrierRevision } from "./courrier-revision";
 
-const CODE_MODELE_REVISION_LOYER = "revision_loyer";
 const MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export interface FindAllTachesFiltres {
@@ -125,15 +126,21 @@ export class TachesService {
    * limite d'un an, classe DPE du logement (null = inconnue →
    * avertissement « renseignez le DPE », sans blocage).
    */
-  async contexteRevision(
-    id: string
-  ): Promise<{ dateConvenue: string; dateLimite: string; dateDebutBail: string; classeDpe: string | null }> {
+  async contexteRevision(id: string): Promise<{
+    dateConvenue: string;
+    dateLimite: string;
+    dateDebutBail: string;
+    classeDpe: string | null;
+    loyerActuel: string | null;
+    loyerPropose: string | null;
+  }> {
     const tacheRow = await this.resoudreTacheAvecAppartenance(id);
     if (tacheRow.type !== "revision_loyer" || !tacheRow.bailId || !tacheRow.dateEcheance) {
       throw new BadRequestException("Cette action n'est disponible que pour une tâche de type 'revision_loyer'.");
     }
+    const { indiceReferenceValeur, indicePrecedentValeur } = this.extraireMetadataRevision(tacheRow.metadata);
     const [ligne] = await this.db
-      .select({ classeDpe: appartements.classeDpe, dateDebut: baux.dateDebut })
+      .select({ classeDpe: appartements.classeDpe, dateDebut: baux.dateDebut, loyerMensuel: baux.loyerMensuel })
       .from(baux)
       .innerJoin(appartements, eq(appartements.id, baux.appartementId))
       .where(eq(baux.id, tacheRow.bailId))
@@ -145,7 +152,15 @@ export class TachesService {
       dateConvenue: tacheRow.dateEcheance,
       dateLimite: dateLimiteRevision(tacheRow.dateEcheance),
       dateDebutBail: ligne.dateDebut,
-      classeDpe: ligne.classeDpe
+      classeDpe: ligne.classeDpe,
+      // Décision 1 de 16 h 40 : loyer lu sur le bail (une correction faite
+      // après la création de la tâche y est visible) et proposition
+      // recalculée sur ce loyer avec les indices de la tâche.
+      loyerActuel: ligne.loyerMensuel,
+      loyerPropose:
+        ligne.loyerMensuel === null
+          ? null
+          : calculerRevisionLoyer(ligne.loyerMensuel, indiceReferenceValeur, indicePrecedentValeur)
     };
   }
 
@@ -175,14 +190,47 @@ export class TachesService {
     if (!tacheRow.bailId || !tacheRow.dateEcheance) {
       throw new BadRequestException("Tâche de révision incomplète (bailId ou dateEcheance manquant).");
     }
-    const { trimestreReference, anneeReference, indiceReferenceValeur, indicePrecedentValeur } =
-      this.extraireMetadataRevision(tacheRow.metadata);
+    const metadataRevision = this.extraireMetadataRevision(tacheRow.metadata);
+    const tacheRevision = { ...tacheRow, bailId: tacheRow.bailId, dateEcheance: tacheRow.dateEcheance };
 
-    const [bail] = await this.db.select().from(baux).where(eq(baux.id, tacheRow.bailId)).limit(1);
+    // Décision 1 de 16 h 40 : le maximum est recalculé sur le loyer
+    // ACTUEL du bail, lu puis réécrit dans une même transaction qui
+    // verrouille le bail et la tâche (une correction ou une seconde
+    // application concurrentes attendent). Un refus ou un modèle de
+    // courrier absent n'écrit plus rien.
+    return this.db.transaction((transaction) =>
+      this.appliquerRevisionVerrouillee(
+        transaction as unknown as Database,
+        tacheRevision,
+        metadataRevision,
+        nouveauLoyerValide,
+        dateDemande
+      )
+    );
+  }
+
+  private async appliquerRevisionVerrouillee(
+    tx: Database,
+    tacheRow: TacheRow & { bailId: string; dateEcheance: string },
+    metadataRevision: ReturnType<TachesService["extraireMetadataRevision"]>,
+    nouveauLoyerValide: string,
+    dateDemande: string
+  ) {
+    const id = tacheRow.id;
+    const bailId = tacheRow.bailId;
+    const dateConvenue = tacheRow.dateEcheance;
+    const { trimestreReference, anneeReference, indiceReferenceValeur, indicePrecedentValeur } = metadataRevision;
+    const [tacheVerrouillee] = await tx.select({ statut: tache.statut }).from(tache).where(eq(tache.id, id)).limit(1).for("update");
+    if (tacheVerrouillee?.statut !== "a_faire") {
+      throw new BadRequestException(
+        `Cette révision ne peut plus être appliquée (statut actuel : '${tacheVerrouillee?.statut ?? "inconnu"}').`
+      );
+    }
+    const [bail] = await tx.select().from(baux).where(eq(baux.id, bailId)).limit(1).for("update");
     if (!bail || !bail.loyerMensuel) {
       throw new NotFoundException("Bail introuvable ou sans loyer mensuel renseigné.");
     }
-    const [appartement] = await this.db
+    const [appartement] = await tx
       .select()
       .from(appartements)
       .where(eq(appartements.id, bail.appartementId))
@@ -190,14 +238,9 @@ export class TachesService {
     if (!appartement) {
       throw new NotFoundException("Appartement introuvable");
     }
-    const [bienRow] = await this.db.select().from(bien).where(eq(bien.id, appartement.bienId)).limit(1);
-    if (!bienRow) {
-      throw new NotFoundException("Bien introuvable");
-    }
 
     // Lot B3 (décisions de Jimmy du 2026-12-11 10 h 47). La date convenue
     // (anniversaire) reste la date d'échéance de la tâche.
-    const dateConvenue = tacheRow.dateEcheance;
     if (dateDemande > dateDuJourParis()) {
       throw new BadRequestException(MESSAGE_DEMANDE_REVISION_FUTURE);
     }
@@ -216,14 +259,32 @@ export class TachesService {
     if (refusTardif) {
       throw new ConflictException(refusTardif);
     }
+    // Lot B4, décision 2 de 16 h 40 : une seule indexation par période
+    // (révision faite hors Briky, autre tâche appliquée ou faite).
+    const traitement = await traitementPeriodeRevision(tx, {
+      bailId: bail.id,
+      dateDebutBail: bail.dateDebut,
+      dateConvenue,
+      tacheExclueId: tacheRow.id
+    });
+    if (traitement) {
+      throw new ConflictException(messageRefusPeriodeDejaTraitee(dateConvenue, traitement.dateEffet));
+    }
     // Décision 5 : refus si une révision plus récente est déjà appliquée
     // (effet après la date convenue de cette tâche). Une révision de
     // l'année précédente demandée tard a un effet au plus tard à cette
-    // date convenue (limite d'un an), donc ne bloque jamais.
-    const [plusRecente] = await this.db
+    // date convenue (limite d'un an), donc ne bloque jamais. Lot B4 :
+    // seules les indexations comptent, jamais une correction de loyer.
+    const [plusRecente] = await tx
       .select({ dateEffet: revisionLoyer.dateEffet })
       .from(revisionLoyer)
-      .where(and(eq(revisionLoyer.bailId, bail.id), gt(revisionLoyer.dateEffet, dateConvenue)))
+      .where(
+        and(
+          eq(revisionLoyer.bailId, bail.id),
+          eq(revisionLoyer.nature, "indexation"),
+          gt(revisionLoyer.dateEffet, dateConvenue)
+        )
+      )
       .orderBy(desc(revisionLoyer.dateEffet))
       .limit(1);
     if (plusRecente) {
@@ -235,11 +296,20 @@ export class TachesService {
     const dateEffet = dateEffetRevision(dateConvenue, dateDemande);
     const loyerAvant = bail.loyerMensuel;
 
+    // Décision 1 de 16 h 40 : maximum recalculé sur le loyer actuel du
+    // bail et les indices de la tâche (art. 17-1 I, al. 2) ; un montant
+    // inférieur reste permis.
+    const maximum = calculerRevisionLoyer(loyerAvant, indiceReferenceValeur, indicePrecedentValeur);
+    if (montantEnCentimes(nouveauLoyerValide) > montantEnCentimes(maximum)) {
+      throw new ConflictException(messageRefusLoyerAuDelaDuMaximum(nouveauLoyerValide, maximum, loyerAvant));
+    }
+
     // Historique complet : jamais de update() prévu sur revision_loyer,
     // une révision appliquée est un fait historique (docs/data-dictionary.md).
-    await this.db.insert(revisionLoyer).values({
+    await tx.insert(revisionLoyer).values({
       bailId: bail.id,
       tacheId: tacheRow.id,
+      nature: "indexation",
       dateEffet,
       loyerAvant,
       loyerApres: nouveauLoyerValide,
@@ -251,38 +321,28 @@ export class TachesService {
     });
 
     await mettreAJourAvecAudit(
-      this.db,
+      tx,
       baux,
       bail.id,
       { loyerMensuel: nouveauLoyerValide },
       this.requestContext.getUtilisateurId()
     );
 
-    const modele = await this.modelesCourrierService.findByCode(CODE_MODELE_REVISION_LOYER);
-    if (!modele) {
+    // Même fonction que la régénération après « Corriger le loyer »
+    // (décision de 17 h 40) : un seul gabarit, un seul jeu de variables.
+    const courrier = await preparerCourrierRevision(tx, {
+      bailId: bail.id,
+      appartementId: appartement.id,
+      loyerAvant,
+      loyerApres: nouveauLoyerValide,
+      dateEffet
+    });
+    if (!courrier) {
       throw new NotFoundException(
         `Modèle de courrier '${CODE_MODELE_REVISION_LOYER}' introuvable — lancer seed:modele-revision-loyer.`
       );
     }
-    const liensLocataires = await this.db
-      .select()
-      .from(bailLocataires)
-      .where(and(eq(bailLocataires.bailId, bail.id), isNull(bailLocataires.archivedAt)));
-    const locatairesDuBail = (
-      await Promise.all(
-        liensLocataires.map(async (lien) => {
-          const [locataire] = await this.db.select().from(locataires).where(eq(locataires.id, lien.locataireId)).limit(1);
-          return locataire;
-        })
-      )
-    ).filter((l): l is NonNullable<typeof l> => l !== undefined);
-    const nomLocataire = formaterListeNoms(locatairesDuBail.map((l) => `${l.prenom} ${l.nom}`));
-    const libelleBien = `${bienRow.nom ?? bienRow.adresse} — n°${appartement.numero}`;
-
-    const { objet, corps } = resoudreModeleCourrier(
-      { objet: modele.objet, corps: modele.corps },
-      { nomLocataire, libelleBien, loyerAvant, loyerApres: nouveauLoyerValide, dateEffet }
-    );
+    const { objet, corps } = courrier;
 
     const metadataExistant = (tacheRow.metadata ?? {}) as Record<string, unknown>;
     // 'en_cours' signifie "appliqué financièrement, notification en
@@ -290,12 +350,20 @@ export class TachesService {
     // 'fait', une fois l'email réellement envoyé (Module Tâches, Étape 3,
     // 2026-09-01 : ce n'est plus bloqué sur la vérification Google OAuth).
     const [tacheMiseAJour] = await mettreAJourAvecAudit(
-      this.db,
+      tx,
       tache,
       id,
       {
         statut: "en_cours",
-        metadata: { ...metadataExistant, notificationObjet: objet, notificationCorps: corps }
+        // notificationLoyerApres : montant annoncé par le courrier, mis à
+        // jour avec lui par corrigerLoyer (avertissement « déjà envoyé avec
+        // X € » une fois la tâche faite).
+        metadata: {
+          ...metadataExistant,
+          notificationObjet: objet,
+          notificationCorps: corps,
+          notificationLoyerApres: nouveauLoyerValide
+        }
       },
       this.requestContext.getUtilisateurId()
     );

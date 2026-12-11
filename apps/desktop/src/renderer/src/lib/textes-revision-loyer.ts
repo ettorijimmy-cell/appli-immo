@@ -23,6 +23,11 @@ export interface ContexteRevision {
   dateLimite: string;
   dateDebutBail: string;
   classeDpe: string | null;
+  // Décision 1 de Jimmy du 2026-12-11 16 h 40 : loyer lu sur le bail (une
+  // correction faite après la tâche y est visible) et proposition
+  // recalculée par le serveur sur ce loyer, avec les indices de la tâche.
+  loyerActuel: string | null;
+  loyerPropose: string | null;
 }
 
 export interface EtatCarteRevision {

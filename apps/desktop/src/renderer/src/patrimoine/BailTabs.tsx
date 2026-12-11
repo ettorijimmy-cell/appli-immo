@@ -45,6 +45,7 @@ import {
   texteMajoration,
   texteObligation
 } from "../lib/textes-sortie-locataire";
+import { ChangementLoyerSection } from "./ChangementLoyerSection";
 import { PreavisSection } from "./PreavisSection";
 import { SortieLocataireSection } from "./SortieLocataireSection";
 import { lignesAvertissementsGaranties } from "./avertissements-garanties";
@@ -813,6 +814,8 @@ function BailActuelDetail({
       )}
 
       <AvertissementPlafondDepotFiche bail={bail} />
+
+      <ChangementLoyerSection bail={bail} onChanged={onChanged} />
 
       <PreavisSection
         bail={bail}
@@ -1988,6 +1991,7 @@ function AidePlafondDepot({
 
 function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): React.JSX.Element {
   const estBrouillon = bail.statut === "brouillon";
+  const loyerModifiable = estBrouillon || bail.loyerMensuel === null;
   const [typeBail, setTypeBail] = useState<BailTypeBail>(bail.typeBail);
   const [dateDebut, setDateDebut] = useState(bail.dateDebut);
   const [dateFin, setDateFin] = useState(bail.dateFin ?? "");
@@ -2020,7 +2024,9 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
         // « Préavis » (le backend la refuse ici, décision 12).
         ...(dateFin && bail.statut !== "preavis" && { dateFin }),
         ...(dateSignature && { dateSignature }),
-        ...(loyerMensuel && { loyerMensuel }),
+        // Lot B4 : loyer verrouillé hors brouillon (« Corriger le loyer »
+        // ou une révision) ; un ancien bail sans loyer peut recevoir le sien.
+        ...(loyerModifiable && loyerMensuel && { loyerMensuel }),
         ...(estBrouillon && depotGarantie && { depotGarantie }),
         ...(provisionsCharges && { provisionsCharges }),
         ...(jourEcheance && { jourEcheance: Number(jourEcheance) }),
@@ -2115,8 +2121,14 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
             id="bail-edit-loyer"
             value={loyerMensuel}
             onChange={(event) => setLoyerMensuel(event.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            disabled={!loyerModifiable}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
           />
+          {!loyerModifiable && (
+            <p className="text-xs text-slate-500">
+              Hors brouillon, le loyer se change par « Corriger le loyer » ou « Révision faite hors Briky » (fiche du bail), ou par la révision proposée dans Tâches.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">

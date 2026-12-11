@@ -9,7 +9,9 @@ const contexte = {
   dateConvenue: "2026-11-06",
   dateLimite: "2027-11-06",
   dateDebutBail: "2025-11-06",
-  classeDpe: "D" as string | null
+  classeDpe: "D" as string | null,
+  loyerActuel: "800.00" as string | null,
+  loyerPropose: "813.98" as string | null
 };
 
 describe("etatCarteRevision", () => {

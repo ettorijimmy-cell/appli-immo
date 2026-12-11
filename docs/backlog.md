@@ -2208,7 +2208,8 @@ d'intégration et mobile-web.
 | Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
 | Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
 | Plafond du dépôt de garantie | `plafond-depot.spec.ts` | plafond indiqué sous le champ (vide, meublé, sans loyer), refus du serveur affiché à la création, égalité acceptée ; ancien bail actif au-delà du plafond signalé sur sa fiche, dépôt, type et date de début verrouillés, le reste modifiable |
-| Révision de loyer (carte Tâches) | `revision-loyer.spec.ts` | tâche créée par le vrai job (rattrapage, indices publiés fournis en base) ; demande aujourd'hui par défaut, date d'effet à la demande ou à la date convenue, DPE inconnu signalé sans blocage, révision appliquée (loyer, notification) ; limite d'un an dépassée refusée, demande le jour de la limite acceptée ; logement classé G refusé. Écritures directes en base (base-e2e.ts) : indices et vérification INSEE, modèle de courrier `revision_loyer` (posé seulement par un script), tâche dont la date convenue est reculée (le temps qui passe) |
+| Révision de loyer (carte Tâches) | `revision-loyer.spec.ts` | tâche créée par le vrai job (rattrapage, indices publiés fournis en base) ; demande aujourd'hui par défaut, date d'effet à la demande ou à la date convenue, DPE inconnu signalé sans blocage, révision appliquée (loyer, notification) ; limite d'un an dépassée refusée, demande le jour de la limite acceptée ; logement classé G refusé ; loyer corrigé après la création de la tâche : loyer actuel et proposition recalculée affichés, puis appliqués (lot B4). Écritures directes en base (base-e2e.ts) : indices et vérification INSEE, modèle de courrier `revision_loyer` (posé seulement par un script), tâche dont la date convenue est reculée (le temps qui passe) |
+| Loyer d'un bail actif (lot B4) | `changement-loyer.spec.ts`, `revision-loyer.spec.ts` | correction après une révision appliquée par erreur : message « courrier de révision en attente mis à jour » dans la section « Loyer » et courrier réécrit, puis avertissement « déjà envoyé » une fois la tâche faite ; loyer désactivé dans « Modifier » hors brouillon ; « Corriger le loyer » avec motif, loyer mis à jour, message des échéances à revoir, échéance inchangée ; « Révision faite hors Briky » (bornes de la date d'effet, loyer mis à jour) ; logement classé G refusé avec le message du serveur. Non couverts par l'e2e (intégration seulement) : rattachement à la période pour le job et les alertes, filtre `indexation` de la sortie et du préavis |
 
 Toute erreur de console ou exception de page fait échouer un test
 (`fixtures.ts`), sauf les erreurs attendues, déclarées par test.
@@ -2636,14 +2637,63 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
       modifiable) ;
     - pas de test d'intégration de l'égalité stricte de la règle « révision
       plus récente » (date d'effet = date convenue : non bloquante).
-  - **B4, « Corriger le loyer » et « Révision faite hors Briky » : à faire.**
-    Filtrer `nature = 'indexation'` dans la règle « révision plus récente »
-    (`TachesService.appliquerRevision`) et dans les dates « traitées »
-    (`AlertesJobService.genererAlertesRevisionLoyer`). Seconde relecture
-    B3 : une révision « hors Briky » a une date d'effet qui peut être la
-    date de la demande ; la rattacher à la période [date convenue, limite]
-    plutôt qu'à l'égalité exacte `date_effet = anniversaire` (alertes et
-    contrôle de doublon du job de tâches).
+  - **B4, « Corriger le loyer » et « Révision faite hors Briky » : fait**
+    (décisions de Jimmy du 2026-12-11 16 h 04, migration 0083). Colonnes
+    d'indices de `revision_loyer` facultatives, `nature` + `motif`, trois
+    CHECK ; `POST /baux/:id/corriger-loyer` et
+    `POST /baux/:id/revisions-hors-briky` ; `loyerMensuel` refusé (409) dans
+    `PATCH /baux/:id` hors brouillon sauf valeur inchangée ; filtre
+    `nature = 'indexation'` dans la sortie, le préavis, la règle « révision
+    plus récente », le job de tâches et les dates traitées des alertes ;
+    révision hors Briky rattachée à la période `[date convenue, limite[`.
+    Aucune échéance modifiée par une correction : liste des échéances à
+    revoir (packages/core). Détail : docs/data-dictionary.md, « Révision de
+    loyer ».
+    Suite de la relecture (décisions de 16 h 40) : maximum recalculé sur
+    le loyer actuel à l'application d'une tâche (carte : loyer actuel et
+    proposition recalculée), `appliquerRevision` en transaction avec
+    verrou ; une seule indexation par période ; échéances à revoir après
+    une révision hors Briky ; refus sans trimestre de référence et avant
+    le premier anniversaire ; `null` hors brouillon → 400.
+    Limites connues : une échéance au prorata (premier ou dernier mois) a
+    un loyer différent du loyer corrigé et apparaît donc dans la liste
+    même si son montant est juste ; une tâche de révision `a_faire` d'une
+    période déjà traitée hors Briky reste ouverte (son application est
+    refusée, l'annuler à la main).
+    Mineur reporté (relecture B4) : le jour de la limite appartient à la
+    période suivante. Une révision hors Briky « tardive » de la période P
+    datée de ce jour traite P+1 et laisse P non traitée (alerte
+    « prescrite » possible) ; de même, une tâche P appliquée le jour de sa
+    limite a son effet à l'anniversaire P+1, et le contrôle de doublon du
+    job (`date_effet = anniversaire`) ne crée alors jamais la tâche P+1.
+    Courrier de révision après « Corriger le loyer » (décisions du
+    2026-12-11 17 h 40) : fait (régénération du courrier en attente,
+    avertissement si déjà envoyé).
+    Mineurs reportés (seconde relecture B4, décision 4 de 17 h 40) :
+    1. une tâche `a_faire` d'une période déjà traitée hors Briky reste
+       affichée ; l'application est refusée (409, rien écrit), la carte ne
+       le montre pas à l'avance, tâche à annuler à la main ;
+    2. carte de révision : une saisie faite avant le chargement du contexte
+       est remplacée par la proposition recalculée (bouton désactivé
+       jusque-là) ;
+    3. `contexteRevision` lit les indices de la tâche : une tâche ancienne
+       aux métadonnées incomplètes n'affiche plus la date limite ;
+    4. une échéance au prorata apparaît à tort dans « échéances à revoir »
+       (message seulement) ;
+    5. filtres d'archivage absents : `periode-revision.ts` sur
+       `tache.archived_at`, « révision plus récente » de `appliquerRevision`
+       sur `revision_loyer.archived_at` (lignes jamais archivées aujourd'hui).
+
+    Relevé en codant le courrier : `envoyerNotification` ne verrouille pas
+    la tâche ; un envoi lancé pendant une correction peut partir avec
+    l'ancien courrier. La liste des tâches n'a ni aperçu du courrier ni
+    historique de la tâche dans le desktop.
+    Mineurs de la troisième relecture B4 : le courrier régénéré reprend
+    tout loyer corrigé sans contrôle (correction à l'ancien loyer → courrier
+    « de 800,00 à 800,00 », correction en baisse ou au-delà du maximum IRL
+    annoncée telle quelle) — question posée à Jimmy (avertissement ou
+    rien) ; ordre des locataires du courrier : ajouter `bail_locataires.id`
+    au tri pour un ordre strictement déterministe.
 - **Lot C, prescription de trois ans : après l'ADIL.** Signaux seulement,
   jamais de refus ni d'effacement : régularisation des charges sur une
   période ancienne (voir « Régularisation des charges », Prescription),

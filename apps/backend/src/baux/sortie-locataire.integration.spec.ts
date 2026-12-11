@@ -417,11 +417,32 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
         trimestreReference: 4,
         anneeReference: 2025,
         indiceReferenceValeur: "145.00",
-        indicePrecedentValeur: "141.00"
+        indicePrecedentValeur: "141.00",
+        // Ligne sans tâche (révision hors Briky) : motif obligatoire
+        // depuis le lot B4 (CHECK revision_loyer_motif_si_sans_tache).
+        motif: "Révision faite hors Briky (test)"
       });
       const resultat = await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
       expect(resultat.contexte).toMatchObject({ loyerHorsChargesCentimes: 68000 });
       expect(resultat.situation?.principal.majoration).toMatchObject({ periodes: 2, montantCentimes: 13600 });
+    });
+
+    it("correction du loyer après la remise des clés : ignorée, le loyer en vigueur reste celui du bail (lot B4, décision 1)", async () => {
+      const { bailId } = await bailResilie();
+      // Correction d'une erreur de saisie : elle vaut depuis la dernière
+      // indexation, jamais comme un changement de loyer daté.
+      await db.insert(revisionLoyer).values({
+        bailId,
+        organisationId,
+        nature: "correction",
+        motif: "Erreur de saisie du loyer",
+        dateEffet: "2026-03-01",
+        loyerAvant: "999.00",
+        loyerApres: "680.00"
+      });
+      const resultat = await dansMonOrganisation(() => sortieService.enregistrer(bailId, remise()));
+      // 700 € : loyer du bail (bailResilie), pas les 999 € « avant » de la correction.
+      expect(resultat.contexte).toMatchObject({ loyerHorsChargesCentimes: 70000 });
     });
 
     it("immeuble collectif : restitution provisoire avec la provision (motif + justificatif), puis solde en attente de l'approbation des comptes", async () => {

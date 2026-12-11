@@ -4,7 +4,19 @@ import {
   fournirModeleRevisionLoyerEnBase,
   reculerDateConvenueTacheEnBase
 } from "./base-e2e";
-import { creerBailActif, creerLogement, dateFr, lire, modifier, plusJours, plusMois, type BailApi, type Logement } from "./donnees";
+import {
+  creer,
+  creerBailActif,
+  creerLogement,
+  dateFr,
+  lire,
+  modifier,
+  ouvrirAppartement,
+  plusJours,
+  plusMois,
+  type BailApi,
+  type Logement
+} from "./donnees";
 import { dateRelative, expect, test } from "./fixtures";
 
 // Révision de loyer sur la carte Tâches (lot B3, décisions de Jimmy du
@@ -106,6 +118,71 @@ test("révision appliquée : demande aujourd'hui par défaut, effet à la demand
   const [tache] = await lire<TacheApi[]>(api, `/taches?type=revision_loyer&bailId=${bail.id}`);
   expect(tache).toMatchObject({ statut: "en_cours", dateEcheance: dateConvenue });
   expect(tache?.metadata?.["notificationCorps"]).toContain(`à compter du ${aujourdHui}`);
+});
+
+test("loyer corrigé après la création de la tâche : la carte affiche le loyer actuel et la proposition recalculée (lot B4)", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const { logement, bail } = await preparerTacheRevision(api, suffixe);
+  await fournirModeleRevisionLoyerEnBase(logement.sci.id);
+  // Décision 1 de 16 h 40 : la tâche a figé 800 € et 810,81 € ; le loyer
+  // est corrigé à 850 € (erreur de saisie).
+  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "850.00", motif: "Loyer saisi à 800 au lieu de 850" });
+
+  const carte = await carteRevision(page, logement);
+  await expect(carte.getByText("Loyer actuel 850.00 €")).toBeVisible();
+  // 850 × 150,00 / 148,00 = 861,486…, tronqué au centime.
+  await expect(carte.getByLabel("Nouveau loyer proposé")).toHaveValue("861.48");
+
+  await carte.getByRole("button", { name: "Appliquer la révision" }).click();
+  await expect(carte).toHaveCount(0);
+  expect((await lire<BailApi>(api, `/baux/${bail.id}`)).loyerMensuel).toBe("861.48");
+});
+
+test("révision appliquée par erreur puis loyer corrigé : courrier en attente mis à jour, puis avertissement une fois envoyé (décisions de 17 h 40)", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const { logement, bail, tache } = await preparerTacheRevision(api, suffixe);
+  await fournirModeleRevisionLoyerEnBase(logement.sci.id);
+  // Faute de frappe à l'application : 180,81 au lieu de 810,81 (sous le
+  // maximum, donc acceptée) ; le courrier en attente annonce 180,81 €.
+  const reponse = await api.patch(`/taches/${tache.id}/appliquer-revision`, {
+    data: { nouveauLoyerValide: "180.81", dateDemande: dateRelative(0) }
+  });
+  expect(reponse.status(), await reponse.text()).toBe(200);
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  const section = page.getByRole("region", { name: "Loyer" });
+  const corriger = async (montant: string, motif: string) => {
+    await section.getByRole("button", { name: "Corriger le loyer" }).click();
+    const formulaire = section.getByRole("form", { name: "Corriger le loyer" });
+    await formulaire.getByLabel("Loyer corrigé").fill(montant);
+    await formulaire.getByLabel("Motif (obligatoire)").fill(motif);
+    await formulaire.getByRole("button", { name: "Enregistrer" }).click();
+  };
+
+  await corriger("810,81", "Faute de frappe : 180,81 au lieu de 810,81");
+  await expect(section.getByRole("note", { name: "Courrier de révision" })).toHaveText(
+    "Le courrier de révision en attente a été mis à jour : 810,81 €."
+  );
+  const tacheApres = await lire<TacheApi>(api, `/taches/${tache.id}`);
+  expect(tacheApres.statut).toBe("en_cours");
+  expect(String(tacheApres.metadata?.notificationCorps)).toContain("810.81");
+  expect(String(tacheApres.metadata?.notificationCorps)).not.toContain("180.81");
+
+  // Courrier envoyé (tâche faite), puis nouvelle correction : avertissement.
+  const marquage = await api.patch(`/taches/${tache.id}/marquer-fait`);
+  expect(marquage.status(), await marquage.text()).toBe(200);
+  await corriger("810,00", "Montant arrondi convenu avec le locataire");
+  await expect(section.getByRole("note", { name: "Courrier de révision" })).toHaveText(
+    "Un courrier de révision a déjà été envoyé avec 810,81 € : pensez à informer le locataire du bon montant."
+  );
+  expect((await lire<BailApi>(api, `/baux/${bail.id}`)).loyerMensuel).toBe("810.00");
 });
 
 test("limite d'un an dépassée : refus affiché, bouton désactivé, loyer inchangé", async ({ page, api, suffixe }) => {

@@ -8,6 +8,9 @@ import { appliquerRevisionTache, lireContexteRevision, type MetadataRevisionLoye
 // 10 h 47) : montant ajustable, date de la demande au locataire
 // (aujourd'hui par défaut), date d'effet calculée, refus et avertissements
 // affichés avant l'envoi (mêmes règles que le serveur, packages/core).
+// Lot B4 (décision 1 de 16 h 40) : loyer actuel et proposition lus dans le
+// contexte du serveur (bail courant), pas dans les métadonnées figées de la
+// tâche ; le serveur refuse un montant au-delà du maximum recalculé.
 export function CarteRevisionLoyer({
   tache,
   metadata,
@@ -28,7 +31,12 @@ export function CarteRevisionLoyer({
     let actif = true;
     lireContexteRevision(tache.id)
       .then((lu) => {
-        if (actif) setContexte(lu);
+        if (!actif) return;
+        setContexte(lu);
+        // Décision 1 de 16 h 40 : proposition recalculée sur le loyer
+        // actuel du bail (après une correction, l'ancienne proposition de
+        // la tâche serait calculée sur un loyer faux).
+        if (lu.loyerPropose !== null) setLoyerAjuste(lu.loyerPropose);
       })
       .catch((erreur: unknown) => {
         if (actif) setError(messageErreurApi(erreur, "Impossible de lire la date limite de la révision"));
@@ -55,7 +63,7 @@ export function CarteRevisionLoyer({
   return (
     <div className="flex max-w-xl flex-col items-end gap-1">
       <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-500">Loyer actuel {metadata.loyerActuel} €</span>
+        <span className="text-xs text-slate-500">Loyer actuel {contexte?.loyerActuel ?? metadata.loyerActuel} €</span>
         <input
           value={loyerAjuste}
           onChange={(event) => setLoyerAjuste(event.target.value)}

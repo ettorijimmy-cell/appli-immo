@@ -305,10 +305,33 @@ describe("Plafond légal du dépôt de garantie (intégration Postgres réelle)"
       expect((await bauxService.findById(bail.id))?.typeBail).toBe("vide");
     });
 
-    it("bail actif : dépôt et type renvoyés inchangés (formulaire complet) → accepté ; le loyer reste modifiable", async () => {
+    it("bail actif : dépôt, type et loyer renvoyés inchangés (formulaire complet) → accepté", async () => {
       const bail = await bailActif();
-      const modifie = await bauxService.update(bail.id, { typeBail: "vide", depotGarantie: "800.0", loyerMensuel: "820.00" });
-      expect(modifie).toMatchObject({ typeBail: "vide", depotGarantie: "800.00", loyerMensuel: "820.00" });
+      const modifie = await bauxService.update(bail.id, { typeBail: "vide", depotGarantie: "800.0", loyerMensuel: "800", jourEcheance: 7 });
+      expect(modifie).toMatchObject({ typeBail: "vide", depotGarantie: "800.00", loyerMensuel: "800.00", jourEcheance: 7 });
+    });
+
+    it("bail actif : loyer modifié → 409 (lot B4 : « Corriger le loyer » ou une révision), rien n'est écrit", async () => {
+      const bail = await bailActif();
+      const appel = bauxService.update(bail.id, { loyerMensuel: "820.00" });
+      await expect(appel).rejects.toBeInstanceOf(ConflictException);
+      await expect(appel).rejects.toThrow(
+        "Le loyer ne se modifie plus ici : utilisez « Corriger le loyer » (erreur de saisie, motif obligatoire) ou une révision (statut actuel du bail : actif)."
+      );
+      expect((await bauxService.findById(bail.id))?.loyerMensuel).toBe("800.00");
+    });
+
+    it("bail actif : loyer ou dépôt envoyés à null → 400 lisible, jamais une erreur 500 (décision 5 de 16 h 40)", async () => {
+      const bail = await bailActif();
+      // JSON `null` tel que reçu, hors typage du DTO.
+      const vide = null as unknown as string;
+      await expect(bauxService.update(bail.id, { loyerMensuel: vide })).rejects.toThrow(
+        new BadRequestException("Le loyer mensuel d'un bail hors brouillon ne peut pas être vidé.")
+      );
+      await expect(bauxService.update(bail.id, { depotGarantie: vide })).rejects.toThrow(
+        new BadRequestException("Le dépôt de garantie d'un bail hors brouillon ne peut pas être vidé.")
+      );
+      expect(await bauxService.findById(bail.id)).toMatchObject({ loyerMensuel: "800.00", depotGarantie: "800.00" });
     });
 
     it("bail résilié : dépôt modifié → 409 avec le statut résilié", async () => {

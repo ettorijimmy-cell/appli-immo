@@ -424,7 +424,10 @@ export class SortieLocataireService {
     const revisions = await executeur
       .select({ dateEffet: revisionLoyer.dateEffet, loyerAvant: revisionLoyer.loyerAvant, archivedAt: revisionLoyer.archivedAt })
       .from(revisionLoyer)
-      .where(eq(revisionLoyer.bailId, bail.id));
+      // Lot B4 (décision 1) : seules les indexations ; une correction de
+      // loyer (erreur de saisie) vaut depuis la dernière indexation, le
+      // loyer en vigueur ne l'utilise jamais comme changement daté.
+      .where(and(eq(revisionLoyer.bailId, bail.id), eq(revisionLoyer.nature, "indexation")));
     let loyer: number | null = null;
     try {
       loyer = loyerHorsChargesEnVigueurAuCentimes(active.dateRemiseCles, bail.loyerMensuel, revisions);

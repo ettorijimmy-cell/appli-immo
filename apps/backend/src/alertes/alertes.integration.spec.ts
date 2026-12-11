@@ -224,7 +224,8 @@ describe("Alertes — job récurrent, idempotence, 5 types d'alertes (intégrati
       // Le bail est révisé après coup — l'échéance déjà générée ne doit
       // jamais refléter la nouvelle valeur (décision produit explicite,
       // docs/data-dictionary.md, section paiements).
-      await bauxService.update(bail.id, { loyerMensuel: "900.00" });
+      // Lot B4 : hors brouillon, le loyer change par « Corriger le loyer ».
+      await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "900.00", motif: "Test : loyer modifié après génération" });
       const [echeanceApresRevision] = await db
         .select()
         .from(paiements)
