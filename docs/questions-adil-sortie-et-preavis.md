@@ -322,6 +322,40 @@ plafond n'est ni bloqué ni réécrit : sa fiche le signale.
     par douzième, s'il en fait la demande. ») s'applique-t-il à chaque
     année ou à l'ensemble ?
 
+Questions ajoutées le 2026-12-11, après la copie de l'art. 17-1 (décision
+7 de Jimmy, 10 h 47). Le texte cité est celui de l'art. 17-1, copié depuis
+Légifrance.
+
+36. **Année exacte de l'indice à chaque révision.**
+    L'art. 17-1 I dit : « La variation qui en résulte ne peut excéder, à la
+    hausse, la variation d'un indice de référence des loyers publié par
+    l'Institut national de la statistique et des études économiques chaque
+    trimestre ». Briky retient le dernier indice du trimestre de référence
+    **publié** (au Journal officiel) à la date anniversaire, comparé au
+    même trimestre de l'année précédente. Exemple : bail commencé le
+    01/02/2025, trimestre de référence T4 ; révision du 01/02/2026 :
+    T4 2025 (publié en janvier 2026) / T4 2024. Est-ce la bonne lecture ?
+    Si la révision est demandée plus tard dans l'année, faut-il prendre
+    l'indice publié à la date anniversaire ou à la date de la demande ?
+
+37. **Baux concernés par l'interdiction en classe F ou G.**
+    L'art. 17-1 III interdit la révision « dans les logements de la classe
+    F ou de la classe G », et le IV de l'art. 159 de la loi n° 2021-1104
+    l'applique « aux contrats de location conclus, renouvelés ou
+    tacitement reconduits un an après la publication de la présente loi »
+    (texte en vigueur depuis le 24 août 2022). Pour un bail conclu avant
+    cette date et pas encore renouvelé ni reconduit, la révision reste-t-elle
+    permise ? Briky refuse aujourd'hui toute révision d'un logement classé F
+    ou G, quelle que soit la date du bail (choix prudent) : est-ce trop
+    strict ?
+
+38. **Loyer en vigueur à la remise des clés après une révision tardive.**
+    Une révision demandée après l'anniversaire « prend effet à compter de
+    sa demande » (art. 17-1 I). Pour le décompte de sortie (loyer en
+    vigueur au jour de la remise des clés), faut-il retenir la date de la
+    demande comme seule date d'effet, même si le courrier de révision
+    mentionne l'anniversaire ?
+
 ## Suivi
 
 Les réponses de l'ADIL seront reportées ici, puis dans `docs/backlog.md`

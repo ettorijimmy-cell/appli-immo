@@ -1,4 +1,4 @@
-import { decimal, integer, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { date, decimal, integer, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
 /**
@@ -24,7 +24,19 @@ export const indicesIrl = pgTable(
     annee: integer("annee").notNull(),
     trimestre: integer("trimestre").notNull(),
     valeur: decimal("valeur", { precision: 6, scale: 2 }).notNull(),
-    dateRecuperation: timestamp("date_recuperation", { withTimezone: true }).notNull().defaultNow()
+    dateRecuperation: timestamp("date_recuperation", { withTimezone: true }).notNull().defaultNow(),
+    // Lot B1 du 2026-12-11 (décision 1 de 10 h 47) : date de publication
+    // au Journal officiel (`DATE_JO` de la réponse INSEE). Sert à choisir
+    // le dernier indice publié à la date d'une révision (art. 17-1 I).
+    // Nullable : lignes antérieures, complétées par la synchronisation
+    // suivante (la valeur de l'indice n'est jamais réécrite).
+    datePublication: date("date_publication"),
+    // Dernière synchronisation INSEE réussie qui a renvoyé ce trimestre.
+    // Prouve que la base reflète l'INSEE à cette date : sans elle, un
+    // indice paru mais absent de la base ferait retenir celui d'une année
+    // plus ancienne. Distincte de `date_recuperation` (signal de fraîcheur
+    // de `irlEstPerime`, inchangé).
+    dateDerniereVerification: timestamp("date_derniere_verification", { withTimezone: true })
   },
   (table) => [uniqueIndex("indices_irl_annee_trimestre_unique").on(table.annee, table.trimestre)]
 );

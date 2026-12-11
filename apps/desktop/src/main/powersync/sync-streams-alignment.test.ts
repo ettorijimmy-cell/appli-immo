@@ -71,6 +71,12 @@ const EXCLUSIONS: Record<string, Record<string, string>> = {
   alertes: {
     derniere_condition_vraie: "champ interne, jamais exposé à l'utilisateur (schema.ts, packages/db/src/schema/alertes.ts)"
   },
+  indices_irl: {
+    date_publication:
+      "migration 0081 (lot B1, 2026-12-11) : lue uniquement par le job backend de révision (choisirIndicesRevision) ; aucun écran desktop ne s'en sert, stream indices_irl inchangé (pas de redéploiement PowerSync)",
+    date_derniere_verification:
+      "migration 0081 : bookkeeping interne de la synchronisation INSEE, lu uniquement par le job backend de révision"
+  },
   etats_des_lieux: {
     motif_abandon: "texte libre du brouillon abandonné (migration 0074, 2026-11-05), lu uniquement par l'API (liste des brouillons abandonnés) — archived_at, synchronisé, suffit à reconnaître un brouillon abandonné (yaml)"
   },

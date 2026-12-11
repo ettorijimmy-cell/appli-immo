@@ -1144,12 +1144,27 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     return bail;
   }
 
+  // Indices avec date de publication au JO et vérification INSEE
+  // postérieure aux anniversaires testés (décision 1 du 2026-12-11
+  // 10 h 47, choisirIndicesRevision). Trimestre 1 (paru mi-avril) : la base
+  // de dev n'a pas de ligne T1 sans date de publication qui bloquerait le
+  // choix ; ses éventuelles lignes T1 réelles, datées après 1999, sont
+  // ignorées pour un anniversaire de 1999.
+  const VERIFICATION_INSEE = new Date("2001-01-01T12:00:00Z");
+  const INDICES_T1 = [
+    { annee: 1999, trimestre: 1, valeur: "145.50", datePublication: "1999-04-15" },
+    { annee: 1998, trimestre: 1, valeur: "143.00", datePublication: "1998-04-15" }
+  ];
+  async function insererIndices(
+    lignes: { annee: number; trimestre: number; valeur: string; datePublication: string | null }[],
+    verification: Date | null = VERIFICATION_INSEE
+  ) {
+    await db.insert(indicesIrl).values(lignes.map((l) => ({ ...l, dateDerniereVerification: verification })));
+  }
+
   it("crée une tâche à la date anniversaire quand les deux indices sont disponibles", async () => {
-    const bail = await creerBailAvecClauseIndexation("1998-06-15", 2);
-    await db.insert(indicesIrl).values([
-      { annee: 1999, trimestre: 2, valeur: "145.50" },
-      { annee: 1998, trimestre: 2, valeur: "143.00" }
-    ]);
+    const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+    await insererIndices(INDICES_T1);
 
     const nombreCreees = await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
 
@@ -1164,14 +1179,13 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     const metadata = tacheCreee?.metadata as Record<string, unknown>;
     expect(metadata.loyerActuel).toBe("800.00");
     expect(metadata.loyerPropose).toBe("813.98"); // 800 * 145.50 / 143.00, tronqué
-    expect(metadata.trimestreReference).toBe(2);
+    expect(metadata.trimestreReference).toBe(1);
     expect(metadata.anneeReference).toBe(1999);
   });
 
-  it("ne crée rien si l'indice de référence n'est pas encore publié (le job réessaiera le lendemain)", async () => {
-    await creerBailAvecClauseIndexation("1998-06-15", 2);
-    // Seul l'indice précédent est publié — le trimestre courant ne l'est pas encore.
-    await db.insert(indicesIrl).values([{ annee: 1998, trimestre: 2, valeur: "143.00" }]);
+  it("ne crée rien si l'indice de l'année précédente manque (le job réessaiera le lendemain)", async () => {
+    await creerBailAvecClauseIndexation("1998-06-15", 1);
+    await insererIndices([{ annee: 1999, trimestre: 1, valeur: "145.50", datePublication: "1999-04-15" }]);
 
     const nombreCreees = await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
 
@@ -1179,24 +1193,190 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     expect(await tachesService.findAll({ type: "revision_loyer" })).toHaveLength(0);
   });
 
-  it("ne crée rien en dehors de la date anniversaire", async () => {
-    await creerBailAvecClauseIndexation("1998-06-15", 2);
-    await db.insert(indicesIrl).values([
-      { annee: 1999, trimestre: 2, valeur: "145.50" },
-      { annee: 1998, trimestre: 2, valeur: "143.00" }
-    ]);
+  // Décision 1 du 2026-12-11 10 h 47 (art. 17-1 I) : le dernier indice du
+  // trimestre de référence PUBLIÉ à la date anniversaire, jamais celui de
+  // l'année de l'anniversaire paru après.
+  describe("choix de l'indice publié à la date anniversaire", () => {
+    it("indice du trimestre paru après l'anniversaire : celui de l'année d'avant est retenu", async () => {
+      // Anniversaire au 01/02/1999, trimestre 4 : le T4 1998 paraît mi-janvier
+      // 1999 (retenu), le T4 1999 en janvier 2000 (jamais retenu ici).
+      const bail = await creerBailAvecClauseIndexation("1998-02-01", 4);
+      await insererIndices([
+        { annee: 1999, trimestre: 4, valeur: "150.00", datePublication: "2000-01-14" },
+        { annee: 1998, trimestre: 4, valeur: "146.00", datePublication: "1999-01-14" },
+        { annee: 1997, trimestre: 4, valeur: "144.00", datePublication: "1998-01-14" }
+      ]);
 
-    const nombreCreees = await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-03-01")).toBe(1);
+      const [tache] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      expect(tache).toMatchObject({ dateEcheance: "1999-02-01", periodeRecurrence: "1999" });
+      expect(tache?.metadata).toMatchObject({
+        anneeReference: 1998,
+        indiceReferenceValeur: "146.00",
+        indicePrecedentValeur: "144.00",
+        datePublicationIndiceReference: "1999-01-14",
+        loyerPropose: "811.11" // 800 × 146 / 144, tronqué
+      });
+    });
 
-    expect(nombreCreees).toBe(0);
+    it("aucune vérification INSEE après l'anniversaire : aucune tâche (un indice paru peut manquer en base)", async () => {
+      // Années 99xx : aucune ligne réelle de la base de dev n'a une
+      // vérification postérieure à ces anniversaires.
+      await creerBailAvecClauseIndexation("9988-06-15", 1);
+      await insererIndices(
+        [
+          { annee: 9989, trimestre: 1, valeur: "145.50", datePublication: "9989-04-15" },
+          { annee: 9988, trimestre: 1, valeur: "143.00", datePublication: "9988-04-15" }
+        ],
+        null
+      );
+      expect(await tachesJobService.genererTachesRevisionLoyer("9989-06-20")).toBe(0);
+    });
+
+    it("indice plus récent sans date de publication : aucune tâche, jamais l'indice d'avant à sa place", async () => {
+      await creerBailAvecClauseIndexation("1998-06-15", 3);
+      await insererIndices([
+        { annee: 1998, trimestre: 3, valeur: "146.00", datePublication: null },
+        { annee: 1997, trimestre: 3, valeur: "144.00", datePublication: "1997-10-15" },
+        { annee: 1996, trimestre: 3, valeur: "142.00", datePublication: "1996-10-15" }
+      ]);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-20")).toBe(0);
+    });
+  });
+
+  // Art. 17-1 III : aucune révision pour un logement classé F ou G
+  // (décision 6 du 2026-12-11 10 h 47).
+  describe("DPE", () => {
+    it.each(["F", "G"] as const)("logement classé %s : aucune tâche ni proposition", async (classe) => {
+      await appartementsService.update(appartementId, { classeDpe: classe });
+      await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await insererIndices(INDICES_T1);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-16")).toBe(0);
+    });
+
+    it("classe E ou inconnue : tâche créée (l'avertissement « DPE inconnu » vient à l'application)", async () => {
+      await appartementsService.update(appartementId, { classeDpe: "E" });
+      await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await insererIndices(INDICES_T1);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-16")).toBe(1);
+    });
+  });
+
+  // Rattrapage (lot B2 du 2026-12-11) : la tâche porte sur la DERNIÈRE
+  // date anniversaire passée (packages/core, derniereDateAnniversairePassee),
+  // plus seulement le jour exact. Remplace « ne crée rien en dehors de la
+  // date anniversaire », qui décrivait le comportement corrigé.
+  describe("rattrapage des révisions manquées", () => {
+    async function indices1999() {
+      await insererIndices(INDICES_T1);
+    }
+
+    it("le lendemain de l'anniversaire : tâche créée, datée de l'anniversaire, période = année de l'anniversaire", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await indices1999();
+
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-16")).toBe(1);
+      const [tache] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      expect(tache).toMatchObject({ statut: "a_faire", dateEcheance: "1999-06-15", periodeRecurrence: "1999" });
+      expect(tache?.metadata).toMatchObject({ loyerPropose: "813.98", anneeReference: 1999, trimestreReference: 1 });
+    });
+
+    it("base complétée après l'anniversaire : tâche créée au premier passage où elle est à jour, avec l'indice publié avant l'anniversaire", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+      // Base en retard : le T1 1999 (paru le 15/04/1999) n'y est pas encore.
+      await insererIndices([{ annee: 1998, trimestre: 1, valeur: "143.00", datePublication: "1998-04-15" }]);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-15")).toBe(0);
+
+      await insererIndices([{ annee: 1999, trimestre: 1, valeur: "145.50", datePublication: "1999-04-15" }]);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-07-20")).toBe(1);
+      const [tache] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      expect(tache?.dateEcheance).toBe("1999-06-15");
+      expect(tache?.metadata).toMatchObject({ anneeReference: 1999, indiceReferenceValeur: "145.50" });
+    });
+
+    it("anniversaire dans l'année civile précédente : indices publiés à la date de cet anniversaire", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-11-20", 1);
+      await indices1999();
+
+      expect(await tachesJobService.genererTachesRevisionLoyer("2000-01-05")).toBe(1);
+      const [tache] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      expect(tache).toMatchObject({ dateEcheance: "1999-11-20", periodeRecurrence: "1999" });
+      expect(tache?.metadata).toMatchObject({ anneeReference: 1999, indiceReferenceValeur: "145.50", indicePrecedentValeur: "143.00" });
+    });
+
+    it("avant le premier anniversaire : aucune tâche", async () => {
+      await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await indices1999();
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-14")).toBe(0);
+    });
+
+    it("anniversaire manqué depuis plus d'un an : aucune tâche (seul l'anniversaire de l'année est proposé)", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+      // L'anniversaire du 15/06/1999 a plus d'un an au 20/06/2000 : jamais
+      // de tâche pour lui (décision 1 du lot B) ; seul celui du 15/06/2000
+      // est proposé.
+      await indices1999();
+      await insererIndices([{ annee: 2000, trimestre: 1, valeur: "147.00", datePublication: "2000-04-14" }]);
+      expect(await tachesJobService.genererTachesRevisionLoyer("2000-06-20")).toBe(1);
+      const taches = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+      expect(taches.map((t) => [t.periodeRecurrence, t.dateEcheance])).toEqual([["2000", "2000-06-15"]]);
+    });
+
+    it.each(["annulee", "en_cours", "fait"] as const)(
+      "tâche %s pour cette période : jamais recréée",
+      async (statut) => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await indices1999();
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
+        const [tache] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        if (statut === "annulee") {
+          await tachesService.marquerAnnulee(tache!.id);
+        } else {
+          // en_cours : révision appliquée (chemin réel) ; fait : puis notifiée.
+          await tachesService.appliquerRevision(tache!.id, "810.00");
+          if (statut === "fait") {
+            await tachesService.marquerFait(tache!.id);
+          }
+        }
+        const [apres] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        expect(apres?.statut).toBe(statut);
+
+        expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-16")).toBe(0);
+        expect(await tachesService.findAll({ type: "revision_loyer", bailId: bail.id })).toHaveLength(1);
+      }
+    );
+
+    it("révision déjà enregistrée à cette date (sans tâche) : aucune tâche", async () => {
+      const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+      await indices1999();
+      await db.insert(revisionLoyer).values({
+        bailId: bail.id,
+        dateEffet: "1999-06-15",
+        loyerAvant: "800.00",
+        loyerApres: "813.98",
+        trimestreReference: 1,
+        anneeReference: 1999,
+        indiceReferenceValeur: "145.50",
+        indicePrecedentValeur: "143.00",
+        organisationId
+      });
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-07-01")).toBe(0);
+    });
+
+    it("bail activé après l'anniversaire : tâche créée au passage suivant", async () => {
+      const bail = await bauxService.create({ appartementId, typeBail: "vide", dateDebut: "1998-06-15", loyerMensuel: "800.00", jourEcheance: 5 });
+      await bauxService.update(bail.id, { trimestreReferenceRevision: 1 });
+      await indices1999();
+      // Brouillon le jour de l'anniversaire : rien.
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-06-15")).toBe(0);
+      await bauxService.activer(bail.id);
+      expect(await tachesJobService.genererTachesRevisionLoyer("1999-08-01")).toBe(1);
+    });
   });
 
   it("est idempotent : exécuté deux fois pour la même année, ne crée jamais de deuxième tâche", async () => {
-    await creerBailAvecClauseIndexation("1998-06-15", 2);
-    await db.insert(indicesIrl).values([
-      { annee: 1999, trimestre: 2, valeur: "145.50" },
-      { annee: 1998, trimestre: 2, valeur: "143.00" }
-    ]);
+    await creerBailAvecClauseIndexation("1998-06-15", 1);
+    await insererIndices(INDICES_T1);
 
     await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
     const secondPassage = await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
@@ -1206,14 +1386,11 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
   });
 
   it("appliquerRevision : historique créé, loyerMensuel mis à jour, notification résolue, statut en_cours (jamais fait)", async () => {
-    const bail = await creerBailAvecClauseIndexation("1998-06-15", 2);
+    const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
     const [locataire] = await db.insert(locataires).values({ nom: "Devos", prenom: "Ilan", organisationId }).returning();
     if (!locataire) throw new Error("Échec de l'insertion du locataire de test");
     await db.insert(bailLocataires).values({ bailId: bail.id, locataireId: locataire.id, role: "titulaire" });
-    await db.insert(indicesIrl).values([
-      { annee: 1999, trimestre: 2, valeur: "145.50" },
-      { annee: 1998, trimestre: 2, valeur: "143.00" }
-    ]);
+    await insererIndices(INDICES_T1);
     await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
     const [tacheCreee] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
     if (!tacheCreee) throw new Error("Tâche revision_loyer attendue introuvable");
@@ -1234,7 +1411,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     expect(ligneHistorique).toBeDefined();
     expect(ligneHistorique?.loyerAvant).toBe("800.00");
     expect(ligneHistorique?.loyerApres).toBe("810.00");
-    expect(ligneHistorique?.trimestreReference).toBe(2);
+    expect(ligneHistorique?.trimestreReference).toBe(1);
     expect(ligneHistorique?.anneeReference).toBe(1999);
     expect(ligneHistorique?.indiceReferenceValeur).toBe("145.50");
     expect(ligneHistorique?.indicePrecedentValeur).toBe("143.00");
@@ -1244,11 +1421,8 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
   });
 
   it("appliquerRevision rejette une tâche déjà appliquée (statut != a_faire)", async () => {
-    const bail = await creerBailAvecClauseIndexation("1998-06-15", 2);
-    await db.insert(indicesIrl).values([
-      { annee: 1999, trimestre: 2, valeur: "145.50" },
-      { annee: 1998, trimestre: 2, valeur: "143.00" }
-    ]);
+    const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+    await insererIndices(INDICES_T1);
     await tachesJobService.genererTachesRevisionLoyer("1999-06-15");
     const [tacheCreee] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
     if (!tacheCreee) throw new Error("Tâche revision_loyer attendue introuvable");
@@ -1258,7 +1432,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
   });
 
   it("appliquerRevision rejette une tâche qui n'est pas de type revision_loyer", async () => {
-    const bail = await creerBailAvecClauseIndexation("1998-06-15", 2);
+    const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
     const [paiementEnRetard] = await db
       .insert(paiements)
       .values({ bailId: bail.id, type: "loyer", montant: "800.00", dateEcheance: "2020-06-05" })

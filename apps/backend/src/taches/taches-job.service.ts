@@ -2,15 +2,18 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerRevisionLoyer,
+  choisirIndicesRevision,
   dateFinBornanteRegularisation,
   decomposerDate,
+  derniereDateAnniversairePassee,
   estEcheanceMoisNonDu,
   libelleMoisDepuisDate,
   messageDatePeriodeInvalide,
   periodeRegularisationAnnuelle,
   refusContinuiteRegularisation,
   refusPeriodeRegularisationManuelle,
-  resoudreModeleCourrier
+  resoudreModeleCourrier,
+  revisionInterditeParDpe
 } from "core";
 import {
   alertes,
@@ -24,6 +27,7 @@ import {
   equipements,
   locataires,
   paiements,
+  revisionLoyer,
   sinistre,
   tache,
   type Database
@@ -171,33 +175,46 @@ export class TachesJobService {
   }
 
   /**
-   * Dérive une tâche de révision pour chaque bail actif dont c'est
-   * aujourd'hui l'anniversaire de `dateDebut` (Module Tâches, Étape 5,
-   * docs/backlog.md). Idempotence via l'index unique partiel
-   * `tache_bail_periode_revision_active_unique` (bailId, periodeRecurrence),
-   * `periodeRecurrence` portant l'année courante en texte. Si l'indice de
-   * référence ou l'indice précédent n'est pas encore publié, ne crée rien —
-   * le job repasse chaque jour, aucun garde-fou supplémentaire nécessaire.
+   * Dérive une tâche de révision pour chaque bail actif avec clause
+   * d'indexation, sur la DERNIÈRE date anniversaire de `dateDebut` passée
+   * (lot B2 du 2026-12-11 : rattrapage, plus seulement le jour exact —
+   * packages/core, derniereDateAnniversairePassee ; date convenue supposée
+   * = anniversaire, question ADIL 32). Cet anniversaire a toujours moins
+   * d'un an : un anniversaire plus ancien n'a jamais de tâche (décision 1
+   * du lot B ; art. 7-1, al. 2), seulement l'alerte de prescription (B3).
+   *
+   * `periodeRecurrence` = année de l'anniversaire, en texte. Idempotence :
+   * aucune tâche si une tâche revision_loyer existe déjà pour cette
+   * période, QUEL QUE SOIT son statut (une révision faite ou annulée n'est
+   * jamais reproposée), ni si une révision est déjà enregistrée à cette date
+   * (`revision_loyer.date_effet`). L'index unique partiel
+   * `tache_bail_periode_revision_active_unique` reste la garantie en cas
+   * de concurrence. Indices (décision 1 du 2026-12-11 10 h 47, art. 17-1
+   * I) : packages/core, choisirIndicesRevision — dernier indice du
+   * trimestre de référence publié à la date anniversaire, comparé au même
+   * trimestre de l'année précédente ; au moindre doute rien n'est créé, le
+   * job repasse chaque jour. Logement classé F ou G (art. 17-1 III) :
+   * aucune tâche.
    */
   async genererTachesRevisionLoyer(dateReference: string): Promise<number> {
-    const { annee: anneeActuelle, mois: moisReference, jour: jourReference } = decomposerDate(dateReference);
-
     const bauxAvecClauseIndexation = await this.db
       .select()
       .from(baux)
       .where(and(eq(baux.statut, "actif"), isNotNull(baux.trimestreReferenceRevision)));
+    const dateDerniereVerificationInsee = await this.indicesIrlService.dateDerniereVerificationInsee();
 
     let nombreCreees = 0;
     for (const bail of bauxAvecClauseIndexation) {
       if (bail.trimestreReferenceRevision === null || !bail.loyerMensuel) {
         continue;
       }
-      const { mois: moisDebut, jour: jourDebut } = decomposerDate(bail.dateDebut);
-      if (moisDebut !== moisReference || jourDebut !== jourReference) {
+      const dateAnniversaire = derniereDateAnniversairePassee(bail.dateDebut, dateReference);
+      if (dateAnniversaire === null) {
         continue;
       }
+      const { annee: anneeAnniversaire } = decomposerDate(dateAnniversaire);
 
-      const periodeRecurrence = String(anneeActuelle);
+      const periodeRecurrence = String(anneeAnniversaire);
       const [tacheExistante] = await this.db
         .select({ id: tache.id })
         .from(tache)
@@ -205,22 +222,47 @@ export class TachesJobService {
           and(
             eq(tache.bailId, bail.id),
             eq(tache.periodeRecurrence, periodeRecurrence),
-            eq(tache.type, "revision_loyer"),
-            inArray(tache.statut, ["a_faire", "en_cours"])
+            eq(tache.type, "revision_loyer")
           )
         )
         .limit(1);
       if (tacheExistante) {
         continue;
       }
-
-      const [indiceReference, indicePrecedent] = await Promise.all([
-        this.indicesIrlService.trouverValeur(anneeActuelle, bail.trimestreReferenceRevision),
-        this.indicesIrlService.trouverValeur(anneeActuelle - 1, bail.trimestreReferenceRevision)
-      ]);
-      if (!indiceReference || !indicePrecedent) {
+      const [revisionExistante] = await this.db
+        .select({ id: revisionLoyer.id })
+        .from(revisionLoyer)
+        .where(and(eq(revisionLoyer.bailId, bail.id), eq(revisionLoyer.dateEffet, dateAnniversaire)))
+        .limit(1);
+      if (revisionExistante) {
         continue;
       }
+
+      // Art. 17-1 III (décision 6 du 2026-12-11 10 h 47) : logement classé F
+      // ou G → aucune tâche ni proposition. Classe inconnue : la tâche est
+      // créée, l'avertissement vient à l'application.
+      const [logement] = await this.db
+        .select({ classeDpe: appartements.classeDpe })
+        .from(appartements)
+        .where(eq(appartements.id, bail.appartementId))
+        .limit(1);
+      if (revisionInterditeParDpe(logement?.classeDpe ?? null)) {
+        continue;
+      }
+
+      // Décision 1 (art. 17-1 I) : dernier indice du trimestre de référence
+      // PUBLIÉ à la date anniversaire, comparé au même trimestre de l'année
+      // précédente ; « attente » au moindre doute (le job repasse chaque
+      // jour).
+      const choix = choisirIndicesRevision({
+        dateRevision: dateAnniversaire,
+        indicesDuTrimestre: await this.indicesIrlService.indicesDuTrimestre(bail.trimestreReferenceRevision),
+        dateDerniereVerificationInsee
+      });
+      if (choix.statut !== "ok") {
+        continue;
+      }
+      const { reference: indiceReference, precedent: indicePrecedent } = choix;
 
       const cible = await this.resoudreDepuisAppartement(bail.appartementId);
       if (!cible) {
@@ -244,16 +286,22 @@ export class TachesJobService {
         bailId: bail.id,
         appartementId: bail.appartementId,
         locataireId: titulaire?.id ?? null,
-        dateEcheance: dateReference,
+        // Date convenue (anniversaire), même en rattrapage : c'est la date
+        // d'effet de la révision (appliquerRevision) et le point de départ
+        // de la limite d'un an (art. 7-1, al. 2).
+        dateEcheance: dateAnniversaire,
         periodeRecurrence,
         organisationId: cible.organisationId,
         metadata: {
           loyerActuel: bail.loyerMensuel,
           loyerPropose,
           trimestreReference: bail.trimestreReferenceRevision,
-          anneeReference: anneeActuelle,
+          // Année de l'indice retenu (dernier publié à l'anniversaire), qui
+          // peut précéder l'année de l'anniversaire.
+          anneeReference: indiceReference.annee,
           indiceReferenceValeur: indiceReference.valeur,
-          indicePrecedentValeur: indicePrecedent.valeur
+          indicePrecedentValeur: indicePrecedent.valeur,
+          datePublicationIndiceReference: indiceReference.datePublication
         }
       });
       nombreCreees += 1;

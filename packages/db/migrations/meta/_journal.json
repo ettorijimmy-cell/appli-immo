@@ -568,6 +568,13 @@
       "when": 1796061893687,
       "tag": "0080_soft_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796983125489,
+      "tag": "0081_smiling_rocket_raccoon",
+      "breakpoints": true
     }
   ]
 }

@@ -24,8 +24,8 @@ export class IndicesIrlJobService {
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async executerJobQuotidien(): Promise<void> {
     try {
-      await this.indicesIrlService.synchroniser();
-      this.logger.log("Synchronisation de l'indice IRL exécutée avec succès.");
+      const ajoutes = await this.indicesIrlService.synchroniser();
+      this.logger.log(`Synchronisation de l'indice IRL exécutée avec succès : ${ajoutes} trimestre(s) ajouté(s).`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.error(`Échec de la synchronisation de l'indice IRL (INSEE) : ${message}`);

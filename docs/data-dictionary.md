@@ -2276,7 +2276,38 @@ mais non modélisées", voir plus bas).
 **Date anniversaire de révision** = même mois/jour que `baux.date_debut`,
 chaque année — choix par défaut faute de champ dédié, décision actée avec
 l'utilisateur (pas de meilleure source identifiée en cours
-d'implémentation).
+d'implémentation). C'est la « date convenue » supposée de l'art. 7-1,
+al. 2 de la loi n° 89-462 (décision 3 du lot B du 2026-12-11 ; question
+ADIL 32). Calcul : packages/core, `derniereDateAnniversairePassee(dateDebut,
+dateReference)` — début + 12 × n mois (`ajouterMois`), toujours depuis la
+date de début : un bail commencé le **29/02** a son anniversaire le
+**28/02** les années non bissextiles et de nouveau le 29/02 les années
+bissextiles. `dateLimiteRevision(dateConvenue)` = date convenue + un an
+(même convention ; art. 7-1, al. 2 et art. 17-1 I, al. 3). Décision 3 du
+2026-12-11 10 h 47 : une demande au locataire **postérieure** à cette date
+est refusée ; une demande faite ce jour-là est acceptée.
+
+**Historique des indices (lot B1 du 2026-12-11)** :
+`IndicesIrlService.synchroniser()` demande à l'INSEE les 12 derniers
+trimestres (`lastNObservations=12`) avec leur date au Journal officiel
+(`DATE_JO`). Un trimestre inconnu est inséré ; pour un trimestre connu, la
+`valeur` n'est **jamais** réécrite, seule une `date_publication` encore
+vide est complétée. `date_derniere_verification` est mise à jour sur
+chaque ligne reçue. Une seule observation inexploitable rejette toute la
+réponse (aucune écriture partielle).
+
+**Choix des indices (décision 1 du 2026-12-11 10 h 47, art. 17-1 I)** :
+packages/core, `choisirIndicesRevision` — le dernier indice du trimestre
+de référence **publié** (`date_publication`) à la date de la révision
+(date anniversaire), comparé au même trimestre de l'année précédente.
+Jamais de choix deviné : « en attente » si la dernière vérification INSEE
+n'est pas strictement postérieure à la date de la révision (sans elle, un
+indice paru mais absent de la base ferait retenir à tort celui d'une
+année plus ancienne), si un indice plus récent n'a pas de date de
+publication, si aucun indice n'était publié, ou si l'indice de l'année
+précédente manque. **DPE (art. 17-1 III)** : `revisionInterditeParDpe` —
+logement classé F ou G (`appartements.classe_dpe`) : aucune tâche ni
+proposition de révision.
 
 **`packages/core`, `calculerRevisionLoyer(loyerActuel, indiceReference,
 indicePrecedent)`** : formule légale `loyerActuel × indiceReference /
@@ -2294,20 +2325,30 @@ baisse), pas seulement l'augmenter.
 retourne `null` si l'indice n'est pas encore publié pour ce couple, ne
 lève jamais d'erreur (le job réessaiera le lendemain).
 
-**`TachesJobService.genererTachesRevisionLoyer(dateReference)`** : pour
-chaque bail `actif` avec `trimestre_reference_revision` renseigné, dont le
-mois/jour de `date_debut` correspond à `dateReference` (anniversaire) :
-idempotence via `tache_bail_periode_revision_active_unique`
-`(bail_id, periode_recurrence)` scopé `type='revision_loyer'` — 
-`periode_recurrence` porte l'année courante en texte (ex. `'2026'`).
-Cherche `indiceReference` (année courante, trimestre de référence) et
-`indicePrecedent` (année - 1, même trimestre) via `trouverValeur()` ; si
-l'un des deux est absent, **ne crée rien** (pas de garde-fou
-supplémentaire nécessaire, le job repasse chaque jour). Si les deux sont
-disponibles, calcule le loyer proposé et crée une `tache`
-(`type='revision_loyer'`, `origine='planifiee'`, `dateEcheance` = date
-anniversaire, `metadata` contenant loyer actuel/proposé, trimestre/année
-et valeurs des deux indices utilisés).
+**`TachesJobService.genererTachesRevisionLoyer(dateReference)`** (rattrapage
+depuis le lot B2 du 2026-12-11 ; avant, le jour exact de l'anniversaire
+seulement, sans rattrapage si un indice manquait ce jour-là ou si le bail
+était activé après) : pour chaque bail `actif` avec
+`trimestre_reference_revision` renseigné, sur la **dernière date
+anniversaire passée** (`derniereDateAnniversairePassee`, aucune avant le
+premier anniversaire). Cet anniversaire a toujours moins d'un an : un
+anniversaire plus ancien n'a **jamais** de tâche (décision 1 du lot B),
+seulement l'alerte de prescription (lot B3, à venir). `periode_recurrence` = **année de
+l'anniversaire** en texte (ex. `'2026'`). Aucune tâche si une tâche
+`revision_loyer` existe déjà pour `(bail_id, periode_recurrence)`, **quel
+que soit son statut** (faite ou annulée : jamais reproposée), ni si une
+ligne `revision_loyer` existe déjà à cette `date_effet`. L'index unique
+partiel `tache_bail_periode_revision_active_unique` reste la garantie en
+cas de concurrence. Logement classé F ou G (`appartements.classe_dpe`,
+art. 17-1 III) : aucune tâche. Indices : `choisirIndicesRevision` (voir
+plus haut, dernier indice publié à la date anniversaire) ; en cas
+d'attente, **ne crée rien** — le job repasse chaque jour. Sinon, calcule
+le loyer proposé et crée une `tache` (`type='revision_loyer'`,
+`origine='planifiee'`, `dateEcheance` = **date anniversaire**, même en
+rattrapage, `metadata` contenant loyer actuel/proposé, trimestre de
+référence, `anneeReference` = **année de l'indice retenu** (peut précéder
+l'année de l'anniversaire), valeurs des deux indices et
+`datePublicationIndiceReference`).
 
 **`TachesService.appliquerRevision(id, nouveauLoyerValide)`** — action
 dédiée, **pas `marquerFait`** : le montant proposé par le job doit pouvoir
@@ -2337,7 +2378,7 @@ dédiée, **pas `marquerFait`** : le montant proposé par le job doit pouvoir
 | date_effet | date, NOT NULL | Date anniversaire à laquelle la révision prend effet |
 | loyer_avant, loyer_apres | decimal, NOT NULL (les deux) | Même précision que `baux.loyer_mensuel` (10,2) |
 | trimestre_reference | integer, NOT NULL | Copie de `baux.trimestre_reference_revision` au moment de l'application — trace même si le bail change de trimestre de référence plus tard |
-| annee_reference | integer, NOT NULL | Année courante utilisée pour le calcul — `indice_reference_valeur` porte sur cette année, `indice_precedent_valeur` sur `annee_reference - 1`, même trimestre |
+| annee_reference | integer, NOT NULL | Année de l'indice de référence retenu — depuis le lot B2 (2026-12-11), dernier indice du trimestre publié à la date anniversaire, qui peut précéder l'année de l'anniversaire (avant : année de l'anniversaire). `indice_reference_valeur` porte sur cette année, `indice_precedent_valeur` sur `annee_reference - 1`, même trimestre |
 | indice_reference_valeur, indice_precedent_valeur | decimal(6,2), NOT NULL (les deux) | Valeurs IRL effectivement utilisées pour ce calcul, tracées même si `indices_irl` est corrigé rétroactivement plus tard |
 | organisation_id | uuid, FK `organisations`, NOT NULL | |
 
@@ -2681,6 +2722,8 @@ peut être ajoutée. Alimentée exclusivement par `IndicesIrlJobService`
 | annee, trimestre | integer | Contrainte d'unicité `(annee, trimestre)` — une seule ligne par trimestre publié, insertion idempotente (`onConflictDoNothing`) |
 | valeur | decimal | Valeur de l'indice telle que publiée par l'INSEE |
 | date_recuperation | timestamp with time zone | Date à laquelle la tâche planifiée a récupéré cette valeur — sert de signal de fraîcheur (`packages/core`, `irlEstPerime`) : la génération du bail bloque si la ligne la plus récente date de plus de 4 mois, ou si la table est vide. Jamais un texte "à compléter" inséré à la place (docs/backlog.md, section "Édition d'un bail") |
+| date_publication | date, nullable | Migration 0081 (lot B1 du 2026-12-11). Date au Journal officiel (`DATE_JO` de l'INSEE). Choix du dernier indice publié à la date d'une révision (art. 17-1 I, `choisirIndicesRevision`). Nulle pour les lignes antérieures, complétée par la synchronisation suivante ; seule mise à jour permise sur une ligne existante, avec `date_derniere_verification` — la `valeur` n'est jamais réécrite |
+| date_derniere_verification | timestamp with time zone, nullable | Migration 0081. Dernière synchronisation INSEE réussie ayant renvoyé ce trimestre. Le maximum de la table prouve que la base reflète l'INSEE à cette date ; une révision n'est proposée que si cette date (heure de Paris) est strictement postérieure à la date de la révision. Non synchronisée par PowerSync (le stream `indices_irl` liste ses colonnes), comme `date_publication` |
 
 ## sinistre (Module Suivi sinistre et assurance, 2026-09-16)
 

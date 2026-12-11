@@ -2577,15 +2577,34 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     par l'API sur un bail actif sans dépôt est accepté et écrit `0.00` au
     lieu de `null` (sans effet financier ; le desktop ne l'envoie pas) ;
   - les messages du verrou citent « art. 22 » sans préciser « al. 6 ».
-- **Lot B, révisions IRL : à faire.** Rattrapage des révisions manquées
-  (le job ne crée la tâche que le jour exact de l'anniversaire, sans
-  rattrapage si l'indice manque ce jour-là ou si le bail est activé
-  après) ; historique des indices IRL (seule la dernière observation est
-  récupérée) ; alerte avant la limite d'un an ; avertissement sans refus
-  sur une révision de plus d'un an (art. 7-1, al. 2) ; action « Corriger
-  le loyer » tracée, pour qu'un bail actif ne change plus de loyer sans
-  trace. Date convenue supposée = anniversaire de `date_debut` (question
-  32).
+- **Lot B, révisions IRL : en cours.** Décisions de Jimmy de 10 h 31 puis
+  de 10 h 47, après la copie de l'art. 17-1. Date convenue supposée =
+  anniversaire de `date_debut` (question 32). Questions ADIL 36 à 38.
+  - **B1+B2, historique des indices et rattrapage : fait.** Les 12
+    derniers trimestres INSEE, avec leur date au JO (migration 0081) ;
+    tâche sur la dernière date anniversaire passée ; dernier indice du
+    trimestre publié à cette date (art. 17-1 I) ; aucune tâche pour un
+    logement classé F ou G (art. 17-1 III). Détail : docs/data-dictionary.md,
+    « Révision de loyer ».
+    Points mineurs de la relecture financial-logic-reviewer, laissés
+    ouverts :
+    - attente silencieuse : quand le choix des indices est « en attente »,
+      le job ne journalise rien. Si l'INSEE change de format, plus aucune
+      tâche de révision n'est créée sans signal (`irlEstPerime` ne le voit
+      pas) ; à journaliser, et l'alerte de B3 ne doit pas dépendre des
+      indices ;
+    - « publié » lu comme la date au JO (`DATE_JO`), qui peut suivre de
+      quelques jours la parution INSEE (question 36) ;
+    - `dateReference` du job calculée en UTC alors que la vérification
+      INSEE est en date de Paris : sans effet à 4 h, faux pour un appel
+      manuel entre minuit et 2 h ;
+    - baux en préavis exclus du job (défaut antérieur) : un bail passé en
+      préavis après son anniversaire n'a jamais de proposition.
+  - **B3, limite d'un an, date de la demande, alertes : à faire.** Le
+    contrôle de doublon du job par `date_effet = anniversaire` est à
+    revoir quand la date d'effet devient la plus tardive de l'anniversaire
+    et de la demande.
+  - **B4, « Corriger le loyer » : à faire.**
 - **Lot C, prescription de trois ans : après l'ADIL.** Signaux seulement,
   jamais de refus ni d'effacement : régularisation des charges sur une
   période ancienne (voir « Régularisation des charges », Prescription),
@@ -3378,8 +3397,10 @@ supposé) : `GET https://api.insee.fr/series/BDM/V1/data/SERIES_BDM/001515333`
 XML SDMX-ML, aucune authentification requise en pratique — à surveiller si
 INSEE ferme un jour cet ancien endpoint au profit du nouveau portail à clé
 (`portail-api.insee.fr`, décrit comme accès restreint pour la version
-actuelle du catalogue). Paramètre `lastNObservations=1` utilisé pour ne
-récupérer que la dernière valeur trimestrielle.
+actuelle du catalogue). Paramètre `lastNObservations=1` utilisé à
+l'origine pour ne récupérer que la dernière valeur trimestrielle ;
+`lastNObservations=12` (trois ans d'historique) depuis le lot B1 du
+2026-12-11, chaque passage complétant les trimestres manquants.
 
 Architecture livrée (`apps/backend/src/indices-irl/`) :
 - Table `indices_irl` (annee, trimestre, valeur, date_recuperation),
