@@ -129,9 +129,14 @@ describe("Sortie du locataire : remise des clés et restitution du dépôt (int�
         modeChauffage: "individuel",
         modeEauChaude: "individuel"
       });
+      // Meublé (vide avant le lot A du 2026-12-11) : loyer de 700 € et dépôt
+      // de 1 000 € conservés, car toutes les assertions en dépendent
+      // (majoration de 10 % du loyer, provision de 20 % du dépôt). Le
+      // plafond d'un meublé (deux mois, art. 25-6) les accepte ; la sortie
+      // et la restitution ne dépendent pas du type de bail.
       const bail = await bauxService.create({
         appartementId: appartement.id,
-        typeBail: "vide",
+        typeBail: "meuble",
         dateDebut: "2025-01-01",
         loyerMensuel: "700.00",
         depotGarantie: "1000.00",

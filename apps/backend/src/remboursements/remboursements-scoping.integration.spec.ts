@@ -154,7 +154,9 @@ describe("RemboursementsService — contrôle d'appartenance à l'organisation (
       appartementId: appartement.id,
       typeBail: "vide",
       dateDebut: "2026-01-01",
-      loyerMensuel: "800.00",
+      // Loyer porté à 1000.00 (800.00 avant) : dépôt de 1000.00 dans le
+      // plafond légal d'un bail vide (art. 22, lot A du 2026-12-11).
+      loyerMensuel: "1000.00",
       depotGarantie: "1000.00",
       jourEcheance: 5
     });

@@ -11,9 +11,10 @@ montant : aucun de ces choix n'est appliqué sans qu'il le voie.
 Textes copiés par Jimmy depuis Légifrance le 2026-11-29 (versions en
 vigueur) : loi n° 89-462 du 6 juillet 1989, art. 22, 22-1, 22-1-1, 22-2,
 23, 23-1, 25-3 et 25-10. Les passages entre guillemets sont cités de ces
-textes. Textes **non encore copiés**, donc rien n'est affirmé à leur
-sujet : art. 15 (congé, location nue), art. 25-8 (congé, meublé), art. 21
-(quittance), art. 25-6 (meublé).
+textes. Art. 7-1 (prescription) et 25-6 (dépôt du meublé) copiés le
+2026-12-11 (section E). Textes **non encore copiés**, donc rien n'est
+affirmé à leur sujet : art. 15 (congé, location nue), art. 25-8 (congé,
+meublé), art. 21 (quittance), art. 17-1 (révision du loyer).
 
 Règle suivie par Briky, en cas de doute : la solution la plus prudente
 pour le bailleur (délai le plus court), décision de Jimmy du 2026-11-30.
@@ -246,6 +247,80 @@ immédiatement l'ensemble des comptes. »
     motif et ce justificatif suffisent-ils à établir les « sommes restant
     dues au bailleur » ? Faut-il joindre aussi les comptes approuvés
     eux-mêmes ?
+
+## E. Plafond du dépôt, révision du loyer et prescription (questions du 2026-12-11)
+
+Textes copiés par Jimmy depuis Légifrance le 2026-12-11
+(tmp/textes-legaux-art22-23.md) :
+- art. 22, al. 1 : le dépôt de garantie « ne peut être supérieur à un mois
+  de loyer en principal » ;
+- art. 22, al. 6 : « Il ne doit faire l'objet d'aucune révision durant
+  l'exécution du contrat de location, éventuellement renouvelé. » ;
+- art. 25-6 : « Par dérogation à l'article 22, le montant du dépôt de
+  garantie exigible par le bailleur est limité à deux mois de loyer en
+  principal. » ;
+- art. 7-1, al. 1 : « Toutes actions dérivant d'un contrat de bail sont
+  prescrites par trois ans à compter du jour où le titulaire d'un droit a
+  connu ou aurait dû connaître les faits lui permettant d'exercer ce
+  droit. » ;
+- art. 7-1, al. 2 : « Toutefois, l'action en révision du loyer par le
+  bailleur est prescrite un an après la date convenue par les parties dans
+  le contrat de bail pour réviser ledit loyer. »
+
+Depuis le lot A (2026-12-11), Briky refuse un dépôt au-delà d'un mois
+(bail vide) ou de deux mois (bail meublé) de `loyer_mensuel`, hors
+provisions pour charges, à la création, à la modification d'un brouillon,
+à l'activation et à la génération du bail Word. Hors brouillon, le dépôt
+et le type de bail ne sont plus modifiables. Un bail existant au-delà du
+plafond n'est ni bloqué ni réécrit : sa fiche le signale.
+
+29. **Loyer de référence du plafond.**
+    Briky compare le dépôt au loyer hors charges saisi au bail
+    (`loyer_mensuel`), et, sur la fiche d'un bail en cours, au loyer
+    actuel. « Loyer en principal » désigne-t-il bien le loyer hors charges
+    à la signature ? Après une révision à la baisse, un dépôt qui était
+    conforme à la signature dépasse-t-il le plafond ?
+
+30. **Dépôt déjà au-delà du plafond sur un bail en cours.**
+    Le bailleur doit-il rembourser l'excédent tout de suite, à la sortie,
+    ou seulement si le locataire le demande ? La demande du locataire
+    est-elle soumise à la prescription de trois ans (art. 7-1, al. 1), et
+    à partir de quand ?
+
+31. **Bail mixte ou changement de type.**
+    Quel plafond pour un logement meublé en partie seulement ? Un bail
+    peut-il passer de vide à meublé (ou l'inverse) en cours d'exécution,
+    et le plafond change-t-il alors ? Briky fige le type dès l'activation.
+
+32. **Date convenue de révision (art. 7-1, al. 2).**
+    Briky suppose que la date convenue pour réviser le loyer est
+    l'anniversaire de la date de prise d'effet du bail. En l'absence de
+    date explicite dans le bail, est-ce exact ? Une révision appliquée en
+    retard, mais moins d'un an après cette date, prend-elle effet à la
+    date convenue ou seulement pour l'avenir ? (Relève de l'art. 17-1, non
+    encore copié.)
+
+33. **Point de départ des trois ans (art. 7-1, al. 1).**
+    « à compter du jour où le titulaire d'un droit a connu ou aurait dû
+    connaître les faits » : pour la régularisation des charges, est-ce la
+    date de la dépense, la clôture de l'exercice ou l'approbation des
+    comptes de la copropriété ? Pour les loyers impayés, chaque échéance
+    séparément ? Pour la restitution du dépôt, la remise des clés ou la fin
+    du délai de restitution ?
+
+34. **Prescription acquise.**
+    Une fois le délai écoulé, le bailleur peut-il encore réclamer une
+    somme, si le locataire n'invoque pas la prescription ? Briky doit-il
+    seulement informer, sans jamais refuser ni effacer ?
+
+35. **Régularisation des charges sur plusieurs années.**
+    Quand le dernier bilan est ancien, Briky peut proposer une période de
+    régularisation de plus d'un an. Faut-il la découper par année ? Le
+    paiement par douzièmes de l'art. 23 (« Lorsque la régularisation des
+    charges n'a pas été effectuée avant le terme de l'année civile suivant
+    l'année de leur exigibilité, le paiement par le locataire est effectué
+    par douzième, s'il en fait la demande. ») s'applique-t-il à chaque
+    année ou à l'ensemble ?
 
 ## Suivi
 

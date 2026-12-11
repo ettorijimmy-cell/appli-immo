@@ -37,6 +37,7 @@ export * from "./paiements/calculer-loyer-precedent-locataire";
 export * from "./paiements/valider-completude-generation-quittance";
 export * from "./baux/valider-completude-generation-bail";
 export * from "./baux/calculer-libelle-depot-garantie";
+export * from "./baux/plafond-depot-garantie";
 export * from "./baux/ordonner-parties-bail";
 export * from "./baux/locataire-cautionne";
 export * from "./baux/formater-fourchette-depenses-energie";

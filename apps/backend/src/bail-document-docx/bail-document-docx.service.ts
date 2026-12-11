@@ -27,6 +27,7 @@ import {
   regimesDureeApplicables,
   validerCompletudeGenerationBail,
   verifierGarantiesBail,
+  verifierPlafondDepotGarantie,
   type ChoixDureeBail,
   type ContexteGarantiesBail,
   type DonneesCompletudeGenerationBail,
@@ -406,6 +407,19 @@ export class BailDocumentDocxService {
         message: "Génération impossible : champs obligatoires manquants",
         champsManquants
       });
+    }
+
+    // Plafond légal du dépôt (lot A du 2026-12-11 ; loi n° 89-462, art. 22,
+    // al. 1 et art. 25-6) : le document imprime le libellé « un mois » /
+    // « deux mois » à côté du montant ; jamais un montant au-delà. Loyer et
+    // dépôt contrôlés sont ceux imprimés dans le document.
+    const refusPlafondDepot = verifierPlafondDepotGarantie({
+      typeBail: bail.typeBail,
+      loyerMensuel: bail.loyerMensuel,
+      depotGarantie: bail.depotGarantie
+    });
+    if (refusPlafondDepot !== null) {
+      throw new BadRequestException(`Génération impossible. ${refusPlafondDepot}`);
     }
 
     // `dateReference` : la loi parle de contrats "conclus" à telle date —

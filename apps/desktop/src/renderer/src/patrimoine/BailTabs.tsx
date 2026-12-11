@@ -37,6 +37,7 @@ import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { texteResiliationBail, texteResultatResiliation, texteRetraitGarant } from "../lib/textes-confirmation";
 import { dateMaxResiliation } from "../lib/textes-preavis";
+import { alertePlafondDepot, indicationPlafondDepot, texteVerrouDepot } from "../lib/textes-plafond-depot";
 import {
   AIDE_RETENUE_REGULARISATION_DEFINITIVE,
   MENTION_INDICATIF,
@@ -393,6 +394,7 @@ function NewBailForm({
             onChange={(event) => setDepotGarantie(event.target.value)}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
+          <AidePlafondDepot typeBail={typeBail} loyer={loyerMensuel} depot={depotGarantie} />
         </div>
 
         <div className="space-y-1">
@@ -809,6 +811,8 @@ function BailActuelDetail({
           </div>
         </dl>
       )}
+
+      <AvertissementPlafondDepotFiche bail={bail} />
 
       <PreavisSection
         bail={bail}
@@ -1944,7 +1948,46 @@ function NewRemboursementDepotForm({
   );
 }
 
+// Bail existant (saisi avant le contrôle) au-delà du plafond légal : jamais
+// bloqué ni réécrit (décision 2 du lot A, 2026-12-11), seulement signalé.
+// Comparé au loyer actuel du bail, le même que le bail Word imprimerait.
+function AvertissementPlafondDepotFiche({ bail }: { bail: Bail }): React.JSX.Element | null {
+  const alerte = alertePlafondDepot(bail.typeBail, bail.loyerMensuel, bail.depotGarantie);
+  if (alerte === null) {
+    return null;
+  }
+  return (
+    <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="font-medium">Dépôt supérieur au plafond légal</p>
+      <p>{alerte}</p>
+      <p className="text-xs">Ce bail n'est ni bloqué ni modifié. Le bail Word ne peut pas être généré avec ce montant.</p>
+    </div>
+  );
+}
+
+// Indication du plafond légal sous le champ dépôt, et avertissement si la
+// saisie le dépasse (lot A du 2026-12-11). Le serveur reste l'arbitre.
+function AidePlafondDepot({
+  typeBail,
+  loyer,
+  depot
+}: {
+  typeBail: BailTypeBail;
+  loyer: string;
+  depot: string;
+}): React.JSX.Element {
+  const alerte = alertePlafondDepot(typeBail, loyer, depot);
+  return (
+    <>
+      <p className="text-xs text-slate-500">{indicationPlafondDepot(typeBail, loyer)}</p>
+      {/* Pas de role="alert" : seule l'erreur du serveur en porte un. */}
+      {alerte && <p className="text-xs text-amber-800">{alerte}</p>}
+    </>
+  );
+}
+
 function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): React.JSX.Element {
+  const estBrouillon = bail.statut === "brouillon";
   const [typeBail, setTypeBail] = useState<BailTypeBail>(bail.typeBail);
   const [dateDebut, setDateDebut] = useState(bail.dateDebut);
   const [dateFin, setDateFin] = useState(bail.dateFin ?? "");
@@ -1966,14 +2009,19 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
     setIsSubmitting(true);
     try {
       await updateBail(bail.id, {
-        typeBail,
-        dateDebut,
+        // Dépôt et type verrouillés hors brouillon (lot A du 2026-12-11,
+        // art. 22, al. 6) : jamais envoyés, le serveur les refuserait.
+        ...(estBrouillon && { typeBail }),
+        // Date de début figée hors brouillon (serveur, 409) : l'envoyer
+        // faisait échouer toute modification d'un bail actif depuis cet
+        // écran (défaut trouvé au lot A, 2026-12-11).
+        ...(estBrouillon && { dateDebut }),
         // Bail en préavis : la date de fin se modifie depuis la carte
         // « Préavis » (le backend la refuse ici, décision 12).
         ...(dateFin && bail.statut !== "preavis" && { dateFin }),
         ...(dateSignature && { dateSignature }),
         ...(loyerMensuel && { loyerMensuel }),
-        ...(depotGarantie && { depotGarantie }),
+        ...(estBrouillon && depotGarantie && { depotGarantie }),
         ...(provisionsCharges && { provisionsCharges }),
         ...(jourEcheance && { jourEcheance: Number(jourEcheance) }),
         ...(trimestreReferenceRevision && { trimestreReferenceRevision: Number(trimestreReferenceRevision) }),
@@ -2003,7 +2051,8 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
             id="bail-edit-type"
             value={typeBail}
             onChange={(event) => setTypeBail(event.target.value as BailTypeBail)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            disabled={!estBrouillon}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
           >
             {BAIL_TYPES.map((value) => (
               <option key={value} value={value}>
@@ -2023,7 +2072,8 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
             required
             value={dateDebut}
             onChange={(event) => setDateDebut(event.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            disabled={!estBrouillon}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
           />
         </div>
 
@@ -2077,8 +2127,14 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
             id="bail-edit-depot"
             value={depotGarantie}
             onChange={(event) => setDepotGarantie(event.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            disabled={!estBrouillon}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
           />
+          {estBrouillon ? (
+            <AidePlafondDepot typeBail={typeBail} loyer={loyerMensuel} depot={depotGarantie} />
+          ) : (
+            <p className="text-xs text-slate-500">{texteVerrouDepot()}</p>
+          )}
         </div>
 
         <div className="space-y-1">

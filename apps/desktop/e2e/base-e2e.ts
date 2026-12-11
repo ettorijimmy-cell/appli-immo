@@ -31,6 +31,17 @@ export async function forcerDateFinBailEnBase(bailId: string, dateFin: string): 
   expect(lignes.map((ligne) => ligne["id"] as string), "une seule ligne modifiée, le bail visé").toEqual([bailId]);
 }
 
+// Dépôt de garantie au-delà du plafond légal, saisi avant le contrôle du
+// lot A (2026-12-11) : l'API le refuse désormais à la création et le
+// verrouille hors brouillon, c'est la seule façon d'obtenir l'ancien bail
+// que la fiche doit signaler sans le bloquer.
+export async function forcerDepotBailEnBase(bailId: string, depotGarantie: string): Promise<void> {
+  const lignes = await avecBaseE2e(
+    (sql) => sql`UPDATE baux SET depot_garantie = ${depotGarantie} WHERE id = ${bailId} RETURNING id`
+  );
+  expect(lignes.map((ligne) => ligne["id"] as string), "une seule ligne modifiée, le bail visé").toEqual([bailId]);
+}
+
 // Valeur de l'IRL : la table n'est alimentée que par le job quotidien, qui
 // l'interroge sur l'API de l'INSEE — injoignable depuis les tests (seuls le
 // renderer et le backend de test sont joignables). Sans valeur récente, la

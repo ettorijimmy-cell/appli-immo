@@ -830,6 +830,42 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(entrees).toHaveLength(0);
   });
 
+  // Plafond légal du dépôt de garantie (lot A du 2026-12-11 ; loi
+  // n° 89-462, art. 22, al. 1 et art. 25-6) : un bail Word n'imprime
+  // jamais, à côté du libellé « un mois » / « deux mois », un dépôt
+  // au-delà du plafond. Bail saisi avant le contrôle : dépôt écrit
+  // directement en base, sur l'id exact (état inatteignable par l'API).
+  it("bloque un dépôt au-delà du plafond légal (bail vide : un mois), sans journal d'accès", async () => {
+    const { bail } = await creerDossierComplet();
+    await db.update(baux).set({ depotGarantie: "650.01" }).where(eq(baux.id, bail.id));
+
+    let erreur: unknown;
+    try {
+      await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+        bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+      );
+    } catch (err) {
+      erreur = err;
+    }
+
+    expect(erreur).toBeInstanceOf(BadRequestException);
+    expect((erreur as BadRequestException).message).toBe(
+      "Génération impossible. Le dépôt de garantie (650,01 €) dépasse le plafond légal pour un bail vide : un mois de loyer en principal, soit 650,00 € au plus (loi n° 89-462, art. 22)."
+    );
+    const entrees = await db.select().from(journalAudit).where(eq(journalAudit.entiteId, bail.id));
+    expect(entrees).toHaveLength(0);
+  });
+
+  it("bail meublé : un dépôt de deux mois de loyer se génère (art. 25-6)", async () => {
+    const { bail } = await creerDossierComplet({ typeBail: "meuble" });
+    await bauxService.update(bail.id, { depotGarantie: "1300.00" });
+
+    const { buffer } = await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+    );
+    expect(texteDuDocx(buffer)).toContain("1300.00");
+  });
+
   it("ne référence jamais bailLocataires archivés (colocataire retiré) dans le document", async () => {
     const { bail, locataire } = await creerDossierComplet();
     const colocataire = await locatairesService.create(userId, { nom: "Retiré", prenom: "Ancien" });

@@ -152,7 +152,9 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
       appartementId: appartement.id,
       typeBail: "vide",
       dateDebut: "2026-01-01",
-      loyerMensuel: "800.00",
+      // Loyer porté à 1000.00 (800.00 avant) : dépôt de 1000.00 dans le
+      // plafond légal d'un bail vide (art. 22, lot A du 2026-12-11).
+      loyerMensuel: "1000.00",
       depotGarantie: "1000.00",
       jourEcheance: 5
     });
@@ -601,7 +603,9 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
         appartementId: appartement2.id,
         typeBail: "vide",
         dateDebut: "2026-02-01",
-        loyerMensuel: "800.00",
+        // Loyer porté à 2000.00 (800.00 avant) : dans le plafond légal
+        // (art. 22, lot A du 2026-12-11).
+        loyerMensuel: "2000.00",
         depotGarantie: "2000.00",
         jourEcheance: 5
       });
@@ -748,7 +752,9 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
         appartementId: appartement2.id,
         typeBail: "vide",
         dateDebut: "2026-02-01",
-        loyerMensuel: "800.00",
+        // Loyer porté à 1000.00 (800.00 avant) : dans le plafond légal
+        // (art. 22, lot A du 2026-12-11).
+        loyerMensuel: "1000.00",
         depotGarantie: "1000.00",
         jourEcheance: 5
       });

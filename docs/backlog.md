@@ -2207,6 +2207,7 @@ d'intégration et mobile-web.
 | 11. Import CSV | `import-csv.spec.ts` | ligne exacte, solde d'une échéance partielle, ligne sans correspondance, débit ; double-clic ; deux avertissements du réimport et masquage |
 | Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
 | Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
+| Plafond du dépôt de garantie | `plafond-depot.spec.ts` | plafond indiqué sous le champ (vide, meublé, sans loyer), refus du serveur affiché à la création, égalité acceptée ; ancien bail actif au-delà du plafond signalé sur sa fiche, dépôt, type et date de début verrouillés, le reste modifiable |
 
 Toute erreur de console ou exception de page fait échouer un test
 (`fixtures.ts`), sauf les erreurs attendues, déclarées par test.
@@ -2544,6 +2545,51 @@ heure de Paris, ces dates donnent la veille :
     fiche de la SCI ouverte (sans gravité, à vérifier).
 - **Essai Electron** : CI Linux (`xvfb`, `safeStorage`) à décider ; un
   parcours métier complet dans Electron, au-delà de la fumée, à décider.
+
+---
+
+## Textes légaux 7-1 et 25-6 (2026-12-11)
+
+Art. 7-1 et 25-6 de la loi n° 89-462 copiés par Jimmy depuis Légifrance
+(tmp/textes-legaux-art22-23.md). Audit en lecture seule, puis décisions
+de Jimmy du 2026-12-11 : lot A, puis lot B, puis lot C après l'ADIL.
+Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
+(29 à 35).
+
+- **Lot A, plafond du dépôt de garantie : fait.** Règle dans packages/core
+  (`verifierPlafondDepotGarantie`) ; détail dans docs/data-dictionary.md,
+  champ `baux.depot_garantie`. Refus à la création, à la modification
+  d'un brouillon, à l'activation et au bail Word ; dépôt et type
+  verrouillés hors brouillon ; ancien bail au-delà du plafond signalé sur
+  sa fiche, jamais bloqué ni réécrit. Corrigé au passage : le formulaire
+  « Modifier » du desktop envoyait toujours la date de début, que le
+  serveur refuse hors brouillon (409) ; aucun bail actif n'était
+  modifiable depuis l'écran.
+  Points mineurs de la relecture financial-logic-reviewer, laissés ouverts :
+  - un ancien brouillon au-delà du plafond ne s'enregistre plus depuis
+    l'écran (le formulaire renvoie toujours type, loyer et dépôt) tant que
+    le dépôt n'est pas corrigé ; l'API accepte un champ sans rapport ;
+  - le loyer reste modifiable hors brouillon : une baisse (correction ou
+    révision IRL) peut faire apparaître l'avertissement et refuser le bail
+    Word alors que le dépôt était conforme à la signature (lot B et
+    question 29) ;
+  - le verrou compare un dépôt absent à 0 € : `depotGarantie: "0"` envoyé
+    par l'API sur un bail actif sans dépôt est accepté et écrit `0.00` au
+    lieu de `null` (sans effet financier ; le desktop ne l'envoie pas) ;
+  - les messages du verrou citent « art. 22 » sans préciser « al. 6 ».
+- **Lot B, révisions IRL : à faire.** Rattrapage des révisions manquées
+  (le job ne crée la tâche que le jour exact de l'anniversaire, sans
+  rattrapage si l'indice manque ce jour-là ou si le bail est activé
+  après) ; historique des indices IRL (seule la dernière observation est
+  récupérée) ; alerte avant la limite d'un an ; avertissement sans refus
+  sur une révision de plus d'un an (art. 7-1, al. 2) ; action « Corriger
+  le loyer » tracée, pour qu'un bail actif ne change plus de loyer sans
+  trace. Date convenue supposée = anniversaire de `date_debut` (question
+  32).
+- **Lot C, prescription de trois ans : après l'ADIL.** Signaux seulement,
+  jamais de refus ni d'effacement : régularisation des charges sur une
+  période ancienne (voir « Régularisation des charges », Prescription),
+  impayés anciens, trop-perçus et restitution du dépôt.
 
 ---
 

@@ -16,6 +16,7 @@ import {
   recalculerEcheanceMoisFin,
   refusDateFinResiliation,
   refusDateFinResiliationApresPreavis,
+  verifierPlafondDepotGarantie,
   type DecisionEcheanceApresFin
 } from "core";
 import {
@@ -77,6 +78,21 @@ export function estViolationIndexBauxActifUnique(erreur: unknown): boolean {
 // préavis doit d'abord être résilié).
 const STATUTS_BAIL_ARCHIVABLES: BailRow["statut"][] = ["brouillon", "resilie"];
 
+// Verrous hors brouillon (lot A du 2026-12-11). Citation de l'art. 22,
+// al. 6 de la loi n° 89-462 (tmp/textes-legaux-art22-23.md).
+export function messageVerrouDepotGarantie(statut: string): string {
+  return `Le dépôt de garantie ne peut plus être modifié : il « ne doit faire l'objet d'aucune révision durant l'exécution du contrat de location » (loi n° 89-462, art. 22). Statut actuel du bail : ${statut}.`;
+}
+
+export function messageVerrouTypeBail(statut: string): string {
+  return `Le type de bail (vide ou meublé) ne se modifie que sur un bail en brouillon (statut actuel : ${statut}).`;
+}
+
+// Même montant au centime près ; un dépôt absent vaut 0 €.
+function memeMontant(saisi: string, enregistre: string | null): boolean {
+  return montantEnCentimes(saisi) === montantEnCentimes(enregistre ?? "0");
+}
+
 function messageBailNonArchivable(statut: string): string {
   return `Un bail actif ou en préavis doit d'abord être résilié avant d'être archivé (statut actuel : ${statut}).`;
 }
@@ -110,6 +126,17 @@ export class BauxService {
     const appartement = ligne.appartement;
 
     const loyerMensuel = preremplirLoyerBail(dto.loyerMensuel, appartement.loyerReference);
+
+    // Plafond légal du dépôt (art. 22, al. 1 ; art. 25-6), sur le loyer
+    // réellement enregistré, pré-rempli compris (lot A du 2026-12-11).
+    const refusPlafond = verifierPlafondDepotGarantie({
+      typeBail: dto.typeBail,
+      loyerMensuel,
+      depotGarantie: dto.depotGarantie
+    });
+    if (refusPlafond !== null) {
+      throw new BadRequestException(refusPlafond);
+    }
 
     return this.db.transaction(async (tx) => {
       // Appartement archivé : aucun bail, même brouillon (compléments du
@@ -252,6 +279,34 @@ export class BauxService {
         );
       }
 
+      // Dépôt de garantie (lot A du 2026-12-11) :
+      // - hors brouillon (actif, préavis, résilié ; l'archivé est refusé
+      //   plus haut), dépôt et type verrouillés : le dépôt « ne doit faire
+      //   l'objet d'aucune révision durant l'exécution du contrat de
+      //   location » (art. 22, al. 6), et le type fixe son plafond. Une
+      //   valeur renvoyée inchangée (formulaire complet) est acceptée ;
+      // - en brouillon, plafond légal vérifié sur les valeurs qui seront
+      //   enregistrées, seulement si l'un des trois champs est envoyé : un
+      //   ancien brouillon au-delà du plafond reste modifiable sur le reste
+      //   (l'activation, elle, le refusera).
+      if (bailExistant.statut !== "brouillon") {
+        if (dto.depotGarantie !== undefined && !memeMontant(dto.depotGarantie, bailExistant.depotGarantie)) {
+          throw new ConflictException(messageVerrouDepotGarantie(bailExistant.statut));
+        }
+        if (dto.typeBail !== undefined && dto.typeBail !== bailExistant.typeBail) {
+          throw new ConflictException(messageVerrouTypeBail(bailExistant.statut));
+        }
+      } else if (dto.typeBail !== undefined || dto.loyerMensuel !== undefined || dto.depotGarantie !== undefined) {
+        const refusPlafond = verifierPlafondDepotGarantie({
+          typeBail: dto.typeBail ?? bailExistant.typeBail,
+          loyerMensuel: dto.loyerMensuel ?? bailExistant.loyerMensuel,
+          depotGarantie: dto.depotGarantie ?? bailExistant.depotGarantie
+        });
+        if (refusPlafond !== null) {
+          throw new BadRequestException(refusPlafond);
+        }
+      }
+
       // Champs listés explicitement plutôt qu'un `...dto` : même si un champ
       // `statut` parvenait un jour jusqu'ici (bug ailleurs, contournement du
       // typage), il ne serait jamais écrit — la seule voie pour changer le
@@ -375,6 +430,16 @@ export class BauxService {
       // toute échéance, ferme ce chemin — et couvre une ancienne donnée.
       if (montantEnCentimes(bail.loyerMensuel) <= 0) {
         throw new ConflictException("Impossible d'activer ce bail : le loyer mensuel doit être supérieur à 0 €.");
+      }
+      // Plafond légal du dépôt (lot A du 2026-12-11) : ferme le chemin d'un
+      // brouillon saisi avant ce contrôle, avant toute échéance.
+      const refusPlafond = verifierPlafondDepotGarantie({
+        typeBail: bail.typeBail,
+        loyerMensuel: bail.loyerMensuel,
+        depotGarantie: bail.depotGarantie
+      });
+      if (refusPlafond !== null) {
+        throw new ConflictException(`Impossible d'activer ce bail. ${refusPlafond}`);
       }
 
       const utilisateurId = this.requestContext.getUtilisateurId();

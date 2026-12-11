@@ -923,7 +923,9 @@ describe("Locataires & Baux — cycle de vie complet (intégration Postgres rée
         dateDebut: "2026-08-01",
         loyerMensuel: "800.00",
         provisionsCharges: "50.00",
-        depotGarantie: "1600.00",
+        // Un mois de loyer en principal : plafond légal d'un bail vide
+        // (art. 22, lot A du 2026-12-11 ; 1600.00 avant ce contrôle).
+        depotGarantie: "800.00",
         jourEcheance: 5
       });
 
@@ -933,7 +935,7 @@ describe("Locataires & Baux — cycle de vie complet (intégration Postgres rée
       expect(lignesGenerees).toHaveLength(2);
 
       const depot = lignesGenerees.find((ligne) => ligne.type === "depot_garantie");
-      expect(depot?.montant).toBe("1600.00");
+      expect(depot?.montant).toBe("800.00");
       // Exigible à date_debut (l'entrée réelle), jamais à la date
       // d'activation administrative — voir docs/data-dictionary.md.
       expect(depot?.dateEcheance).toBe("2026-08-01");
@@ -999,7 +1001,9 @@ describe("Locataires & Baux — cycle de vie complet (intégration Postgres rée
         typeBail: "vide",
         dateDebut: "2026-08-01",
         loyerMensuel: "950,00",
-        depotGarantie: "1900,00",
+        // Un mois de loyer (plafond légal d'un bail vide, lot A du
+        // 2026-12-11 ; 1900,00 avant ce contrôle).
+        depotGarantie: "950,00",
         provisionsCharges: "60,00",
         jourEcheance: 5
       });
@@ -1008,7 +1012,7 @@ describe("Locataires & Baux — cycle de vie complet (intégration Postgres rée
 
       const bail = await bauxService.create(dto);
       expect(bail.loyerMensuel).toBe("950.00");
-      expect(bail.depotGarantie).toBe("1900.00");
+      expect(bail.depotGarantie).toBe("950.00");
       expect(bail.provisionsCharges).toBe("60.00");
     });
   });
