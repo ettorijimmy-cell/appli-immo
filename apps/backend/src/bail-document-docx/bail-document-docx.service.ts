@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
+  adresseBailleurMentionRgpd,
   ajouterMois,
   calculerDureeBail,
   calculerStatutDocument,
@@ -21,6 +22,7 @@ import {
   formaterFourchetteDepensesEnergie,
   irlEstPerime,
   libelleMoisDepuisDate,
+  libelleSciMentionRgpd,
   ordonnerGarantsDuBail,
   ordonnerLocatairesDuBail,
   situationLocataireCautionne,
@@ -42,6 +44,7 @@ import {
   garants,
   indicesIrl,
   locataires,
+  organisations,
   paiements,
   scis,
   versements,
@@ -343,6 +346,27 @@ export class BailDocumentDocxService {
       throw new NotFoundException("Bailleur introuvable (nom de la SCI ou du propriétaire manquant)");
     }
 
+    // Mention d'information RGPD (décisions de Jimmy du 2026-12-12,
+    // tmp/decisions-rgpd.md) : identité et adresse du bailleur en tête de
+    // l'article « PROTECTION DES DONNEES PERSONNELLES ». SCI : « La SCI
+    // {nom}, {siège}, représentée par son gérant » (« SCI » ajouté
+    // seulement s'il manque, décision 2 ; siège déjà exigé par la
+    // complétude). Nom propre : « {nom}, {domicile} », domicile du bailleur
+    // particulier = organisations.adresse/code_postal/ville (décision 3),
+    // marque « [À COMPLÉTER] » s'il n'est pas renseigné. L'en-tête LE
+    // BAILLEUR n'est pas touché.
+    let adresseBailleurRgpd: string;
+    if (sci) {
+      adresseBailleurRgpd = adresseBailleurMentionRgpd(sci);
+    } else {
+      const [organisationBailleur] = await this.db
+        .select({ adresse: organisations.adresse, codePostal: organisations.codePostal, ville: organisations.ville })
+        .from(organisations)
+        .where(eq(organisations.id, bienRow.organisationId))
+        .limit(1);
+      adresseBailleurRgpd = adresseBailleurMentionRgpd(organisationBailleur ?? { adresse: null, codePostal: null, ville: null });
+    }
+
     // Seules les cautions personne physique sont imprimées dans le bail
     // (bloc GARANTS SOLIDAIRES, numérotation, accords, lignes d'annexe) :
     // une garantie Visale n'y figure pas (chantier garants, décisions du
@@ -582,6 +606,12 @@ export class BailDocumentDocxService {
       // disparaît via le drapeau representantSci (voir rendreDocument).
       "prénom nom du gérant":
         sci && sci.prenomGerant && sci.nomGerant ? `${sci.prenomGerant} ${sci.nomGerant}` : CHAMP_GERANT_MANQUANT,
+
+      // Article « PROTECTION DES DONNEES PERSONNELLES » (voir
+      // adresseBailleurRgpd ci-dessus). Pour une SCI, « La » est écrit dans
+      // le modèle, devant ce libellé.
+      "libellé bailleur RGPD": sci ? libelleSciMentionRgpd(nomBailleur) : nomBailleur,
+      "adresse bailleur RGPD": adresseBailleurRgpd,
 
       "Nom prénom du locataire": titulaire ? `${titulaire.prenom} ${titulaire.nom}` : VIDE,
       "Adresse locataire": titulaire?.adresse ?? VIDE,

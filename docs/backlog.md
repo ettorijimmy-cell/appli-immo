@@ -3627,6 +3627,62 @@ formulaire garant (`locataires/GarantForms.tsx`), qui demande aussi la
 naissance et la nationalité ; le lieu indiqué est donc « Section Garants
 (fiche du locataire ou onglet « Bail actuel ») ».
 
+**Mention d'information RGPD dans le bail — fait (2026-12-12).** Décisions
+de Jimmy du 2026-12-12 (16 h 36). Nouvel article « PROTECTION DES DONNEES
+PERSONNELLES », entre « ELECTION DE DOMICILE » et « PIECES ANNEXEES AU
+CONTRAT, CLES », au style des autres titres d'article (cadre, gras), hors
+de toute section vide/meublé : présent dans les deux. Texte validé par
+Jimmy, mot pour mot, dans le modèle réel ET la fixture de test
+(`mention-rgpd.spec.ts` vérifie les deux). Début selon le bailleur
+(section `representantSci`) :
+- SCI : « La {libellé}, {siège}, représentée par son gérant, traite… ».
+  Libellé calculé par `libelleSciMentionRgpd` (packages/core) : « SCI »
+  ajouté devant le nom seulement s'il n'y figure pas déjà, en mot entier
+  en tête, sans tenir compte de la casse (« GME » → « SCI GME »).
+  L'en-tête LE BAILLEUR garde le nom tel que saisi ;
+- nom propre : « {nom du propriétaire}, {domicile}, traite… », domicile
+  = `organisations.adresse/code_postal/ville`, ou « [À COMPLÉTER :
+  adresse du bailleur] » s'il n'est pas renseigné (jamais bloquant).
+
+L'adresse est imprimée telle que saisie sur la fiche SCI (même rendu que
+l'en-tête). Limites, laissées ouvertes :
+- **adresse e-mail fixe `gestion.gemora@gmail.com` dans le modèle**
+  (décision 1 : commune à toutes les SCI de Jimmy). Fausse pour toute
+  autre organisation : à remplacer avant tout usage SaaS ;
+- **champ e-mail de contact par SCI ou par organisation (SaaS)** : à
+  créer (saisie, contrôle à la génération du bail) pour remplacer
+  l'adresse fixe. `organisations.email_contact` existe mais n'est lu ni
+  écrit par aucun code (vide partout en dev) ; `scis` n'a aucune colonne
+  e-mail.
+
+Points de la relecture du 2026-12-12, acceptés et laissés ouverts
+(décisions 6 et 8 de 17 h 06 ; Jimmy n'a que des SCI) :
+- **bailleur en nom propre : adresse toujours « [À COMPLÉTER : adresse
+  du bailleur] »** (relecture, important 1). Aucun code n'écrit
+  `organisations.adresse/code_postal/ville` (seul `seed-user` la pose à
+  la création) : ni écran, ni endpoint. L'avertissement « champs
+  manquants » du desktop ne le signale pas ; correction dans Word ;
+- **bailleur en nom propre : adresse de l'organisation, pas du
+  propriétaire nommé** (relecture, important 2). Le nom vient de
+  `bien.nom_proprietaire`, l'adresse de l'organisation du bien : pour un
+  bien au nom d'un tiers (conjoint…), nom et adresse ne correspondent
+  pas. À traiter avec le point précédent (saisie d'une adresse du
+  propriétaire, SaaS) ;
+- mineur 1 : « SCI » ajouté devant des formes non prévues (« S.C.I.
+  GME » → « La SCI S.C.I. GME », « Société civile immobilière GME » →
+  « La SCI Société civile immobilière GME ») — conforme à la règle
+  écrite (mot entier « SCI » en tête) ;
+- mineur 2 : nom de SCI fait seulement d'espaces → « La SCI , … »
+  (théorique : `resoudreNomBailleur` ne refuse que le nom vide) ;
+- mineur 3 : apostrophes — **traité** (décision 7 : ’ typographiques
+  dans la mention, comme le reste du bail) ;
+- mineur 4 : `nettoyer-mise-en-forme-bail-matrice.spec.ts` ne rend pas
+  la branche nom propre de la mention (couverte seulement par les tests
+  d'intégration) ;
+- mineur 5 : `organisations.adresse/code_postal/ville` ne sont pas
+  décrites dans docs/data-dictionary.md (manque antérieur), alors que la
+  mention RGPD les lit.
+
 ### État des lieux (en cours, priorité 2)
 
 Porte, en plus de son objet propre (constat d'entrée/sortie par pièce),

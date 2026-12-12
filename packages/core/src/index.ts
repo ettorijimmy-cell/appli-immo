@@ -38,6 +38,7 @@ export * from "./paiements/valider-completude-generation-quittance";
 export * from "./baux/valider-completude-generation-bail";
 export * from "./baux/calculer-libelle-depot-garantie";
 export * from "./baux/plafond-depot-garantie";
+export * from "./baux/mention-rgpd-bailleur";
 export * from "./baux/anniversaire-revision";
 export * from "./baux/choix-indices-revision";
 export * from "./baux/regles-revision-loyer";

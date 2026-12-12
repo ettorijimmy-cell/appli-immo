@@ -80,7 +80,7 @@ clé étrangère).
 |---|---|---|
 | type | enum | `particulier` \| `syndic` |
 | nom | text | Raison sociale ou nom |
-| email_contact | text | |
+| email_contact | text | Lu et écrit par aucun code au 2026-12-12 (vide en dev). La mention RGPD du bail utilise une adresse fixe (`gestion.gemora@gmail.com`, décision de Jimmy du 2026-12-12) ; champ e-mail de contact par SCI ou organisation : docs/backlog.md, « Mention d'information RGPD dans le bail » |
 | statut | enum | `actif` \| `archive` |
 
 ## organisation_sci

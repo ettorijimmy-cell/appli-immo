@@ -80,6 +80,18 @@ function texteDuDocx(buffer: Buffer): string {
   return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(" ");
 }
 
+// Texte du bail sans l'article « PROTECTION DES DONNEES PERSONNELLES »
+// (décisions du 2026-12-12) : sa phrase « puis 3 ans après la clôture de
+// ses comptes » ne doit pas être confondue avec une durée de contrat.
+function sansArticleRgpd(texte: string): string {
+  const debut = texte.indexOf("PROTECTION DES DONNEES PERSONNELLES");
+  const fin = texte.indexOf("PIECES ANNEXEES AU CONTRAT, CLES");
+  if (debut === -1 || fin <= debut) {
+    throw new Error("Article RGPD introuvable ou mal placé dans le bail généré");
+  }
+  return texte.slice(0, debut) + texte.slice(fin);
+}
+
 describe("Génération docx du bail (intégration Postgres réelle)", () => {
   const rootDb = createDbClient(process.env["DATABASE_URL"] ?? DEFAULT_DEV_DATABASE_URL);
   const { begin, rollback } = createTransactionalTestHooks(rootDb);
@@ -1729,7 +1741,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       expect(texte).toContain(
         "La présente location est consentie et acceptée pour une durée de 6 ans renouvelable ensuite par tacite reconduction et par périodes de 6 ans (voir conditions particulières en page 2) faute de congé préalable."
       );
-      expect(texte).not.toContain("3 ans");
+      expect(sansArticleRgpd(texte)).not.toContain("3 ans");
       expect(texte).not.toContain("1 an ");
       expect(texte).not.toContain("9 mois");
     });
@@ -1808,7 +1820,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       expect(texte).toContain(
         "La présente location est consentie et acceptée pour une durée de 1 an renouvelable ensuite par tacite reconduction et par périodes de 1 an (voir conditions particulières en page 2) faute de congé préalable."
       );
-      expect(texte).not.toContain("3 ans");
+      expect(sansArticleRgpd(texte)).not.toContain("3 ans");
       expect(texte).not.toContain("6 ans");
       expect(texte).not.toContain("9 mois");
     });
@@ -1825,7 +1837,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       expect(texte).toContain(
         "La présente location est consentie et acceptée pour une durée de 9 mois (voir conditions particulières en page 2). Conformément à l’article 25-7 de la loi du 6 juillet 1989, cette durée n’est pas renouvelable par tacite reconduction."
       );
-      expect(texte).not.toContain("3 ans");
+      expect(sansArticleRgpd(texte)).not.toContain("3 ans");
       expect(texte).not.toContain("6 ans");
       expect(texte).not.toContain("1 an");
       expect(texte).not.toContain("renouvelable ensuite par tacite reconduction et par périodes");
@@ -2009,6 +2021,131 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       const texte = texteDuDocx(buffer);
       expect(texte).not.toContain("agissant en qualité de gérant");
       expect(texte).not.toContain("représentée par");
+    });
+  });
+
+  // Mention d'information RGPD (décisions de Jimmy du 2026-12-12,
+  // tmp/decisions-rgpd.md) : article « PROTECTION DES DONNEES
+  // PERSONNELLES », vide ET meublé ; « SCI » ajouté devant le nom seulement
+  // s'il n'y figure pas (décision 2) ; bailleur en nom propre : « {nom},
+  // {adresse} » sans « La SCI » ni gérant (décision 3).
+  describe("mention d'information RGPD", () => {
+    const SUITE_TEXTE_RGPD =
+      ", traite vos données personnelles pour étudier votre candidature, conclure et exécuter le bail, encaisser les loyers, établir les états des lieux et respecter ses obligations légales, comptables et fiscales. Ces traitements reposent sur l’exécution du contrat ou de mesures précontractuelles, sur des obligations légales et, pour la conservation des échanges, sur l’intérêt légitime du bailleur. Seul le bailleur y a accès ; elles sont hébergées par ses prestataires techniques et ne sont ni vendues ni cédées. Les justificatifs d’un candidat non retenu sont détruits dans les 3 mois. Les données du locataire sont conservées pendant le bail, puis 3 ans après la clôture de ses comptes, et plus longtemps lorsque la loi l’impose ou en cas de litige. Vous pouvez accéder à vos données, les faire rectifier ou effacer, en limiter l’usage ou vous y opposer, en écrivant à gestion.gemora@gmail.com. Vous pouvez aussi saisir la CNIL (www.cnil.fr).";
+
+    async function generer(bailId: string): Promise<string> {
+      const { buffer } = await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+        bailDocumentDocxService.genererDocumentBailDocx(bailId, {})
+      );
+      return texteDuDocx(buffer);
+    }
+
+    // Texte entre le titre de l'article et l'article suivant.
+    function articleRgpd(texte: string): string {
+      const debut = texte.indexOf("PROTECTION DES DONNEES PERSONNELLES");
+      const fin = texte.indexOf("PIECES ANNEXEES AU CONTRAT, CLES");
+      expect(debut).toBeGreaterThan(texte.indexOf("ELECTION DE DOMICILE"));
+      expect(fin).toBeGreaterThan(debut);
+      return texte.slice(debut + "PROTECTION DES DONNEES PERSONNELLES".length, fin).trim();
+    }
+
+    function aucuneBaliseNonResolue(texte: string) {
+      expect(texte).not.toMatch(/[{}]/);
+      expect(texte).not.toContain("undefined");
+    }
+
+    it("bail vide, SCI nommée « GME » : « La SCI GME, adresse, représentée par son gérant » ; en-tête inchangé", async () => {
+      const { bail, sci } = await creerDossierComplet({ typeBail: "vide" });
+      await scisService.update(sci.id, { nom: "GME" });
+
+      const texte = await generer(bail.id);
+      expect(articleRgpd(texte)).toBe(`La SCI GME, 1 rue de Test, 75001 Paris, représentée par son gérant${SUITE_TEXTE_RGPD}`);
+      // En-tête LE BAILLEUR : nom tel que saisi, jamais « SCI GME »
+      // (le seul « SCI GME » du document est celui de la mention).
+      expect(texte.split("SCI GME")).toHaveLength(2);
+      expect(texte).toMatch(/Nom :\s+GME/);
+      aucuneBaliseNonResolue(texte);
+    });
+
+    it("bail meublé : même article, mot pour mot ; nom déjà préfixé « SCI » inchangé", async () => {
+      const { bail } = await creerDossierComplet({ typeBail: "meuble" });
+
+      const texte = await generer(bail.id);
+      expect(texte).toContain("inventaire du mobilier");
+      expect(articleRgpd(texte)).toBe(
+        `La SCI Docx Test, 1 rue de Test, 75001 Paris, représentée par son gérant${SUITE_TEXTE_RGPD}`
+      );
+      expect(texte).not.toContain("SCI SCI");
+      aucuneBaliseNonResolue(texte);
+    });
+
+    async function creerBailNomPropre(): Promise<{ bailId: string; organisationId: string }> {
+      await db.insert(indicesIrl).values({ annee: 9997, trimestre: 2, valeur: "148.37" });
+      const bien = await bienService.create(userId, {
+        type: "maison",
+        proprietaireType: "personne_physique",
+        nomProprietaire: "Bernard Martin",
+        adresse: "5 chemin de la Maison",
+        codePostal: "19100",
+        ville: "Brive"
+      });
+      await db.update(bienTable).set({ anneeConstruction: 1998 }).where(eq(bienTable.id, bien.id));
+      const [bienRow] = await db.select({ organisationId: bienTable.organisationId }).from(bienTable).where(eq(bienTable.id, bien.id));
+      const appartement = await appartementsService.create({
+        bienId: bien.id,
+        numero: "unique",
+        type: "T3",
+        surface: "60.00",
+        loyerReference: "650.00",
+        nombrePiecesPrincipales: 3,
+        modeChauffage: "individuel",
+        modeEauChaude: "individuel"
+      });
+      await appartementsService.update(appartement.id, {
+        equipementCuisine: "Plaques, four, réfrigérateur",
+        dependancesAnnexes: "Cave"
+      });
+      const locataire = await locatairesService.create(userId, { nom: "Devos", prenom: "Ilan" });
+      await locatairesService.update(locataire.id, {
+        adresse: "1 rue du Locataire",
+        codePostal: "19100",
+        ville: "Brive",
+        dateNaissance: "1990-05-12",
+        telephone: "0611111111"
+      });
+      const bail = await bauxService.create({
+        appartementId: appartement.id,
+        typeBail: "vide",
+        dateDebut: "2026-07-01",
+        loyerMensuel: "650.00",
+        depotGarantie: "650.00",
+        provisionsCharges: "30.00",
+        jourEcheance: 5
+      });
+      await bailLocatairesService.create({ bailId: bail.id, locataireId: locataire.id, role: "titulaire" });
+      return { bailId: bail.id, organisationId: bienRow!.organisationId };
+    }
+
+    it("bailleur en nom propre : « {nom}, {adresse du bailleur particulier} », sans « La SCI » ni gérant", async () => {
+      const { bailId, organisationId } = await creerBailNomPropre();
+      await db
+        .update(organisations)
+        .set({ adresse: "3 place du Bailleur", codePostal: "19100", ville: "Brive" })
+        .where(eq(organisations.id, organisationId));
+
+      const texte = await generer(bailId);
+      expect(articleRgpd(texte)).toBe(`Bernard Martin, 3 place du Bailleur, 19100 Brive${SUITE_TEXTE_RGPD}`);
+      expect(texte).not.toContain("La SCI");
+      expect(texte).not.toContain("représentée par");
+      aucuneBaliseNonResolue(texte);
+    });
+
+    it("bailleur en nom propre sans adresse : marque « [À COMPLÉTER : adresse du bailleur] », jamais un blanc", async () => {
+      const { bailId } = await creerBailNomPropre();
+
+      const texte = await generer(bailId);
+      expect(articleRgpd(texte)).toBe(`Bernard Martin, [À COMPLÉTER : adresse du bailleur]${SUITE_TEXTE_RGPD}`);
+      aucuneBaliseNonResolue(texte);
     });
   });
 });
