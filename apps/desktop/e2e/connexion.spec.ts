@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { appelsApiElectron } from "./api-electron-simulee";
 import { creerLogement } from "./donnees";
 import { CLE_JETON, compteDeTest } from "./environnement";
 import { erreursAttendues, expect, test } from "./fixtures";
@@ -40,8 +39,13 @@ test.describe("connexion", () => {
     });
   });
 
-  test("identifiants justes : tableau de bord, sidebar, PowerSync en échec sans bloquer", async ({ page }) => {
+  test("identifiants justes : tableau de bord, sidebar, aucune demande de jeton PowerSync", async ({ page }) => {
     const { email, motDePasse } = compteDeTest();
+    // PowerSync retiré (2026-12-12) : le renderer ne demande plus de jeton.
+    const requetesPowerSync: string[] = [];
+    page.on("request", (requete) => {
+      if (new URL(requete.url()).pathname.startsWith("/powersync")) requetesPowerSync.push(requete.url());
+    });
     await page.goto("/");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Mot de passe").fill(motDePasse);
@@ -50,11 +54,9 @@ test.describe("connexion", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Tableau de bord" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Navigation principale" })).toBeVisible();
     expect(await page.evaluate((cle) => localStorage.getItem(cle), CLE_JETON)).not.toBeNull();
-    // La synchronisation a été tentée (window.api simulé) et son échec n'a
-    // rien bloqué.
-    await expect.poll(async () => (await appelsApiElectron(page)).map((appel) => appel.canal)).toContain(
-      "powersync:connect"
-    );
+    // L'ancienne demande de jeton partait dans login(), avant l'affichage
+    // du tableau de bord : elle serait déjà relevée ici.
+    expect(requetesPowerSync).toEqual([]);
   });
 });
 

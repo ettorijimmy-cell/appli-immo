@@ -159,12 +159,6 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@powersync/node':
-        specifier: ^0.20.2
-        version: 0.20.2(@powersync/common@2.0.0)
-      better-sqlite3-multiple-ciphers:
-        specifier: ^13.0.3
-        version: 13.0.3
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -2041,23 +2035,6 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@powersync/common@2.0.0':
-    resolution: {integrity: sha512-GuWmk0w0Y6I1HDwX4uGFzzw1e4E4bkvDSSCpVikdTEIk1xcW5NNnqTX8xfDheZdoQZunm/XushrR/LsIp1Yc/g==}
-
-  '@powersync/node@0.20.2':
-    resolution: {integrity: sha512-Xs9Xdu72T1AJzs67iwkWvXPNGDFDk1M11qMIa1WLgEq5CeuKExzPmJYCoakuzdNO9EuUw0eoqf4hgFX65EnDYA==}
-    peerDependencies:
-      '@powersync/common': ^2.0.0
-      better-sqlite3: 12.x
-    peerDependenciesMeta:
-      better-sqlite3:
-        optional: true
-
-  '@powersync/shared-internals@1.1.1':
-    resolution: {integrity: sha512-EiYxTbqbD6lfpDERLyECBsORDfrrgLSf4nmQ35Ug4cUNKFBwO4tGPZaquGeXbr4O+uJk0QFE/f6+33MLCDurIA==}
-    peerDependencies:
-      '@powersync/common': 2.0.0
-
   '@rolldown/binding-android-arm64@1.1.5':
     resolution: {integrity: sha512-lZg8fqIv2v7FF237bwMgzGZEJvGL79/s5knJ/i6FmsGF4XXlzccZ4jb+TrFIxtSSxFtIpdsgrPZeMk1I9AFcyQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -2902,10 +2879,6 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  better-sqlite3-multiple-ciphers@13.0.3:
-    resolution: {integrity: sha512-UYabM82r1J84TLWc/SszoHs6XopWpl/2HCg3Nui1JUaFXg/VLswzkPowYiRhK/4CftI8dgtikwyZQecMldrGxQ==}
-    engines: {node: '>=22'}
-
   better-sqlite3@13.0.3:
     resolution: {integrity: sha512-RbOBxmLBG8uvFUc15X9+9SFemKcQ0WBuISBVkpuiaUB2qblC8UWlHEjdWVoZ8AdhSwmoEgsiXKfopX0CQxaACQ==}
     engines: {node: '>=22'}
@@ -3105,9 +3078,6 @@ packages:
   combined-stream@1.0.8:
     resolution: {integrity: sha512-FQN4MRfuJeHf7cBbBMJFXhKSDq+2kAArBlmRBvcvFE5BB1HZKXtSFASDhdlz9zOYwxh8lDdnvmMOe/+5cdoEdg==}
     engines: {node: '>= 0.8'}
-
-  comlink@4.4.2:
-    resolution: {integrity: sha512-OxGdvBmJuNKSCMO4NTl1L47VRp6xn2wG4F/2hYzB6tiCb709otOxtEYCSvK80PtjODfXXZu8ds+Nw5kVCjqd2g==}
 
   commander@2.20.3:
     resolution: {integrity: sha512-GpVkmM8vF2vQUkj2LvZmD35JxeJOLCwJ9cUkugyk2nuhbv3+mJvpLYYt+0+USMxE+oj+ey/lJEnhZw75x/OMcQ==}
@@ -4472,10 +4442,6 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
-
-  node-addon-api@8.9.0:
-    resolution: {integrity: sha512-ekZMeaaIzSQTSpr7X2X3iJM7lTzgnx8ahAG9pJfT/7+14mlEM8ZYQ9cgCDvSSRbReFK0oHli3WrZdCiRsgAT9Q==}
-    engines: {node: ^18 || ^20 || >= 21}
 
   node-addon-api@8.9.2:
     resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
@@ -7142,19 +7108,6 @@ snapshots:
     dependencies:
       playwright: 1.64.1
 
-  '@powersync/common@2.0.0': {}
-
-  '@powersync/node@0.20.2(@powersync/common@2.0.0)':
-    dependencies:
-      '@powersync/common': 2.0.0
-      '@powersync/shared-internals': 1.1.1(@powersync/common@2.0.0)
-      comlink: 4.4.2
-      undici: 7.28.0
-
-  '@powersync/shared-internals@1.1.1(@powersync/common@2.0.0)':
-    dependencies:
-      '@powersync/common': 2.0.0
-
   '@rolldown/binding-android-arm64@1.1.5':
     optional: true
 
@@ -7971,13 +7924,9 @@ snapshots:
 
   baseline-browser-mapping@2.11.1: {}
 
-  better-sqlite3-multiple-ciphers@13.0.3:
-    dependencies:
-      node-addon-api: 8.9.0
-
   better-sqlite3@13.0.3:
     dependencies:
-      node-addon-api: 8.9.0
+      node-addon-api: 8.9.2
     optional: true
 
   binary-extensions@2.3.0: {}
@@ -8200,8 +8149,6 @@ snapshots:
   combined-stream@1.0.8:
     dependencies:
       delayed-stream: 1.0.0
-
-  comlink@4.4.2: {}
 
   commander@2.20.3: {}
 
@@ -9653,8 +9600,6 @@ snapshots:
 
   node-abort-controller@3.1.1: {}
 
-  node-addon-api@8.9.0: {}
-
   node-addon-api@8.9.2: {}
 
   node-api-version@0.2.1:
@@ -10700,7 +10645,8 @@ snapshots:
 
   undici@6.28.0: {}
 
-  undici@7.28.0: {}
+  undici@7.28.0:
+    optional: true
 
   universalify@0.1.2: {}
 

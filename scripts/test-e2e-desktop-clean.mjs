@@ -7,7 +7,7 @@
 //
 // Electron n'est JAMAIS lancé ici : le renderer tourne dans Chromium
 // (Playwright), window.api est simulé (apps/desktop/e2e/api-electron-simulee.ts).
-// %APPDATA%\Briky (clé et base locale PowerSync) n'est donc jamais ouvert.
+// %APPDATA%\Briky (profil du vrai Briky) n'est donc jamais ouvert.
 // L'essai Electron a son propre point d'entrée :
 // scripts/test-e2e-desktop-electron-clean.mjs.
 //

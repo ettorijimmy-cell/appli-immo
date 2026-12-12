@@ -1,5 +1,4 @@
 import type { Page, Route } from "@playwright/test";
-import { appelsApiElectron } from "./api-electron-simulee";
 import {
   creerBailActif,
   creerEcheanceLoyer,
@@ -135,7 +134,7 @@ test.describe("401 en cours de session", () => {
     })
   });
 
-  test("retour à l'écran de connexion, jeton purgé, PowerSync déconnecté, aucune donnée affichée", async ({
+  test("retour à l'écran de connexion, jeton purgé, aucune donnée affichée", async ({
     page,
     api,
     suffixe
@@ -156,7 +155,6 @@ test.describe("401 en cours de session", () => {
     await expect(page.getByRole("navigation", { name: "Navigation principale" })).toHaveCount(0);
     expect(await page.evaluate((cle) => localStorage.getItem(cle), CLE_JETON)).toBeNull();
     await expect(page.getByText(logement.nomSci)).toHaveCount(0);
-    await expect.poll(async () => (await appelsApiElectron(page)).map((appel) => appel.canal)).toContain("powersync:disconnect");
   });
 });
 

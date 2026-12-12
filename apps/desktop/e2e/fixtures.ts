@@ -1,15 +1,12 @@
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { expect, request as requestPlaywright, test as base, type APIRequestContext } from "@playwright/test";
-import { MESSAGE_ECHEC_POWERSYNC_SIMULE, simulerApiElectron } from "./api-electron-simulee";
+import { simulerApiElectron } from "./api-electron-simulee";
 import { CLE_JETON, cheminEtatConnexion, URL_BACKEND_E2E, URL_RENDERER_E2E } from "./environnement";
 
-// Erreur console émise par AuthContext.tsx (synchroniserPowerSync) quand
-// window.api.powersync.connect rejette — attendue à chaque chargement d'une
-// page connectée, puisque la simulation rejette toujours. C'est la SEULE
-// erreur tolérée par défaut, et seulement avec le message de la simulation :
-// une autre erreur PowerSync (ex. 500 sur /powersync/credentials) échoue.
-const ERREUR_POWERSYNC_ATTENDUE = `Connexion PowerSync échouée (l'application reste utilisable) : Error: ${MESSAGE_ECHEC_POWERSYNC_SIMULE}`;
+// Aucune erreur console n'est tolérée par défaut (depuis le retrait de
+// PowerSync, 2026-12-12) : seules celles qu'un test déclare par
+// test.use({ erreursConsoleAttendues }) sont acceptées.
 
 export interface ErreurConsoleAttendue {
   /** Texte exact (expression régulière) de la ligne console. */
@@ -26,10 +23,6 @@ export interface ErreurConsoleAttendue {
  */
 export function erreursAttendues(...erreurs: ErreurConsoleAttendue[]): [ErreurConsoleAttendue[], { scope: "test" }] {
   return [erreurs, { scope: "test" }];
-}
-
-function estErreurPowerSyncAttendue(texte: string): boolean {
-  return texte === ERREUR_POWERSYNC_ATTENDUE || texte.startsWith(`${ERREUR_POWERSYNC_ATTENDUE}\n`);
 }
 
 interface Options {
@@ -76,7 +69,6 @@ export const test = base.extend<Options & Fixtures>({
       page.on("console", (message) => {
         if (message.type() !== "error") return;
         const texte = message.text();
-        if (estErreurPowerSyncAttendue(texte)) return;
         const url = message.location().url;
         const attendue = erreursConsoleAttendues.some(
           (erreur) => erreur.texte.test(texte) && (erreur.url === undefined || erreur.url.test(url))

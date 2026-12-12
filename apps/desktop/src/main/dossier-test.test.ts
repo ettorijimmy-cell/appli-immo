@@ -69,6 +69,6 @@ describe("dossierUserDataDeTest", () => {
 
   it("refus 6 : dossier absent ou non vide", () => {
     expect(() => dossierUserDataDeTest(entree({ contenuDossier: null }))).toThrow(/absent/);
-    expect(() => dossierUserDataDeTest(entree({ contenuDossier: ["powersync.db"] }))).toThrow(/pas vide/);
+    expect(() => dossierUserDataDeTest(entree({ contenuDossier: ["Local Storage"]}))).toThrow(/pas vide/);
   });
 });

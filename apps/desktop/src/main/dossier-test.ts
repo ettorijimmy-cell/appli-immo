@@ -4,9 +4,8 @@ import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 // 2026-12-04, 17 h 13). Lancé par scripts/test-e2e-desktop-electron-clean.mjs,
 // Electron reçoit BRIKY_E2E_USER_DATA_DIR : un dossier vide, créé par le
 // lanceur sous le dossier temporaire du système, que main/index.ts utilise
-// à la place de %APPDATA%\Briky (base locale PowerSync, clé chiffrée,
-// profil Chromium) et sous lequel il place aussi le dossier temporaire des
-// .docx. Sans la variable, rien ne change.
+// à la place de %APPDATA%\Briky (profil Chromium) et sous lequel il place
+// aussi le dossier temporaire des .docx. Sans la variable, rien ne change.
 //
 // Fonction pure (aucun accès disque : le contenu du dossier est lu par
 // l'appelant), testée dans dossier-test.test.ts. Le moindre doute lève une

@@ -1,14 +1,7 @@
-import { readFileSync } from "node:fs";
-import { builtinModules } from "node:module";
 import { resolve } from "path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import type { Plugin } from "vite";
-
-const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as {
-  dependencies?: Record<string, string>;
-};
-const runtimeDependencyNames = Object.keys(pkg.dependencies ?? {});
 
 // Repli utilisable UNIQUEMENT en dev (voir garde-fou ci-dessous) — jamais
 // silencieusement actif dans un build de production.
@@ -101,62 +94,12 @@ function cspPlugin(): Plugin {
 }
 
 export default defineConfig({
+  // Une seule entrée (src/main/index.ts, mode « lib » par défaut
+  // d'electron-vite : format cjs, "electron" et modules Node externes).
+  // L'entrée séparée du worker PowerSync et la liste externe écrite à la
+  // main ont été retirées avec PowerSync (2026-12-12, voir
+  // docs/integrations.md, « PowerSync — retiré »).
   main: {
-    // Entrée séparée pour le worker PowerSync (database.worker.ts) : ne
-    // doit jamais être inlinée dans index.js, chargée dynamiquement au
-    // runtime via new Worker(...) — voir src/main/powersync/index.ts.
-    // Sortie à plat (out/main/powersync-worker.js), pas de sous-dossier,
-    // pour un chemin __dirname simple côté appelant.
-    build: {
-      rollupOptions: {
-        input: {
-          index: resolve("src/main/index.ts"),
-          "powersync-worker": resolve("src/main/powersync/database.worker.ts")
-        },
-        // Déclarer plusieurs entrées désactive le mode "lib" mono-entrée
-        // qu'electron-vite utilise pour déduire ses réglages par défaut —
-        // format de sortie ET externalisation de "electron"/des modules
-        // Node natifs (distincte d'externalizeDepsPlugin, qui ne lit que
-        // "dependencies" du package.json — "electron" y est en
-        // devDependency). Sans ceci, tout se retrouve embarqué dans le
-        // bundle (vérifié par un vrai build : index.js passait de 5,6 Ko à
-        // plus de 1 Mo, avec electron.exe lui-même tentant de se
-        // "retélécharger" au lancement).
-        //
-        // Liste construite ici à la main plutôt que de compter sur la
-        // fusion Vite avec le tableau externalisé par externalizeDepsPlugin
-        // (plugins ci-dessous) : vérifié par un vrai build que ce tableau
-        // REMPLACE celui du plugin plutôt que de s'y ajouter (@powersync/node
-        // et better-sqlite3-multiple-ciphers se retrouvaient embarqués tant
-        // que cette liste ne les incluait pas explicitement).
-        //
-        // "@powersync/node/worker.js" doit être listé séparément de
-        // "@powersync/node" (déjà couvert par runtimeDependencyNames) :
-        // Rollup compare les entrées de external par égalité de chaîne
-        // exacte, jamais par préfixe. Sans cette entrée, ce sous-chemin
-        // était embarqué dans powersync-worker.js (20,9 Ko, 73 modules,
-        // code interne du SDK inclus) au lieu de rester un require()
-        // externe — et le import.meta.url interne du SDK
-        // (node_modules/@powersync/node/lib/db/SqliteWorker.js, utilisé
-        // pour localiser le binaire natif powersync_x64.dll) se
-        // retrouvait alors relatif à NOTRE fichier de sortie plutôt qu'au
-        // vrai node_modules, avec pour conséquence "Le module spécifié
-        // est introuvable" au chargement de l'extension. Avec cette
-        // entrée : powersync-worker.js redescend à 1,98 Ko (9 modules),
-        // testé et confirmé (powersync_rs_version() répond correctement).
-        external: [
-          "electron",
-          ...builtinModules,
-          ...builtinModules.map((mod) => `node:${mod}`),
-          ...runtimeDependencyNames,
-          "@powersync/node/worker.js"
-        ],
-        output: {
-          format: "cjs",
-          entryFileNames: "[name].js"
-        }
-      }
-    },
     plugins: [externalizeDepsPlugin()]
   },
   preload: {

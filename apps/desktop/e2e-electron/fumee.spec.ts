@@ -20,18 +20,10 @@ function lire(nom: string): string {
 
 // Lignes du processus principal (stdout et stderr d'Electron) tolérées.
 // Toute autre ligne qui ressemble à une erreur fait échouer le test : la
-// liste est explicite, jamais « toute erreur PowerSync ».
-const LIGNE_ECHEC_POWERSYNC = "[PowerSync]: Sync error [TypeError: fetch failed] {";
+// liste est explicite.
 const LIGNES_PRINCIPAL_TOLEREES: RegExp[] = [
   // Sonde écrite par le test lui-même (contrôle de la lecture de la sortie).
-  /^\[e2e\] sonde de la sortie du processus principal$/,
-  // Échec ATTENDU de la synchronisation PowerSync : le backend de test émet
-  // un jeton vers http://127.0.0.1:9 (serveur-backend-e2e.ts), port que
-  // fetch refuse (« bad port »). Le SDK journalise l'erreur et réessaie en
-  // arrière-plan, sans bloquer l'application (constaté le 2026-12-04).
-  /^\[PowerSync\]: Sync error \[TypeError: fetch failed\] \{$/,
-  /^\s+\[cause\]: Error: bad port$/,
-  /^\s+at makeNetworkError \(node:internal\/deps\/undici\/undici:\d+:\d+\)$/
+  /^\[e2e\] sonde de la sortie du processus principal$/
 ];
 
 // Erreurs console du renderer tolérées : même règle.
@@ -68,7 +60,7 @@ function instantane(dossier: string): string[] {
   return lignes.sort();
 }
 
-test("essai Electron : userData de test, vrai preload, connexion, Finances, PowerSync en échec sans blocage, %APPDATA%\\Briky intact", async () => {
+test("essai Electron : userData de test, vrai preload, connexion, Finances, aucun fichier ni appel PowerSync, %APPDATA%\\Briky intact", async () => {
   const dossierTest = lire("BRIKY_E2E_USER_DATA_DIR");
   const dossierBuild = lire("E2E_ELECTRON_BUILD");
   const appdataBriky = join(lire("APPDATA"), "Briky");
@@ -90,6 +82,7 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
   const lignesPrincipal: string[] = [];
   const erreursRenderer: string[] = [];
   const requetesBloquees: string[] = [];
+  const requetesPowerSync: string[] = [];
   let application: ElectronApplication | null = null;
   try {
     application = await electron.launch({ args: [join(dossierBuild, "main", "index.js")], env });
@@ -145,6 +138,9 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
     // échouer le test.
     await fenetre.context().route("**/*", async (route) => {
       const url = route.request().url();
+      if (url.startsWith(`${URL_BACKEND_E2E}/powersync`)) {
+        requetesPowerSync.push(url);
+      }
       if (url.startsWith("file://") || url.startsWith(`${URL_BACKEND_E2E}/`) || url.startsWith("devtools://")) {
         await route.continue();
         return;
@@ -155,17 +151,20 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
 
     // 2. Renderer buildé et VRAI preload (pas la simulation des parcours).
     expect(fenetre.url()).toMatch(/^file:\/\//);
+    // Le vrai preload expose shell et documents, plus rien pour PowerSync
+    // (retiré le 2026-12-12).
     const pont = await fenetre.evaluate(() => {
       const fenetreApp = window as unknown as {
-        api?: { powersync?: { connect?: unknown } };
+        api?: Record<string, unknown> & { shell?: { openExternal?: unknown } };
         __appelsApiElectron?: unknown;
       };
       return {
-        connect: typeof fenetreApp.api?.powersync?.connect,
+        cles: Object.keys(fenetreApp.api ?? {}).sort(),
+        openExternal: typeof fenetreApp.api?.shell?.openExternal,
         simulation: fenetreApp.__appelsApiElectron !== undefined
       };
     });
-    expect(pont).toEqual({ connect: "function", simulation: false });
+    expect(pont).toEqual({ cles: ["documents", "shell"], openExternal: "function", simulation: false });
 
     // 3. Connexion par l'écran.
     await fenetre.getByLabel("Email").fill(email);
@@ -174,18 +173,7 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
     await expect(fenetre.getByRole("heading", { level: 1, name: "Tableau de bord" })).toBeVisible();
     expect(await fenetre.evaluate((cle) => localStorage.getItem(cle), CLE_JETON)).not.toBeNull();
 
-    // 4. PowerSync : la connexion vise une adresse injoignable ; la base
-    // locale chiffrée et sa clé sont créées dans le dossier de test.
-    await expect
-      .poll(() => ["powersync-key.enc", "powersync.db"].filter((nom) => existsSync(join(dossierTest, nom))), {
-        timeout: 30_000
-      })
-      .toEqual(["powersync-key.enc", "powersync.db"]);
-    // La synchronisation a été tentée par le vrai processus principal, et
-    // elle échoue (adresse injoignable).
-    await expect.poll(() => lignesPrincipal, { timeout: 30_000 }).toContain(LIGNE_ECHEC_POWERSYNC);
-
-    // 5. L'application reste utilisable : Finances (onglet Comptabilité par
+    // 4. L'application est utilisable : Finances (onglet Comptabilité par
     // défaut), puis la liste des paiements (Transactions).
     const sidebar = fenetre.getByRole("navigation", { name: "Navigation principale" });
     await sidebar.getByRole("link", { name: "Finances" }).click();
@@ -193,7 +181,7 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
     await fenetre.getByRole("button", { name: "Transactions", exact: true }).click();
     await expect(fenetre.getByRole("heading", { level: 1, name: "Finances" })).toBeVisible();
 
-    // 6. Déconnexion, puis fermeture propre.
+    // 5. Déconnexion, puis fermeture propre.
     await fenetre.getByRole("button", { name: "Se déconnecter" }).click();
     await expect(fenetre.getByRole("button", { name: "Se connecter" })).toBeVisible();
     await application.close();
@@ -204,6 +192,14 @@ test("essai Electron : userData de test, vrai preload, connexion, Finances, Powe
       await application.close();
     }
   }
+
+  // 6. PowerSync retiré : après une session complète (connexion, écrans,
+  // déconnexion, fermeture), aucun fichier powersync* n'a été créé dans le
+  // userData de test, à aucun niveau, et aucune demande de jeton n'est
+  // partie vers le backend.
+  const fichiersPowerSync = instantane(dossierTest).filter((ligne) => /(^|[\\/ ])powersync/i.test(ligne));
+  expect(fichiersPowerSync, "fichiers powersync* créés dans le userData de test").toEqual([]);
+  expect(requetesPowerSync, "demandes de jeton PowerSync").toEqual([]);
 
   // 7. %APPDATA%\Briky intact (lecture seule).
   expect(instantane(appdataBriky), "%APPDATA%\\Briky modifié pendant l'essai").toEqual(avant);

@@ -4,11 +4,10 @@ packages:
 allowBuilds:
   '@swc/core': true
   argon2: true
-  # Peer optionnel déclaré par @powersync/node — jamais réellement utilisé
-  # ici : remplacé par better-sqlite3-multiple-ciphers via loadBetterSqlite3
-  # dans database.worker.ts (chiffrement local, voir docs/backlog.md).
+  # Pair optionnel de drizzle-orm (packages/db, apps/backend), résolu dans
+  # le lockfile mais jamais utilisé : Postgres seulement (driver postgres).
+  # Aucune compilation native nécessaire.
   better-sqlite3: false
-  better-sqlite3-multiple-ciphers: true
   # Dépendance d'electron-builder pour la cible Squirrel.Windows —
   # jamais utilisée ici, target Windows configuré exclusivement en NSIS
   # (apps/desktop/electron-builder.yml). Script d'installation natif non

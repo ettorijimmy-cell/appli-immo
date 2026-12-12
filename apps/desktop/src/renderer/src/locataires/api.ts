@@ -646,7 +646,7 @@ export async function genererActeCautionnement(garantId: string): Promise<void> 
 
 // Suivi d'une caution personne physique (chantier garants, commit 6) :
 // remise d'un exemplaire du bail (loi n° 89-462, art. 22-1) et fin
-// d'engagement. Hors PowerSync, lus en REST (garant_remise_bail).
+// d'engagement. Lus en REST (garant_remise_bail).
 export interface DeclarationRemiseBail {
   id: string;
   dateRemise: string;
