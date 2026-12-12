@@ -13,11 +13,14 @@ import {
 import { TOKEN_STORAGE_KEY } from "../auth/auth-events";
 import { utilisateurDepuisJeton } from "../auth/jeton";
 import { BrouillonLocal } from "../brouillon/brouillon-local";
+import { contexteGarde, garderContexte, type DonneesContexte } from "../brouillon/contexte-local";
 import { demanderStockagePersistant } from "../brouillon/espace-stockage";
-import { stockageIndexedDb } from "../brouillon/stockage-indexeddb";
+import { classerEchec } from "../brouillon/file-envoi";
+import { contextesIndexedDb, stockageIndexedDb } from "../brouillon/stockage-indexeddb";
 import { EtatDesLieuxStepper } from "../etat-des-lieux/EtatDesLieuxStepper";
 import { RemiseEtatDesLieuxPanel } from "../etat-des-lieux/RemiseEtatDesLieuxPanel";
 import { ApiError } from "../lib/authenticated-fetch";
+import { useEnLigne } from "../lib/use-en-ligne";
 
 function BoutonsRemise({
   etatDesLieux,
@@ -26,6 +29,8 @@ function BoutonsRemise({
   etatDesLieux: EtatDesLieuxComplet;
   onOuvrir: (phase: PhaseEtatDesLieux) => void;
 }): React.JSX.Element | null {
+  // L'envoi au locataire exige du réseau (décision du 2026-12-12).
+  const enLigne = useEnLigne();
   // Famille B : on n'envoie que le PDF d'une phase signée numériquement.
   const signees = phasesDepuisEtatDesLieux(etatDesLieux);
   const phases: { phase: PhaseEtatDesLieux; libelle: string }[] = [
@@ -42,11 +47,13 @@ function BoutonsRemise({
           key={phase}
           type="button"
           onClick={() => onOuvrir(phase)}
-          className="w-full rounded-md border border-indigo-700 py-3 text-base font-medium text-indigo-700"
+          disabled={!enLigne}
+          className="w-full rounded-md border border-indigo-700 py-3 text-base font-medium text-indigo-700 disabled:opacity-40"
         >
           Envoyer l'état des lieux {libelle}
         </button>
       ))}
+      {!enLigne && <p className="text-sm text-slate-500">Envoi au locataire impossible sans réseau.</p>}
     </div>
   );
 }
@@ -89,6 +96,10 @@ export function EtatDesLieuxPage(): React.JSX.Element {
   const [confirmationCreation, setConfirmationCreation] = useState(false);
   const [termine, setTermine] = useState(false);
   const [phaseRemise, setPhaseRemise] = useState<PhaseEtatDesLieux | null>(null);
+  // Faux : données ouvertes depuis la copie gardée sur le téléphone, faute
+  // de réseau ; elles ne sont pas celles du serveur à cet instant.
+  const [donneesFraiches, setDonneesFraiches] = useState(true);
+  const [copieLueLe, setCopieLueLe] = useState<string | null>(null);
 
   const charger = useCallback(async () => {
     if (!bailId) {
@@ -97,11 +108,25 @@ export function EtatDesLieuxPage(): React.JSX.Element {
     const bailData = await getBail(bailId);
     const appartementData = await getAppartement(bailData.appartementId);
     const edl = await getEtatDesLieuxParBail(bailId);
+    const catalogueData = edl && bailData.typeBail === "meuble" ? await getCatalogueInventaire() : null;
     setBail(bailData);
     setAppartement(appartementData);
     setEtatDesLieux(edl);
-    if (edl && bailData.typeBail === "meuble") {
-      setCatalogue(await getCatalogueInventaire());
+    if (catalogueData) {
+      setCatalogue(catalogueData);
+    }
+    setDonneesFraiches(true);
+    setCopieLueLe(null);
+    // Copie pour une ouverture sans réseau (une écriture locale en échec
+    // n'empêche jamais de travailler avec du réseau).
+    const utilisateurId = utilisateurDepuisJeton(localStorage.getItem(TOKEN_STORAGE_KEY));
+    if (utilisateurId) {
+      void garderContexte(contextesIndexedDb, utilisateurId, {
+        bail: bailData,
+        appartement: appartementData,
+        etatDesLieux: edl,
+        catalogue: catalogueData ?? []
+      }).catch(() => undefined);
     }
     return edl;
   }, [bailId]);
@@ -109,9 +134,49 @@ export function EtatDesLieuxPage(): React.JSX.Element {
   useEffect(() => {
     setIsLoading(true);
     charger()
-      .catch(() => setError("Impossible de charger l'état des lieux"))
+      .catch(async (err: unknown) => {
+        // Sans réseau : la copie gardée lors de la dernière ouverture avec
+        // du réseau, s'il y en a une (décision 9).
+        const copie = classerEchec(err) === "reseau" && bailId ? await copieLocale(bailId) : null;
+        if (!copie) {
+          setError(
+            classerEchec(err) === "reseau"
+              ? "Pas de réseau. Cet état des lieux n'a pas encore été ouvert sur ce téléphone pour ce compte : ouvrez-le une fois avec du réseau avant la visite."
+              : "Impossible de charger l'état des lieux"
+          );
+          return;
+        }
+        setBail(copie.bail);
+        setAppartement(copie.appartement);
+        setEtatDesLieux(copie.etatDesLieux);
+        setCatalogue(copie.catalogue);
+        setDonneesFraiches(false);
+        setCopieLueLe(copie.luLe);
+      })
       .finally(() => setIsLoading(false));
-  }, [charger]);
+  }, [charger, bailId]);
+
+  // Ouvert depuis la copie : relire le serveur au retour du réseau, au
+  // retour au premier plan et toutes les 30 s (le téléphone peut se croire
+  // en ligne sans joindre le serveur : aucun événement « online » alors).
+  useEffect(() => {
+    if (donneesFraiches) {
+      return;
+    }
+    const relire = (): void => {
+      if (document.visibilityState !== "hidden") {
+        charger().catch(() => undefined);
+      }
+    };
+    const minuterie = window.setInterval(relire, 30_000);
+    window.addEventListener("online", relire);
+    document.addEventListener("visibilitychange", relire);
+    return () => {
+      window.clearInterval(minuterie);
+      window.removeEventListener("online", relire);
+      document.removeEventListener("visibilitychange", relire);
+    };
+  }, [donneesFraiches, charger]);
 
   // Brouillon local de cet état des lieux pour le compte connecté, ouvert
   // avant de monter le parcours (qui reprend à l'étape et avec la saisie
@@ -141,12 +206,25 @@ export function EtatDesLieuxPage(): React.JSX.Element {
       return;
     }
     setError(null);
+    // Décision 9 : jamais de création sans réseau.
+    const sansReseau =
+      "Pas de réseau : un état des lieux se crée avec du réseau. Créez-le et ouvrez-le une fois avec du réseau avant la visite.";
+    if (navigator.onLine === false) {
+      setError(sansReseau);
+      return;
+    }
     setIsCreating(true);
     try {
       await createEtatDesLieux(bailId);
       await charger();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Impossible de créer l'état des lieux");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : classerEchec(err) === "reseau"
+            ? sansReseau
+            : "Impossible de créer l'état des lieux"
+      );
     } finally {
       setIsCreating(false);
     }
@@ -286,8 +364,20 @@ export function EtatDesLieuxPage(): React.JSX.Element {
         <div className="mx-auto max-w-md px-4 pt-4 empty:hidden">
           <ExplicationEntreePapier etatDesLieux={etatDesLieux} />
         </div>
+        {!donneesFraiches && (
+          <p
+            data-testid="donnees-hors-reseau"
+            role="status"
+            className="mx-auto mt-4 max-w-md rounded-md border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-700"
+          >
+            Sans réseau : données gardées sur ce téléphone
+            {copieLueLe ? ` (lues le ${new Date(copieLueLe).toLocaleString("fr-FR")})` : ""}. La saisie est gardée et
+            partira au retour du réseau.
+          </p>
+        )}
         <BoutonsRemise etatDesLieux={etatDesLieux} onOuvrir={setPhaseRemise} />
         <EtatDesLieuxStepper
+          donneesFraiches={donneesFraiches}
           etatDesLieux={etatDesLieux}
           appartement={appartement}
           typeBail={bail.typeBail}
@@ -299,6 +389,20 @@ export function EtatDesLieuxPage(): React.JSX.Element {
       </div>
     </>
   );
+}
+
+// Copie gardée pour le compte connecté et ce bail ; null sans compte
+// identifiable, sans copie, ou si le stockage du téléphone est illisible.
+async function copieLocale(bailId: string): Promise<(DonneesContexte & { luLe: string }) | null> {
+  const utilisateurId = utilisateurDepuisJeton(localStorage.getItem(TOKEN_STORAGE_KEY));
+  if (!utilisateurId) {
+    return null;
+  }
+  try {
+    return await contexteGarde(contextesIndexedDb, utilisateurId, bailId);
+  } catch {
+    return null;
+  }
 }
 
 // null sans compte identifiable dans le jeton, ou si le téléphone ne permet

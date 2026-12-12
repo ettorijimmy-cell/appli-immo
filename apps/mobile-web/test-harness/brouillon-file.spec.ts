@@ -1,6 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { boutonEtat, brouillonsEnregistres, connecter, SELECTIONNE, simulerBackend } from "./outils-brouillon";
+import {
+  boutonEtat,
+  brouillonsEnregistres,
+  connecter,
+  SELECTIONNE,
+  signerLesDeuxCartes,
+  simulerBackend
+} from "./outils-brouillon";
 
 // File d'envoi du brouillon local (chantier B, commit 2) : sans réseau, une
 // étape est gardée dans le téléphone et le parcours avance ; au retour du
@@ -20,33 +27,6 @@ async function suivant(page: Page, etapeAttendue: string): Promise<void> {
 
 async function retourDuReseau(page: Page): Promise<void> {
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-}
-
-// Tracé au doigt réel (CDP), même méthode que signature.spec.ts : coche
-// « Lu et approuvé » puis signe chaque carte.
-async function signerLesDeuxCartes(page: Page): Promise<void> {
-  const client = await page.context().newCDPSession(page);
-  const cases = page.getByRole("checkbox");
-  await cases.nth(0).check();
-  await cases.nth(1).check();
-  for (const rang of [0, 1]) {
-    const zone = page.getByRole("img", { name: "Zone de signature" }).nth(rang);
-    await zone.scrollIntoViewIfNeeded();
-    const boite = await zone.boundingBox();
-    if (!boite) {
-      throw new Error("Zone de signature introuvable");
-    }
-    const points = Array.from({ length: 11 }, (_, i) => ({
-      x: boite.x + (boite.width * i) / 10,
-      y: boite.y + boite.height * 0.3 + boite.height * 0.4 * Math.sin(i)
-    }));
-    const [premier, ...reste] = points;
-    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [premier ?? { x: 0, y: 0 }] });
-    for (const p of reste) {
-      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] });
-    }
-    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  }
 }
 
 test("file : réseau coupé, l'étape est gardée sur le téléphone, le parcours avance et le bandeau le dit", async ({ page }) => {

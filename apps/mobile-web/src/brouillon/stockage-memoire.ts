@@ -1,12 +1,26 @@
 import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import type { StockageBrouillons } from "./brouillon-local";
+import type { ContexteEtatDesLieux, StockageContextes } from "./contexte-local";
 
 // Stockage en mémoire pour les tests unitaires (le vrai : IndexedDB,
 // stockage-indexeddb.ts, vérifié par les tests navigateur). Copie chaque
 // valeur comme le ferait IndexedDB (jamais de référence partagée).
-export class StockageMemoire implements StockageBrouillons {
+export class StockageMemoire implements StockageBrouillons, StockageContextes {
   readonly contenu = new Map<string, unknown>();
   readonly photos = new Map<string, PhotoEnAttente>();
+  readonly contextes = new Map<string, unknown>();
+
+  async lireContexte(cle: string): Promise<unknown> {
+    return structuredClone(this.contextes.get(cle) ?? null);
+  }
+
+  async ecrireContexte(contexte: ContexteEtatDesLieux): Promise<void> {
+    this.contextes.set(contexte.cle, structuredClone(contexte));
+  }
+
+  async effacerContexte(cle: string): Promise<void> {
+    this.contextes.delete(cle);
+  }
   ecritures = 0;
   echecEcriture = false;
   echecPhoto = false;

@@ -58,6 +58,50 @@ describe("conflits entre le téléphone et le serveur", () => {
     });
   });
 
+  describe("saisie d'une phase dépassée (entrée signée ailleurs entre-temps)", () => {
+    it("saisie de l'entrée jamais envoyée, on est passé à la sortie : signalée, jamais effacée en silence", async () => {
+      const { brouillon } = await ouvrir();
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { v: 1 }, "v1");
+      brouillon.rapprocher(serveur({ "piece-sejour-": "v1" }), "sortie");
+      expect(brouillon.conflits).toEqual([
+        { cleEtape: "piece-sejour-", titre: "Titre piece-sejour-", empreinteServeur: "v1", phaseDepassee: "entree" }
+      ]);
+      expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ v: 1 });
+    });
+
+    it("l'abandon, choisi par l'utilisateur, retire la saisie et efface le brouillon", async () => {
+      const { brouillon, stockage } = await ouvrir();
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { v: 1 }, "v1");
+      brouillon.rapprocher(serveur({ "piece-sejour-": "v1" }), "sortie");
+      brouillon.reprendreVersionServeur("piece-sejour-");
+      expect(brouillon.conflits).toEqual([]);
+      await brouillon.attendreEcritures();
+      expect(stockage.contenu.size).toBe(0);
+    });
+
+    it("saisie de la phase en cours : rien à signaler", async () => {
+      const { brouillon } = await ouvrir();
+      brouillon.enregistrerSaisie("piece-sejour-", "sortie", { v: 1 }, "v1");
+      brouillon.rapprocher(serveur({ "piece-sejour-": "v1" }), "sortie");
+      expect(brouillon.conflits).toEqual([]);
+    });
+
+    it("saisie de l'entrée encore en file : c'est le serveur qui tranche à l'envoi (refus, abandon possible)", async () => {
+      const { brouillon } = await ouvrir();
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { v: 1 }, "v1");
+      brouillon.mettreEnFile({ cleEtape: "piece-sejour-", titre: "Séjour", ordre: 1, chemin: "/s", corps: {} });
+      brouillon.rapprocher(serveur({ "piece-sejour-": "v1" }), "sortie");
+      expect(brouillon.conflits).toEqual([]);
+    });
+
+    it("sans phase donnée (données non relues), rien n'est signalé", async () => {
+      const { brouillon } = await ouvrir();
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { v: 1 }, "v1");
+      brouillon.rapprocher(serveur({ "piece-sejour-": "v1" }));
+      expect(brouillon.conflits).toEqual([]);
+    });
+  });
+
   it("serveur inchangé depuis la saisie : aucun conflit", async () => {
     const { brouillon } = await ouvrir();
     brouillon.enregistrerSaisie("piece-sejour-", "entree", { v: 1 }, "v1");

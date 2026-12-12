@@ -199,7 +199,10 @@ export class BrouillonLocal {
   // - une base différente de l'empreinte actuelle : l'étape a été modifiée
   //   ailleurs depuis, conflit (décision 13, jamais d'écrasement
   //   silencieux).
-  rapprocher(serveur: ReadonlyMap<string, { empreinte: string; titre: string }>): void {
+  // modeActuel (phase lue sur le serveur) : une saisie d'une autre phase,
+  // jamais mise en file, ne peut plus partir ; elle est signalée, jamais
+  // effacée sans le choix de l'utilisateur.
+  rapprocher(serveur: ReadonlyMap<string, { empreinte: string; titre: string }>, modeActuel?: ModeSaisie): void {
     if (!this.courant) {
       return;
     }
@@ -217,7 +220,13 @@ export class BrouillonLocal {
     const conflits: Record<string, Conflit> = { ...this.courant.conflits };
     for (const [cle, actuel] of serveur) {
       const base = saisies[cle]?.base ?? envois[cle]?.base ?? null;
-      if (base !== null && base !== actuel.empreinte && conflits[cle] === undefined) {
+      if (conflits[cle] !== undefined) {
+        continue;
+      }
+      const saisie = saisies[cle];
+      if (modeActuel !== undefined && saisie && saisie.mode !== modeActuel && envois[cle] === undefined) {
+        conflits[cle] = { cleEtape: cle, titre: actuel.titre, empreinteServeur: actuel.empreinte, phaseDepassee: saisie.mode };
+      } else if (base !== null && base !== actuel.empreinte) {
         conflits[cle] = { cleEtape: cle, titre: actuel.titre, empreinteServeur: actuel.empreinte };
       }
     }

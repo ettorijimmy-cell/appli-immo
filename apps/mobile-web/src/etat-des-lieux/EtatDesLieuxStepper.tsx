@@ -18,6 +18,7 @@ import { useFileEnvoi } from "../brouillon/use-file-envoi";
 import { ApiError } from "../lib/authenticated-fetch";
 import { BandeauEnvoi, libelleAttente } from "./BandeauEnvoi";
 import { ChoixConflits } from "./ChoixConflits";
+import { useEnLigne } from "../lib/use-en-ligne";
 import { ChampsEntreeVidesAvertissement } from "./ChampsEntreeVidesAvertissement";
 import { ClesStepScreen } from "./ClesStepScreen";
 import { CompteursStepScreen } from "./CompteursStepScreen";
@@ -45,6 +46,24 @@ function cleEtape(etape: Etape): string {
   return `${etape.type}-${etape.numero ?? ""}`;
 }
 
+// Observations relues du brouillon (valeur non typée du téléphone).
+function observationsDepuis(valeur: unknown): BrouillonObservations | null {
+  if (typeof valeur !== "object" || valeur === null) {
+    return null;
+  }
+  const { observationsBailleur, reservesLocataire } = valeur as Record<string, unknown>;
+  return typeof observationsBailleur === "string" && typeof reservesLocataire === "string"
+    ? { observationsBailleur, reservesLocataire }
+    : null;
+}
+
+// Une entrée établie sur papier ne se signe jamais sur le téléphone : le
+// parcours va toujours à la sortie, même si le statut n'était pas encore
+// à jour.
+function modeDe(etatDesLieux: EtatDesLieuxComplet): "entree" | "sortie" {
+  return etatDesLieux.statut === "entree_terminee" || (etatDesLieux.entreePapier ?? null) !== null ? "sortie" : "entree";
+}
+
 // Le vrai outil de capture (parcours pas-à-pas, décisions actées) :
 // - une étape à la fois, jamais un long formulaire qui scrolle
 // - indicateur de progression global ("Entrée 1/N")
@@ -65,7 +84,8 @@ export function EtatDesLieuxStepper({
   catalogue,
   onSubmitted,
   onTermine,
-  brouillon
+  brouillon,
+  donneesFraiches = true
 }: {
   etatDesLieux: EtatDesLieuxComplet;
   appartement: Appartement;
@@ -77,13 +97,14 @@ export function EtatDesLieuxStepper({
   // identifiable ou sans stockage disponible, le parcours marche alors
   // exactement comme avant.
   brouillon: BrouillonLocal | null;
+  // Faux : etatDesLieux vient de la copie gardée sur le téléphone (ouvert
+  // sans réseau), pas d'une lecture du serveur. Jamais de rapprochement ni
+  // de signature sur ces données.
+  donneesFraiches?: boolean;
 }): React.JSX.Element {
   const etapes = construireEtapes(appartement, typeBail);
-  // Une entrée établie sur papier ne se signe jamais sur le téléphone : le
-  // parcours va toujours à la sortie, même si le statut n'était pas encore
-  // à jour.
-  const mode: "entree" | "sortie" =
-    etatDesLieux.statut === "entree_terminee" || (etatDesLieux.entreePapier ?? null) !== null ? "sortie" : "entree";
+  const mode = modeDe(etatDesLieux);
+  const enLigne = useEnLigne();
   // Reprise après fermeture : l'étape où l'on était, si une saisie restait
   // à envoyer ; sinon le début, comme avant.
   const [index, setIndex] = useState(() => brouillon?.indexDeReprise(etapes.length) ?? 0);
@@ -122,7 +143,7 @@ export function EtatDesLieuxStepper({
   // (saisies acceptées oubliées, conflits relevés).
   function appliquerDonneesServeur(fraiches: EtatDesLieuxComplet): void {
     setDonnees(fraiches);
-    brouillon?.rapprocher(empreintesServeur(fraiches));
+    brouillon?.rapprocher(empreintesServeur(fraiches), modeDe(fraiches));
   }
 
   const { etat: etatFile, lancerVidage, reessayer } = useFileEnvoi(
@@ -151,12 +172,17 @@ export function EtatDesLieuxStepper({
     }
   );
 
-  // Les données reçues à l'ouverture viennent d'être lues sur le serveur.
+  // Données lues sur le serveur par la page (ouverture, retour du réseau
+  // après une ouverture depuis la copie du téléphone) : affichées et
+  // rapprochées. Jamais avec la copie : elle peut être plus ancienne que
+  // ce que le serveur a déjà accepté.
   useEffect(() => {
-    brouillon?.rapprocher(empreintesServeur(etatDesLieux));
-    // Une seule fois par brouillon ouvert : les rechargements suivants
-    // passent par appliquerDonneesServeur.
-  }, [brouillon]);
+    if (!donneesFraiches) {
+      return;
+    }
+    setDonnees(etatDesLieux);
+    brouillon?.rapprocher(empreintesServeur(etatDesLieux), modeDe(etatDesLieux));
+  }, [brouillon, etatDesLieux, donneesFraiches]);
 
   useEffect(() => {
     setEtapeEstPrete(true);
@@ -250,6 +276,13 @@ export function EtatDesLieuxStepper({
     }
   }
 
+  // Signature acquise : elle n'est possible que tout envoyé et sans
+  // conflit, il ne reste que des saisies acceptées (dont les observations
+  // de la signature) ; le brouillon est effacé (décision 10).
+  function terminerBrouillon(): void {
+    brouillon?.rapprocher(new Map());
+  }
+
   async function handleSuivant(): Promise<void> {
     setError(null);
     setIsSubmitting(true);
@@ -275,6 +308,7 @@ export function EtatDesLieuxStepper({
       if (index === etapes.length - 1) {
         // La signature est acquise : un rechargement en échec ne doit
         // jamais laisser croire le contraire ni la faire rejouer.
+        terminerBrouillon();
         onTermine(mode);
         return;
       }
@@ -283,6 +317,8 @@ export function EtatDesLieuxStepper({
       setIndex(index + 1);
     } catch (err) {
       if (index === etapes.length - 1 && (await signatureDejaAcquise())) {
+        brouillon?.confirmerEtape(cle);
+        terminerBrouillon();
         onTermine(mode);
         return;
       }
@@ -311,8 +347,11 @@ export function EtatDesLieuxStepper({
 
   // Une signature ne porte que sur ce que le serveur a reçu : jamais tant
   // qu'une étape attend dans le téléphone ou qu'un conflit attend un choix.
+  // Ni sans réseau, ni sur la copie du téléphone (données peut-être plus
+  // anciennes que celles du serveur) : on ne signe que ce que le serveur a.
+  const signatureSansReseau = etape.type === "signature" && (!enLigne || !donneesFraiches);
   const signatureBloquee =
-    etape.type === "signature" && (etatFile.enAttente > 0 || etatFile.conflits.length > 0);
+    etape.type === "signature" && (etatFile.enAttente > 0 || etatFile.conflits.length > 0 || signatureSansReseau);
   // Étape modifiée ailleurs : « Suivant » écraserait la version du serveur
   // sans que l'utilisateur l'ait choisi.
   const etapeEnConflit = etatFile.conflits.some((c) => c.cleEtape === cleEtape(etape));
@@ -381,7 +420,14 @@ export function EtatDesLieuxStepper({
           </div>
         )}
 
-        {signatureBloquee && (
+        {signatureSansReseau && (
+          <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            Signature impossible sans réseau : le document signé doit être établi avec les données du serveur. La
+            saisie est gardée sur ce téléphone ; signez au retour du réseau.
+          </p>
+        )}
+
+        {signatureBloquee && !signatureSansReseau && (
           <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             Signature impossible tant que des étapes attendent d'être envoyées
             {etatFile.enAttente > 0 ? ` (${libelleAttente(etatFile.attente)})` : ""}
@@ -606,9 +652,13 @@ function renderEtape(
           ref={ref}
           etatDesLieuxId={donnees.id}
           mode={mode}
-          brouillonObservations={brouillonObservations.current}
-          onBrouillonObservationsChange={(brouillon) => {
-            brouillonObservations.current = brouillon;
+          // Observations et réserves gardées dans le téléphone (brouillon)
+          // jusqu'à la signature : un rechargement (appareil photo sur
+          // iPhone) ne les perd pas.
+          brouillonObservations={observationsDepuis(persistance?.etatInitial) ?? brouillonObservations.current}
+          onBrouillonObservationsChange={(observations) => {
+            brouillonObservations.current = observations;
+            persistance?.enregistrer(observations);
           }}
           onPretChange={onEtapeEstPreteChange}
           onSubmit={(input) =>

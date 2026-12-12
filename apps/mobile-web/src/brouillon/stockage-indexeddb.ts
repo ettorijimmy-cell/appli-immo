@@ -1,16 +1,20 @@
 import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import type { StockageBrouillons } from "./brouillon-local";
+import type { ContexteEtatDesLieux, StockageContextes } from "./contexte-local";
 
 // IndexedDB plutôt que localStorage : plus de place, et les photos (Blob)
 // y seront gardées aussi. Petite couche maison, sans dépendance.
 export const NOM_BASE_LOCALE = "briky-mobile";
 // 2 (2026-12-12) : magasin « photos » (photos en attente d'envoi, une par
 // enregistrement, rangées par clé de brouillon).
-const VERSION_BASE_LOCALE = 2;
+// 3 (2026-12-12) : magasin « contextes » (copie locale des données
+// d'ouverture d'un état des lieux, contexte-local.ts).
+const VERSION_BASE_LOCALE = 3;
 const MAGASIN_BROUILLONS = "brouillons";
 const MAGASIN_PHOTOS = "photos";
+const MAGASIN_CONTEXTES = "contextes";
 const INDEX_PHOTOS_PAR_CLE = "par_cle";
-type Magasin = typeof MAGASIN_BROUILLONS | typeof MAGASIN_PHOTOS;
+type Magasin = typeof MAGASIN_BROUILLONS | typeof MAGASIN_PHOTOS | typeof MAGASIN_CONTEXTES;
 
 let baseOuverte: Promise<IDBDatabase> | null = null;
 
@@ -32,6 +36,9 @@ function ouvrirBase(): Promise<IDBDatabase> {
       if (!base.objectStoreNames.contains(MAGASIN_PHOTOS)) {
         const photos = base.createObjectStore(MAGASIN_PHOTOS, { keyPath: "identifiantClient" });
         photos.createIndex(INDEX_PHOTOS_PAR_CLE, "cle");
+      }
+      if (!base.objectStoreNames.contains(MAGASIN_CONTEXTES)) {
+        base.createObjectStore(MAGASIN_CONTEXTES, { keyPath: "cle" });
       }
     };
     requete.onsuccess = () => {
@@ -121,5 +128,17 @@ export const stockageIndexedDb: StockageBrouillons = {
   },
   async compterPhotos() {
     return avecMagasin<number>("readonly", (magasin) => magasin.count(), MAGASIN_PHOTOS);
+  }
+};
+
+export const contextesIndexedDb: StockageContextes = {
+  async lireContexte(cle) {
+    return (await avecMagasin<unknown>("readonly", (magasin) => magasin.get(cle), MAGASIN_CONTEXTES)) ?? null;
+  },
+  async ecrireContexte(contexte: ContexteEtatDesLieux) {
+    await avecMagasin("readwrite", (magasin) => magasin.put(contexte), MAGASIN_CONTEXTES);
+  },
+  async effacerContexte(cle) {
+    await avecMagasin("readwrite", (magasin) => magasin.delete(cle), MAGASIN_CONTEXTES);
   }
 };

@@ -3743,7 +3743,7 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   une fermeture ou un rechargement. Changement visible même avec du
   réseau : une saisie non envoyée survit à « Précédent ». Une fiche dont la phase a changé entre-temps
   (entrée signée sur le desktop) n'est pas restituée mais reste gardée
-  (traitement des conflits : commit 4). Une étape acceptée par le
+  (signalée depuis le commit 5, abandon au choix de l'utilisateur). Une étape acceptée par le
   serveur n'est JAMAIS renvoyée depuis sa saisie, même modifiée pendant
   l'envoi : le serveur insérait à chaque envoi une ligne de clé ou
   d'équipement divers envoyée sans id (`upsertEtArchiverParId`), un
@@ -3812,6 +3812,26 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   la dernière lecture n'est pas vue (comme avant le chantier) ; les deux
   relèvent du contrôle « version attendue » côté serveur, ci-dessous.
   Format du brouillon passé à 4.
+- Commit 5 (fait) : sans réseau. Copie locale des données d'ouverture
+  (`contexte-local.ts`, IndexedDB version 3, magasin `contextes`, une
+  fiche par compte et par bail : bail et logement réduits aux champs du
+  parcours, état des lieux, catalogue d'inventaire), écrite à chaque
+  lecture réussie, effacée quand l'état des lieux est complet. Sans
+  réseau, un état des lieux déjà ouvert sur ce téléphone par ce compte
+  s'ouvre depuis cette copie (mention « Sans réseau : données gardées sur
+  ce téléphone (lues le …) ») ; jamais ouvert : message « ouvrez-le une
+  fois avec du réseau avant la visite ». Création sans réseau refusée
+  (décision 9). Données de la copie jamais rapprochées du brouillon
+  (elles peuvent être plus anciennes qu'un envoi accepté) ; relecture du
+  serveur au retour du réseau, au retour au premier plan et toutes les
+  30 s. Signature impossible sans réseau ou sur la copie ; envoi au
+  locataire impossible sans réseau. Observations et réserves de la
+  signature gardées dans le brouillon (un rechargement, l'appareil photo
+  sur iPhone, ne les perd plus) ; brouillon effacé une fois la signature
+  acquise. Saisie d'une phase dépassée (entrée signée ailleurs avant
+  qu'elle parte, jamais mise en file) : signalée sur l'écran de choix,
+  « Abandonner cette saisie ». La copie n'est pas effacée à la
+  déconnexion (rattachée au compte, comme le brouillon, décision 10).
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et

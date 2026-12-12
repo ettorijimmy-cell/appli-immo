@@ -111,3 +111,16 @@ test("création : la confirmation crée l'état des lieux une seule fois et ouvr
   await expect(page.getByText(/\d+\/\d+/).first()).toBeVisible();
   expect(etat.creations).toEqual([{ bailId: "bail-test" }]);
 });
+
+// Décision 9 (2026-12-12) : un état des lieux ne se crée jamais sans
+// réseau ; il s'ouvre une fois avec du réseau avant la visite.
+test("création : impossible sans réseau, rien n'est tenté", async ({ page }) => {
+  const etat = await simulerBackend(page);
+  await page.goto("/test-harness/remise.html");
+  await page.getByRole("button", { name: "Démarrer l'état des lieux" }).click();
+
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Confirmer et démarrer" }).click();
+  await expect(page.getByRole("alert")).toContainText("Pas de réseau : un état des lieux se crée avec du réseau");
+  expect(etat.creations).toEqual([]);
+});

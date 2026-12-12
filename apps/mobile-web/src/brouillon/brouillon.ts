@@ -52,6 +52,9 @@ export interface Conflit {
   cleEtape: string;
   titre: string;
   empreinteServeur: string;
+  // Saisie d'une phase dépassée (l'entrée a été signée ailleurs avant
+  // qu'elle parte) : elle ne peut plus être envoyée, seulement abandonnée.
+  phaseDepassee?: ModeSaisie;
 }
 
 // Envoi d'une étape gardé pour plus tard (réseau absent ou serveur

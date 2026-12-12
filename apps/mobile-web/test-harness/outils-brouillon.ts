@@ -65,6 +65,13 @@ export interface Backend {
   // Réseau coupé (PATCH et rechargements) dès que ce nombre de PATCH a
   // été accepté.
   coupureApres: number | null;
+  // Tout le serveur injoignable, lectures comprises (ouverture sans
+  // réseau ; la page elle-même reste servie par Vite).
+  coupureTotale: boolean;
+  // Champs de l'état des lieux changés « ailleurs » (statut…).
+  etatDesLieux: Record<string, unknown>;
+  // Corps des signatures reçues (signer-entree, signer-sortie).
+  signatures: unknown[];
   // Réponse du prochain PATCH retenue jusqu'à ce que le test la libère.
   retenirProchainPatch: Promise<void> | null;
   // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
@@ -107,6 +114,9 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     prochaineReponse: null,
     coupure: false,
     coupureApres: null,
+    coupureTotale: false,
+    etatDesLieux: {},
+    signatures: [],
     retenirProchainPatch: null,
     cles: [],
     pieces: {},
@@ -121,7 +131,7 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     if (methode === "OPTIONS") {
       return route.fulfill({ status: 204, headers: CORS });
     }
-    if (backend.coupureApres !== null && backend.patchs.length >= backend.coupureApres) {
+    if (backend.coupureTotale || (backend.coupureApres !== null && backend.patchs.length >= backend.coupureApres)) {
       return route.abort("internetdisconnected");
     }
     if (pathname === "/baux/bail-test") {
@@ -150,6 +160,7 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     if (pathname === "/etats-des-lieux" && methode === "GET") {
       return json(route, {
         ...EDL,
+        ...backend.etatDesLieux,
         ...backend.pieces,
         cles: backend.cles.map((l) => ({
           etatDesLieuxId: "edl-1",
@@ -172,6 +183,16 @@ export async function simulerBackend(page: Page): Promise<Backend> {
         entreeSignee: false,
         sortieSignee: false
       });
+    }
+    if (/^\/etats-des-lieux\/edl-1\/envois\/(entree|sortie)\/destinataires$/.test(pathname)) {
+      return json(route, {
+        pdfDisponible: true,
+        destinataires: [{ locataireId: "loc-1", nomAffiche: "Jean Dupont", email: "jean@exemple.fr", dernierEnvoi: null }]
+      });
+    }
+    if (methode === "POST" && /^\/etats-des-lieux\/edl-1\/signer-(entree|sortie)$/.test(pathname)) {
+      backend.signatures.push(requete.postDataJSON());
+      return json(route, { ...EDL, ...backend.etatDesLieux, statut: "entree_terminee", entreeSigneeParTous: true });
     }
     if (methode === "POST" && pathname === "/documents") {
       if (backend.coupure) {
@@ -303,6 +324,62 @@ export async function photosEnregistrees(page: Page): Promise<{ identifiantClien
       };
     });
   }, BASE_LOCALE);
+}
+
+// Copies locales des données d'ouverture (magasin « contextes »), sans
+// jamais créer la base.
+export async function contextesEnregistres(page: Page): Promise<{ cle: string; etatDesLieux: { statut: string } }[]> {
+  return page.evaluate(async (nomBase) => {
+    const bases = await indexedDB.databases();
+    if (!bases.some((b) => b.name === nomBase)) {
+      return [];
+    }
+    return new Promise((resolve, reject) => {
+      const ouverture = indexedDB.open(nomBase);
+      ouverture.onerror = () => reject(ouverture.error);
+      ouverture.onsuccess = () => {
+        const base = ouverture.result;
+        if (!base.objectStoreNames.contains("contextes")) {
+          base.close();
+          resolve([]);
+          return;
+        }
+        const lecture = base.transaction("contextes", "readonly").objectStore("contextes").getAll();
+        lecture.onerror = () => reject(lecture.error);
+        lecture.onsuccess = () => {
+          base.close();
+          resolve(lecture.result);
+        };
+      };
+    });
+  }, BASE_LOCALE);
+}
+
+// Tracé au doigt réel (CDP), même méthode que signature.spec.ts : coche
+// « Lu et approuvé » puis signe chaque carte.
+export async function signerLesDeuxCartes(page: Page): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  const cases = page.getByRole("checkbox");
+  await cases.nth(0).check();
+  await cases.nth(1).check();
+  for (const rang of [0, 1]) {
+    const zone = page.getByRole("img", { name: "Zone de signature" }).nth(rang);
+    await zone.scrollIntoViewIfNeeded();
+    const boite = await zone.boundingBox();
+    if (!boite) {
+      throw new Error("Zone de signature introuvable");
+    }
+    const points = Array.from({ length: 11 }, (_, i) => ({
+      x: boite.x + (boite.width * i) / 10,
+      y: boite.y + boite.height * 0.3 + boite.height * 0.4 * Math.sin(i)
+    }));
+    const [premier, ...reste] = points;
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [premier ?? { x: 0, y: 0 }] });
+    for (const p of reste) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] });
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
 }
 
 export function boutonEtat(page: Page, etat: "M" | "P" | "B" | "TB"): ReturnType<Page["getByRole"]> {

@@ -18,30 +18,47 @@ export function ChoixConflits({
   }
   return (
     <div data-testid="choix-conflits" role="alert" className="mt-2 space-y-2 rounded-md bg-orange-50 p-2 text-sm text-orange-900">
-      {conflits.map((conflit) => (
-        <div key={conflit.cleEtape} className="space-y-1">
-          <p>
-            « {conflit.titre} » a été modifié ailleurs (sur l'ordinateur) depuis votre saisie sur ce téléphone. Rien
-            n'est envoyé tant que vous n'avez pas choisi.
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onGarderMaSaisie(conflit.cleEtape)}
-              className="flex-1 rounded-md border border-orange-300 bg-white py-2 font-medium"
-            >
-              Garder ma saisie du téléphone
-            </button>
+      {conflits.map((conflit) =>
+        conflit.phaseDepassee ? (
+          <div key={conflit.cleEtape} className="space-y-1">
+            <p>
+              « {conflit.titre} » : saisie {conflit.phaseDepassee === "entree" ? "de l'entrée" : "de la sortie"} gardée
+              sur ce téléphone, jamais envoyée ; l'entrée a été signée entre-temps (sur l'ordinateur). Elle ne peut plus
+              être envoyée.
+            </p>
             <button
               type="button"
               onClick={() => onVersionServeur(conflit.cleEtape)}
-              className="flex-1 rounded-md border border-orange-300 bg-white py-2 font-medium"
+              className="w-full rounded-md border border-orange-300 bg-white py-2 font-medium"
             >
-              Reprendre la version enregistrée
+              Abandonner cette saisie
             </button>
           </div>
-        </div>
-      ))}
+        ) : (
+          <div key={conflit.cleEtape} className="space-y-1">
+            <p>
+              « {conflit.titre} » a été modifié ailleurs (sur l'ordinateur) depuis votre saisie sur ce téléphone. Rien
+              n'est envoyé tant que vous n'avez pas choisi.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onGarderMaSaisie(conflit.cleEtape)}
+                className="flex-1 rounded-md border border-orange-300 bg-white py-2 font-medium"
+              >
+                Garder ma saisie du téléphone
+              </button>
+              <button
+                type="button"
+                onClick={() => onVersionServeur(conflit.cleEtape)}
+                className="flex-1 rounded-md border border-orange-300 bg-white py-2 font-medium"
+              >
+                Reprendre la version enregistrée
+              </button>
+            </div>
+          </div>
+        )
+      )}
     </div>
   );
 }
