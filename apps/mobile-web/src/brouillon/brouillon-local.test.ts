@@ -11,6 +11,10 @@ class StockageMemoire implements StockageBrouillons {
     return structuredClone(this.contenu.get(cle) ?? null);
   }
 
+  async lireTous(): Promise<unknown[]> {
+    return [...this.contenu.values()].map((v) => structuredClone(v));
+  }
+
   async ecrire(brouillon: BrouillonEtatDesLieux): Promise<void> {
     this.ecritures++;
     if (this.echecEcriture) {
@@ -94,25 +98,44 @@ describe("BrouillonLocal", () => {
     expect((await ouvrir(stockage)).saisie("piece-entree-", "entree")).toEqual({ valeurs: {} });
   });
 
-  it("confirmation par le serveur : la saisie envoyée est retirée, le brouillon vide est effacé", async () => {
+  it("confirmation par le serveur : la saisie reste restituée jusqu'au rechargement des données, puis est retirée et le brouillon vide effacé", async () => {
     const stockage = new StockageMemoire();
     const brouillon = await ouvrir(stockage);
     brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "TB" } });
     brouillon.confirmerEtape("piece-sejour-");
     await brouillon.attendreEcritures();
+    // Sans données fraîches du serveur (rechargement impossible hors
+    // réseau), l'écran doit encore montrer ce qui a été accepté.
+    expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: { mur: "TB" } });
+    expect(stockage.contenu.has(CLE)).toBe(true);
+
+    brouillon.oublierSaisiesAcceptees();
+    await brouillon.attendreEcritures();
     expect(stockage.contenu.has(CLE)).toBe(false);
     expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
   });
 
-  it("confirmation : une saisie modifiée pendant l'envoi est retirée aussi (jamais renvoyée, pas de doublon)", async () => {
+  it("confirmation : une saisie modifiée pendant l'envoi est oubliée aussi au rechargement (jamais renvoyée seule, pas de doublon)", async () => {
     const stockage = new StockageMemoire();
     const brouillon = await ouvrir(stockage);
     brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "2" }]);
     brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "3" }]);
     brouillon.confirmerEtape("cles-");
+    brouillon.oublierSaisiesAcceptees();
     await brouillon.attendreEcritures();
     expect(brouillon.saisie("cles-", "entree")).toBeUndefined();
     expect(stockage.contenu.has(CLE)).toBe(false);
+  });
+
+  it("une saisie retouchée après sa confirmation n'est plus « acceptée » : le rechargement ne l'oublie pas", async () => {
+    const stockage = new StockageMemoire();
+    const brouillon = await ouvrir(stockage);
+    brouillon.enregistrerSaisie("compteurs-", "entree", { a: "1" });
+    brouillon.confirmerEtape("compteurs-");
+    brouillon.enregistrerSaisie("compteurs-", "entree", { a: "2" });
+    brouillon.oublierSaisiesAcceptees();
+    await brouillon.attendreEcritures();
+    expect((await ouvrir(stockage)).saisie("compteurs-", "entree")).toEqual({ a: "2" });
   });
 
   it("confirmation d'une étape jamais saisie : rien ne change", async () => {
@@ -130,6 +153,7 @@ describe("BrouillonLocal", () => {
     brouillon.enregistrerSaisie("cles-", "entree", [{ nombre: "2" }]);
     brouillon.enregistrerSaisie("compteurs-", "entree", { a: "1" });
     brouillon.confirmerEtape("compteurs-");
+    brouillon.oublierSaisiesAcceptees();
     await brouillon.attendreEcritures();
     const relu = await ouvrir(stockage);
     expect(relu.saisie("cles-", "entree")).toEqual([{ nombre: "2" }]);

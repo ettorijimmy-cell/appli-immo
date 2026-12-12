@@ -86,6 +86,9 @@ export const stockageIndexedDb: StockageBrouillons = {
   async lire(cle) {
     return (await avecMagasin<unknown>("readonly", (magasin) => magasin.get(cle))) ?? null;
   },
+  async lireTous() {
+    return avecMagasin<unknown[]>("readonly", (magasin) => magasin.getAll());
+  },
   async ecrire(brouillon: BrouillonEtatDesLieux) {
     await avecMagasin("readwrite", (magasin) => magasin.put(brouillon));
   },

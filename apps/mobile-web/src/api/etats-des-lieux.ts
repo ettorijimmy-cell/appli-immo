@@ -142,33 +142,45 @@ export function updateEtatDesLieuxHeader(
   return authenticatedFetch<EtatDesLieux>(`/etats-des-lieux/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
-function submitPiece(id: string, segment: string, payload: Record<string, unknown>): Promise<PieceRow> {
-  return authenticatedFetch<PieceRow>(`/etats-des-lieux/${id}/${segment}`, {
-    method: "PATCH",
-    body: JSON.stringify(payload)
-  });
+// Segments des soumissions d'étape (PATCH /etats-des-lieux/:id/<segment>),
+// toutes des upserts de l'étape entière côté serveur : renvoyer la même
+// requête donne le même état (clés et équipements divers : grâce à l'id
+// v7 créé par le téléphone pour chaque nouvelle ligne).
+export type SegmentEtape =
+  | "piece-entree"
+  | "piece-sejour"
+  | "piece-cuisine"
+  | "piece-chambre"
+  | "piece-salle-de-bain"
+  | "piece-wc"
+  | "piece-autre"
+  | "compteurs"
+  | "cles"
+  | "equipements-divers"
+  | "inventaire";
+
+export function cheminEtape(etatDesLieuxId: string, segment: SegmentEtape): string {
+  return `/etats-des-lieux/${etatDesLieuxId}/${segment}`;
 }
 
-export const submitPieceEntree = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-entree", payload);
-export const submitPieceSejour = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-sejour", payload);
-export const submitPieceCuisine = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-cuisine", payload);
-export const submitPieceChambre = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-chambre", payload);
-export const submitPieceSalleDeBain = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-salle-de-bain", payload);
-export const submitPieceWc = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-wc", payload);
-export const submitPieceAutre = (id: string, payload: Record<string, unknown>): Promise<PieceRow> =>
-  submitPiece(id, "piece-autre", payload);
+// Au-delà, l'envoi est abandonné et traité comme une panne réseau (réseau
+// très faible) : l'étape est gardée dans le téléphone et renvoyée plus
+// tard, sans risque puisque la soumission est un upsert.
+export const DELAI_ENVOI_ETAPE_MS = 20_000;
 
-export function submitCompteurs(id: string, payload: Record<string, unknown>): Promise<Compteurs> {
-  return authenticatedFetch<Compteurs>(`/etats-des-lieux/${id}/compteurs`, {
-    method: "PATCH",
-    body: JSON.stringify(payload)
-  });
+// Envoi d'une étape, direct ou différé (file d'envoi du brouillon local).
+export async function envoyerEtape(chemin: string, corps: unknown): Promise<void> {
+  const controleur = new AbortController();
+  const minuteur = setTimeout(() => controleur.abort(), DELAI_ENVOI_ETAPE_MS);
+  try {
+    await authenticatedFetch<unknown>(chemin, {
+      method: "PATCH",
+      body: JSON.stringify(corps),
+      signal: controleur.signal
+    });
+  } finally {
+    clearTimeout(minuteur);
+  }
 }
 
 export interface LigneCleInput {
@@ -200,39 +212,6 @@ export interface LigneInventaireInput {
   etatSortie?: EtatInventaire;
   commentaire?: string;
   commentaireSortie?: string | null;
-}
-
-export function submitCles(
-  id: string,
-  lignes: LigneCleInput[],
-  idsASupprimer: string[] = []
-): Promise<LigneCle[]> {
-  return authenticatedFetch<LigneCle[]>(`/etats-des-lieux/${id}/cles`, {
-    method: "PATCH",
-    body: JSON.stringify({ lignes, idsASupprimer })
-  });
-}
-
-export function submitEquipementsDivers(
-  id: string,
-  lignes: LigneEquipementDiversInput[],
-  idsASupprimer: string[] = []
-): Promise<LigneEquipementDivers[]> {
-  return authenticatedFetch<LigneEquipementDivers[]>(`/etats-des-lieux/${id}/equipements-divers`, {
-    method: "PATCH",
-    body: JSON.stringify({ lignes, idsASupprimer })
-  });
-}
-
-export function submitInventaire(
-  id: string,
-  lignes: LigneInventaireInput[],
-  elementsASupprimer: string[] = []
-): Promise<LigneInventaire[]> {
-  return authenticatedFetch<LigneInventaire[]>(`/etats-des-lieux/${id}/inventaire`, {
-    method: "PATCH",
-    body: JSON.stringify({ lignes, elementsASupprimer })
-  });
 }
 
 export function getCatalogueInventaire(): Promise<ElementInventaireMeuble[]> {

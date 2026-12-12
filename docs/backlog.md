@@ -3738,17 +3738,38 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   base `briky-mobile`, une fiche par compte et par état des lieux). La
   saisie de chaque écran (pièces, compteurs, clés, équipements divers,
   inventaire) y est recopiée à chaque changement et retirée quand le
-  serveur accepte l'étape ; le parcours reprend à l'étape en cours après
+  serveur accepte l'étape (depuis le commit 2 : au rechargement qui
+  suit) ; le parcours reprend à l'étape en cours après
   une fermeture ou un rechargement. Changement visible même avec du
-  réseau : une saisie non envoyée survit à « Précédent ». Pas encore
-  d'envoi différé : sans réseau, « Suivant » bloque toujours sur
-  « Réessayer » (commit 2). Une fiche dont la phase a changé entre-temps
+  réseau : une saisie non envoyée survit à « Précédent ». Une fiche dont la phase a changé entre-temps
   (entrée signée sur le desktop) n'est pas restituée mais reste gardée
   (traitement des conflits : commit 4). Une étape acceptée par le
-  serveur retire TOUJOURS sa saisie du téléphone, même modifiée pendant
-  l'envoi : le serveur insère à chaque envoi une ligne de clé ou
+  serveur n'est JAMAIS renvoyée depuis sa saisie, même modifiée pendant
+  l'envoi : le serveur insérait à chaque envoi une ligne de clé ou
   d'équipement divers envoyée sans id (`upsertEtArchiverParId`), un
-  second envoi créerait des doublons dans le document.
+  second envoi aurait créé des doublons dans le document (corrigé
+  depuis par l'option A, ci-dessous).
+- Commit 2 (fait) : file d'envoi (`file-envoi.ts`, `use-file-envoi.ts`).
+  Avec un brouillon, une étape qui ne peut pas partir faute de réseau
+  (pas de réseau, délai de 20 s dépassé, 5xx, 408, 429) est gardée dans
+  le téléphone et le parcours avance ; une étape suivante se range
+  derrière les étapes en attente, pour que le serveur les reçoive dans
+  l'ordre du parcours. La file part, une étape à la fois, à l'ouverture,
+  au retour du réseau, au retour au premier plan et toutes les 30 s ;
+  seule la dernière version d'une étape part. Bandeau sous la barre de
+  progression : « Enregistré sur le téléphone, en attente d'envoi :
+  N étape(s) », « Envoi en cours… », « Tout est envoyé. », ou le refus du
+  serveur (la file s'arrête sur l'étape refusée, la saisie reste ;
+  corriger l'étape ou « Réessayer l'envoi »). Un refus à l'envoi direct
+  (validation) reste affiché sur l'étape, comme avant, jamais mis en
+  file. Un 401 ne perd rien (reconnexion, puis envoi à l'ouverture) ;
+  l'écran de connexion signale les étapes en attente sur le téléphone,
+  tous comptes confondus. Signature impossible tant qu'une étape attend.
+  Une saisie acceptée reste restituée jusqu'au prochain rechargement
+  réussi des données du serveur : sinon, revenir sur l'étape hors réseau
+  montrerait l'ancien état du serveur, renvoyé ensuite par-dessus.
+  Format du brouillon passé à 3 (les fiches des formats 1 et 2, jamais
+  déployés, sont ignorées).
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et

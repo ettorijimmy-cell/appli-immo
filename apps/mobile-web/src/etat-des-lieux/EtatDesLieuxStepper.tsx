@@ -4,23 +4,18 @@ import type { Appartement } from "../api/patrimoine";
 import {
   signerEntree,
   signerSortie,
-  submitCles,
-  submitCompteurs,
-  submitEquipementsDivers,
-  submitInventaire,
-  submitPieceAutre,
-  submitPieceChambre,
-  submitPieceCuisine,
-  submitPieceEntree,
-  submitPieceSalleDeBain,
-  submitPieceSejour,
-  submitPieceWc,
+  cheminEtape,
+  envoyerEtape,
+  type SegmentEtape,
   type ElementInventaireMeuble,
   type EtatDesLieuxComplet
 } from "../api/etats-des-lieux";
 import type { BrouillonLocal } from "../brouillon/brouillon-local";
+import { classerEchec } from "../brouillon/file-envoi";
 import type { PersistanceEtape } from "../brouillon/use-etat-persistant";
+import { useFileEnvoi } from "../brouillon/use-file-envoi";
 import { ApiError } from "../lib/authenticated-fetch";
+import { BandeauEnvoi, libelleEtapes } from "./BandeauEnvoi";
 import { ChampsEntreeVidesAvertissement } from "./ChampsEntreeVidesAvertissement";
 import { ClesStepScreen } from "./ClesStepScreen";
 import { CompteursStepScreen } from "./CompteursStepScreen";
@@ -51,9 +46,12 @@ function cleEtape(etape: Etape): string {
 // Le vrai outil de capture (parcours pas-à-pas, décisions actées) :
 // - une étape à la fois, jamais un long formulaire qui scrolle
 // - indicateur de progression global ("Entrée 1/N")
-// - résilience réseau : soumission indépendante à chaque "Suivant",
-//   bloque avec "Réessayer" en cas d'échec, jamais d'avancée silencieuse
-//   sur un état non confirmé enregistré côté serveur
+// - résilience réseau : soumission indépendante à chaque "Suivant". Sans
+//   brouillon, bloque avec "Réessayer" en cas d'échec. Avec un brouillon,
+//   une étape qui ne peut pas partir faute de réseau est gardée dans le
+//   téléphone (file d'envoi) et le parcours avance ; le bandeau dit
+//   toujours ce qui attend, et la signature reste impossible tant que
+//   tout n'est pas parti
 // - brouillon local (chantier hors connexion, 2026-12-12) : la saisie de
 //   chaque étape est gardée dans le téléphone jusqu'à ce que le serveur
 //   l'accepte, et le parcours reprend à l'étape en cours après une
@@ -99,6 +97,28 @@ export function EtatDesLieuxStepper({
   const handleRef = useRef<EtapeHandle>(null);
   const brouillonObservations = useRef<BrouillonObservations>({ observationsBailleur: "", reservesLocataire: "" });
 
+  // Vrai si la dernière soumission a été gardée dans le téléphone au lieu
+  // d'être acceptée par le serveur (voir soumettre).
+  const miseEnFileRef = useRef(false);
+  const { etat: etatFile, lancerVidage, reessayer } = useFileEnvoi(brouillon, () => {
+    // Tout est parti : les données du serveur remplacent celles affichées
+    // (un échec de rechargement n'a pas d'importance, la saisie est sûre).
+    void onSubmitted()
+      .then((fraiches) => {
+        if (fraiches) {
+          setDonnees(fraiches);
+          brouillon?.oublierSaisiesAcceptees();
+        }
+      })
+      .catch(() => undefined);
+  });
+
+  // Les données reçues à l'ouverture viennent d'être lues sur le serveur :
+  // elles contiennent tout ce qu'il a déjà accepté.
+  useEffect(() => {
+    brouillon?.oublierSaisiesAcceptees();
+  }, [brouillon]);
+
   useEffect(() => {
     setEtapeEstPrete(true);
   }, [index]);
@@ -121,12 +141,68 @@ export function EtatDesLieuxStepper({
     }
   }
 
+  // Envoi d'une étape de saisie. Avec un brouillon, l'étape est gardée
+  // dans le téléphone (file d'envoi) au lieu d'être perdue :
+  // - sans réseau, ou si l'envoi échoue faute de réseau (délai dépassé,
+  //   serveur injoignable ou en panne) ;
+  // - si d'autres étapes attendent déjà : elle part derrière elles, pour
+  //   que le serveur reçoive les étapes dans l'ordre du parcours.
+  // Un refus du serveur (validation…) reste affiché sur l'étape, comme
+  // avant : la rejouer telle quelle ne servirait à rien.
+  async function soumettre(segment: SegmentEtape, corps: unknown): Promise<void> {
+    const etapeCourante = etape as Etape;
+    const chemin = cheminEtape(donnees.id, segment);
+    const envoi = { cleEtape: cleEtape(etapeCourante), titre: etapeCourante.titre, ordre: index, chemin, corps };
+    if (brouillon && (brouillon.nombreEnAttente > 0 || navigator.onLine === false)) {
+      brouillon.mettreEnFile(envoi);
+      miseEnFileRef.current = true;
+      lancerVidage();
+      return;
+    }
+    try {
+      await envoyerEtape(chemin, corps);
+    } catch (err) {
+      if (brouillon && classerEchec(err) === "reseau") {
+        brouillon.mettreEnFile(envoi);
+        miseEnFileRef.current = true;
+        return;
+      }
+      throw err;
+    }
+  }
+
+  // Données du serveur après une étape acceptée. Avec un brouillon, une
+  // panne réseau au rechargement n'empêche pas d'avancer : la saisie est
+  // déjà sur le serveur et reste restituée par le brouillon tant que les
+  // données n'ont pas été relues.
+  async function recharger(): Promise<void> {
+    try {
+      const fraiches = await onSubmitted();
+      if (fraiches) {
+        setDonnees(fraiches);
+        brouillon?.oublierSaisiesAcceptees();
+      }
+    } catch (err) {
+      if (!brouillon || classerEchec(err) !== "reseau") {
+        throw err;
+      }
+    }
+  }
+
   async function handleSuivant(): Promise<void> {
     setError(null);
     setIsSubmitting(true);
     const cle = cleEtape(etape as Etape);
+    miseEnFileRef.current = false;
     try {
       await handleRef.current?.submit();
+      if (miseEnFileRef.current) {
+        // Gardée dans le téléphone : la saisie y reste jusqu'à l'envoi,
+        // le parcours continue.
+        brouillon?.allerA(index + 1);
+        setIndex(index + 1);
+        return;
+      }
       // Le serveur a accepté l'étape : sa saisie ne reste pas dans le
       // téléphone et ne repartira jamais (voir BrouillonLocal.confirmerEtape).
       brouillon?.confirmerEtape(cle);
@@ -136,10 +212,7 @@ export function EtatDesLieuxStepper({
         onTermine(mode);
         return;
       }
-      const fraiches = await onSubmitted();
-      if (fraiches) {
-        setDonnees(fraiches);
-      }
+      await recharger();
       brouillon?.allerA(index + 1);
       setIndex(index + 1);
     } catch (err) {
@@ -170,6 +243,10 @@ export function EtatDesLieuxStepper({
       }
     : undefined;
 
+  // Une signature ne porte que sur ce que le serveur a reçu : jamais tant
+  // qu'une étape attend dans le téléphone.
+  const signatureBloquee = etape.type === "signature" && etatFile.enAttente > 0;
+
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col">
       <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-4 py-3">
@@ -189,6 +266,7 @@ export function EtatDesLieuxStepper({
             style={{ width: `${((index + 1) / etapes.length) * 100}%` }}
           />
         </div>
+        <BandeauEnvoi etat={etatFile} onReessayer={reessayer} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -202,11 +280,18 @@ export function EtatDesLieuxStepper({
           </div>
         )}
 
+        {signatureBloquee && (
+          <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            Signature impossible tant que des étapes attendent d'être envoyées ({libelleEtapes(etatFile.enAttente)}). Le
+            document signé doit contenir toute la saisie : attendez « Tout est envoyé ».
+          </p>
+        )}
+
         {etape.type === "signature" && mode === "entree" && (
           <ChampsEntreeVidesAvertissement donnees={donnees} appartement={appartement} />
         )}
 
-        {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations, persistance)}
+        {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations, persistance, soumettre)}
 
         {error && (
           <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3">
@@ -229,7 +314,7 @@ export function EtatDesLieuxStepper({
         <button
           type="button"
           onClick={() => void handleSuivant()}
-          disabled={isSubmitting || !etapeEstPrete}
+          disabled={isSubmitting || !etapeEstPrete || signatureBloquee}
           className="flex-1 rounded-md bg-indigo-700 py-3 text-base font-medium text-white disabled:opacity-50"
         >
           {isSubmitting ? "Envoi…" : error ? "Réessayer" : index === etapes.length - 1 ? "Terminer" : "Suivant"}
@@ -247,7 +332,8 @@ function renderEtape(
   ref: React.RefObject<EtapeHandle>,
   onEtapeEstPreteChange: (pret: boolean) => void,
   brouillonObservations: React.MutableRefObject<BrouillonObservations>,
-  persistance: PersistanceEtape | undefined
+  persistance: PersistanceEtape | undefined,
+  soumettre: (segment: SegmentEtape, corps: unknown) => Promise<void>
 ): React.JSX.Element {
   const key = cleEtape(etape);
 
@@ -261,7 +347,7 @@ function renderEtape(
           elements={ELEMENTS_ENTREE}
           row={donnees.entree}
           mode={mode}
-          onSubmit={(payload) => submitPieceEntree(donnees.id, payload).then(() => undefined)}
+          onSubmit={(payload) => soumettre("piece-entree", payload)}
         />
       );
     case "piece-sejour":
@@ -273,7 +359,7 @@ function renderEtape(
           elements={ELEMENTS_SEJOUR}
           row={donnees.sejour}
           mode={mode}
-          onSubmit={(payload) => submitPieceSejour(donnees.id, payload).then(() => undefined)}
+          onSubmit={(payload) => soumettre("piece-sejour", payload)}
         />
       );
     case "piece-cuisine":
@@ -285,7 +371,7 @@ function renderEtape(
           elements={ELEMENTS_CUISINE}
           row={donnees.cuisine}
           mode={mode}
-          onSubmit={(payload) => submitPieceCuisine(donnees.id, payload).then(() => undefined)}
+          onSubmit={(payload) => soumettre("piece-cuisine", payload)}
         />
       );
     case "piece-chambre": {
@@ -300,7 +386,7 @@ function renderEtape(
           mode={mode}
           ajoutableApresEntree
           onSubmit={(payload) =>
-            submitPieceChambre(donnees.id, { numero: etape.numero, ...payload }).then(() => undefined)
+            soumettre("piece-chambre", { numero: etape.numero, ...payload })
           }
         />
       );
@@ -317,7 +403,7 @@ function renderEtape(
           mode={mode}
           ajoutableApresEntree
           onSubmit={(payload) =>
-            submitPieceSalleDeBain(donnees.id, { numero: etape.numero, ...payload }).then(() => undefined)
+            soumettre("piece-salle-de-bain", { numero: etape.numero, ...payload })
           }
         />
       );
@@ -333,7 +419,7 @@ function renderEtape(
           row={row}
           mode={mode}
           ajoutableApresEntree
-          onSubmit={(payload) => submitPieceWc(donnees.id, { numero: etape.numero, ...payload }).then(() => undefined)}
+          onSubmit={(payload) => soumettre("piece-wc", { numero: etape.numero, ...payload })}
         />
       );
     }
@@ -350,7 +436,7 @@ function renderEtape(
           libelleFixe={etape.titre}
           ajoutableApresEntree
           onSubmit={(payload) =>
-            submitPieceAutre(donnees.id, { numero: etape.numero, ...payload }).then(() => undefined)
+            soumettre("piece-autre", { numero: etape.numero, ...payload })
           }
         />
       );
@@ -363,7 +449,7 @@ function renderEtape(
           persistance={persistance}
           compteurs={donnees.compteurs}
           mode={mode}
-          onSubmit={(payload) => submitCompteurs(donnees.id, payload).then(() => undefined)}
+          onSubmit={(payload) => soumettre("compteurs", payload)}
         />
       );
     case "cles":
@@ -376,7 +462,7 @@ function renderEtape(
           mode={mode}
           entreeSignee={donnees.entreeSigneeParTous}
           sortieSignee={donnees.sortieSigneeParTous}
-          onSubmit={(lignes) => submitCles(donnees.id, lignes).then(() => undefined)}
+          onSubmit={(lignes) => soumettre("cles", { lignes, idsASupprimer: [] })}
         />
       );
     case "equipements-divers":
@@ -389,7 +475,7 @@ function renderEtape(
           mode={mode}
           entreeSignee={donnees.entreeSigneeParTous}
           sortieSignee={donnees.sortieSigneeParTous}
-          onSubmit={(lignes) => submitEquipementsDivers(donnees.id, lignes).then(() => undefined)}
+          onSubmit={(lignes) => soumettre("equipements-divers", { lignes, idsASupprimer: [] })}
         />
       );
     case "inventaire":
@@ -403,7 +489,7 @@ function renderEtape(
           mode={mode}
           entreeSignee={donnees.entreeSigneeParTous}
           sortieSignee={donnees.sortieSigneeParTous}
-          onSubmit={(lignes) => submitInventaire(donnees.id, lignes).then(() => undefined)}
+          onSubmit={(lignes) => soumettre("inventaire", { lignes, elementsASupprimer: [] })}
         />
       );
     case "recap":

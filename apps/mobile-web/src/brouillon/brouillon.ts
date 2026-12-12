@@ -3,21 +3,24 @@
 // sur le téléphone »).
 //
 // Ce n'est PAS de la logique métier : le brouillon garde l'état des écrans
-// de saisie tel que l'utilisateur l'a laissé, rien d'autre. Les mêmes
-// requêtes partent ensuite vers le serveur, qui reste seul juge (mêmes
-// contrôles qu'aujourd'hui). D'où sa place dans apps/mobile-web et non
-// dans packages/core.
+// de saisie tel que l'utilisateur l'a laissé, et les envois d'étape pas
+// encore acceptés par le serveur. Les mêmes requêtes partent ensuite vers
+// le serveur, qui reste seul juge (mêmes contrôles qu'aujourd'hui). D'où
+// sa place dans apps/mobile-web et non dans packages/core.
 //
 // Une saisie n'existe dans le brouillon que tant que le serveur ne l'a pas
-// confirmée ; un brouillon sans saisie est effacé (décision 10 : effacé dès
-// que tout est envoyé et confirmé).
+// acceptée et que ses données n'ont pas été relues ; un brouillon sans
+// saisie ni envoi en attente est effacé (décision 10 : effacé dès que tout
+// est envoyé et confirmé).
 
-// À augmenter à tout changement de forme de l'état d'un écran : un
-// brouillon d'un autre format est ignoré (jamais restitué de travers),
-// sans être effacé.
+// À augmenter à tout changement de forme de l'état d'un écran ou de la
+// fiche : un brouillon d'un autre format est ignoré (jamais restitué de
+// travers), sans être effacé.
 // 2 (2026-12-12) : lignes de clés et d'équipements divers avec id toujours
 // présent et indicateur surServeur (option A).
-export const FORMAT_BROUILLON = 2;
+// 3 (2026-12-12) : file d'envoi (envois, refus, révisions des saisies,
+// saisies acceptées gardées jusqu'au rechargement).
+export const FORMAT_BROUILLON = 3;
 
 export type ModeSaisie = "entree" | "sortie";
 
@@ -27,6 +30,37 @@ export interface SaisieEtape {
   mode: ModeSaisie;
   etat: unknown;
   enregistreeLe: string;
+  // Croît à chaque changement : un envoi accepté ne marque la saisie
+  // acceptée que si elle n'a pas changé depuis sa mise en file.
+  revision: number;
+  // Acceptée par le serveur. Gardée (et restituée) jusqu'au prochain
+  // rechargement réussi des données du serveur : sans cela, revenir sur
+  // l'étape hors réseau montrerait l'ancien état du serveur, renvoyé
+  // ensuite par-dessus la saisie acceptée.
+  acceptee: boolean;
+}
+
+// Envoi d'une étape gardé pour plus tard (réseau absent ou serveur
+// injoignable) : la requête exacte qui serait partie.
+export interface EnvoiEnAttente {
+  cleEtape: string;
+  titre: string;
+  // Position de l'étape dans le parcours : les envois partent dans cet
+  // ordre.
+  ordre: number;
+  chemin: string;
+  corps: unknown;
+  revisionSaisie: number | null;
+  misEnFileLe: string;
+}
+
+// Refus du serveur au moment de l'envoi différé (validation, champ figé
+// par une signature, brouillon abandonné…) : la file s'arrête, la saisie
+// reste dans le téléphone.
+export interface RefusEnvoi {
+  cleEtape: string;
+  titre: string;
+  message: string;
 }
 
 export interface BrouillonEtatDesLieux {
@@ -37,6 +71,9 @@ export interface BrouillonEtatDesLieux {
   bailId: string;
   indexEtape: number;
   saisies: Record<string, SaisieEtape>;
+  envois: Record<string, EnvoiEnAttente>;
+  refus: RefusEnvoi | null;
+  prochaineRevision: number;
   misAJourLe: string;
 }
 
@@ -51,30 +88,34 @@ export function cleBrouillon(utilisateurId: string, etatDesLieuxId: string): str
   return `${utilisateurId}:${etatDesLieuxId}`;
 }
 
-export function brouillonUtilisable(valeur: unknown, identite: IdentiteBrouillon): valeur is BrouillonEtatDesLieux {
-  if (!valeur || typeof valeur !== "object") {
-    return false;
-  }
-  const b = valeur as Partial<BrouillonEtatDesLieux>;
+function estObjet(valeur: unknown): valeur is Record<string, unknown> {
+  return valeur !== null && typeof valeur === "object";
+}
+
+export function brouillonDuFormat(valeur: unknown): valeur is BrouillonEtatDesLieux {
   return (
-    b.format === FORMAT_BROUILLON &&
-    b.utilisateurId === identite.utilisateurId &&
-    b.etatDesLieuxId === identite.etatDesLieuxId &&
-    typeof b.indexEtape === "number" &&
-    Number.isInteger(b.indexEtape) &&
-    b.saisies !== null &&
-    typeof b.saisies === "object"
+    estObjet(valeur) &&
+    valeur["format"] === FORMAT_BROUILLON &&
+    typeof valeur["utilisateurId"] === "string" &&
+    typeof valeur["etatDesLieuxId"] === "string" &&
+    typeof valeur["indexEtape"] === "number" &&
+    Number.isInteger(valeur["indexEtape"]) &&
+    estObjet(valeur["saisies"]) &&
+    estObjet(valeur["envois"]) &&
+    typeof valeur["prochaineRevision"] === "number"
   );
 }
 
-export function avecSaisie(
-  brouillon: BrouillonEtatDesLieux | null,
-  identite: IdentiteBrouillon,
-  indexEtape: number,
-  cleEtape: string,
-  saisie: SaisieEtape
-): BrouillonEtatDesLieux {
-  const base: BrouillonEtatDesLieux = brouillon ?? {
+export function brouillonUtilisable(valeur: unknown, identite: IdentiteBrouillon): valeur is BrouillonEtatDesLieux {
+  return (
+    brouillonDuFormat(valeur) &&
+    valeur.utilisateurId === identite.utilisateurId &&
+    valeur.etatDesLieuxId === identite.etatDesLieuxId
+  );
+}
+
+export function nouveauBrouillon(identite: IdentiteBrouillon, indexEtape: number, maintenant: string): BrouillonEtatDesLieux {
+  return {
     cle: cleBrouillon(identite.utilisateurId, identite.etatDesLieuxId),
     format: FORMAT_BROUILLON,
     utilisateurId: identite.utilisateurId,
@@ -82,20 +123,29 @@ export function avecSaisie(
     bailId: identite.bailId,
     indexEtape,
     saisies: {},
-    misAJourLe: saisie.enregistreeLe
-  };
-  return {
-    ...base,
-    indexEtape,
-    saisies: { ...base.saisies, [cleEtape]: saisie },
-    misAJourLe: saisie.enregistreeLe
+    envois: {},
+    refus: null,
+    prochaineRevision: 1,
+    misAJourLe: maintenant
   };
 }
 
 // null : plus rien à garder, le brouillon doit être effacé.
-export function sansSaisie(brouillon: BrouillonEtatDesLieux, cleEtape: string): BrouillonEtatDesLieux | null {
-  const saisies = Object.fromEntries(Object.entries(brouillon.saisies).filter(([cle]) => cle !== cleEtape));
-  return Object.keys(saisies).length === 0 ? null : { ...brouillon, saisies };
+export function seulementSiUtile(brouillon: BrouillonEtatDesLieux): BrouillonEtatDesLieux | null {
+  return Object.keys(brouillon.saisies).length === 0 && Object.keys(brouillon.envois).length === 0 ? null : brouillon;
+}
+
+export function sansCle<T>(enregistrements: Record<string, T>, cle: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(enregistrements).filter(([c]) => c !== cle));
+}
+
+export function envoisDansLOrdre(brouillon: BrouillonEtatDesLieux | null): EnvoiEnAttente[] {
+  if (!brouillon) {
+    return [];
+  }
+  return Object.values(brouillon.envois).sort(
+    (a, b) => a.ordre - b.ordre || a.misEnFileLe.localeCompare(b.misEnFileLe)
+  );
 }
 
 export function indexDeReprise(brouillon: BrouillonEtatDesLieux | null, nombreEtapes: number): number {

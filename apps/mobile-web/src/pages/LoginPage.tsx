@@ -1,5 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
+import { BrouillonLocal } from "../brouillon/brouillon-local";
+import { stockageIndexedDb } from "../brouillon/stockage-indexeddb";
+import { libelleEtapes } from "../etat-des-lieux/BandeauEnvoi";
 
 export function LoginPage(): React.JSX.Element {
   const { login } = useAuth();
@@ -7,6 +10,24 @@ export function LoginPage(): React.JSX.Element {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Étapes gardées sur ce téléphone et pas encore envoyées (décision 10 :
+  // jamais effacées à la déconnexion, mais signalées). Le compte n'est
+  // pas connu avant la connexion : tous comptes confondus.
+  const [envoisEnAttente, setEnvoisEnAttente] = useState(0);
+
+  useEffect(() => {
+    let actif = true;
+    BrouillonLocal.compterEnvoisEnAttente(stockageIndexedDb)
+      .then((nombre) => {
+        if (actif) {
+          setEnvoisEnAttente(nombre);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      actif = false;
+    };
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -35,6 +56,13 @@ export function LoginPage(): React.JSX.Element {
         className="w-full max-w-sm space-y-5"
       >
         <h1 className="text-center text-xl font-semibold text-slate-900">État des lieux</h1>
+
+        {envoisEnAttente > 0 && (
+          <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            Des saisies d'état des lieux attendent d'être envoyées depuis ce téléphone ({libelleEtapes(envoisEnAttente)}).
+            Reconnectez-vous avec le même compte : elles partiront à l'ouverture de l'état des lieux.
+          </p>
+        )}
 
         <div className="space-y-1">
           <label htmlFor="email" className="text-sm font-medium text-slate-700">

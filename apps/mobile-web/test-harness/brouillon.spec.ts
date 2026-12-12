@@ -1,193 +1,19 @@
-import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import {
+  boutonEtat,
+  brouillonsEnregistres,
+  CLE_JETON,
+  connecter,
+  jetonPour,
+  SELECTIONNE,
+  simulerBackend,
+  type LigneCleEnvoyee
+} from "./outils-brouillon";
 
 // Brouillon local de l'état des lieux (chantier B, commit 1) : la vraie page
 // et le vrai parcours dans Chromium, avec le vrai IndexedDB du navigateur.
 // Backend simulé par page.route(). Chaque test a son propre contexte, donc
 // un stockage local vide au départ.
-
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "*",
-  "Access-Control-Allow-Methods": "GET,POST,PATCH,OPTIONS"
-};
-const CLE_JETON = "appli-immo-mobile:access-token";
-const BASE_LOCALE = "briky-mobile";
-
-function json(route: Route, corps: unknown, status = 200): Promise<void> {
-  return route.fulfill({ status, contentType: "application/json", headers: CORS, body: JSON.stringify(corps) });
-}
-
-function jetonPour(sub: string): string {
-  const base64Url = (objet: unknown): string =>
-    Buffer.from(JSON.stringify(objet), "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `${base64Url({ alg: "HS256" })}.${base64Url({ sub, email: `${sub}@exemple.fr` })}.signature`;
-}
-
-const EDL = {
-  id: "edl-1",
-  bailId: "bail-test",
-  dateEntree: null,
-  dateSortie: null,
-  lieuEntree: null,
-  lieuSortie: null,
-  nouvelleAdresseLocataire: null,
-  statut: "non_commence",
-  archivedAt: null,
-  entreeSigneeParTous: false,
-  entreePapier: null,
-  sortieSigneeParTous: false,
-  entree: null,
-  sejour: null,
-  cuisine: null,
-  chambres: [],
-  sallesDeBain: [],
-  wc: [],
-  autres: [],
-  compteurs: null,
-  cles: [],
-  equipementsDivers: [],
-  inventaire: []
-};
-
-interface LigneCleEnvoyee {
-  id?: string;
-  typeCle: string;
-  nombreEntree?: number;
-}
-
-interface Backend {
-  patchs: { segment: string; corps: unknown }[];
-  refuserProchainPatch: string | null;
-  // Réponse du prochain PATCH retenue jusqu'à ce que le test la libère.
-  retenirProchainPatch: Promise<void> | null;
-  // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
-  // toujours insérée, avec un nouvel id.
-  cles: (LigneCleEnvoyee & { id: string })[];
-}
-
-async function simulerBackend(page: Page): Promise<Backend> {
-  const backend: Backend = { patchs: [], refuserProchainPatch: null, retenirProchainPatch: null, cles: [] };
-  await page.route("http://localhost:3000/**", async (route) => {
-    const requete = route.request();
-    const { pathname } = new URL(requete.url());
-    const methode = requete.method();
-    if (methode === "OPTIONS") {
-      return route.fulfill({ status: 204, headers: CORS });
-    }
-    if (pathname === "/baux/bail-test") {
-      return json(route, {
-        id: "bail-test",
-        appartementId: "appt",
-        typeBail: "vide",
-        statut: "actif",
-        dateDebut: "2026-08-01",
-        dateFin: null,
-        archivedAt: null
-      });
-    }
-    if (pathname === "/appartements/appt") {
-      return json(route, {
-        id: "appt",
-        bienId: "bien",
-        numero: "12",
-        nombreChambres: 0,
-        nombreSallesDeBain: 0,
-        nombreWc: 0,
-        autrePiece1: null,
-        autrePiece2: null
-      });
-    }
-    if (pathname === "/etats-des-lieux" && methode === "GET") {
-      return json(route, {
-        ...EDL,
-        cles: backend.cles.map((l) => ({
-          etatDesLieuxId: "edl-1",
-          libelleAutre: null,
-          nombreSortie: null,
-          commentaire: null,
-          commentaireSortie: null,
-          archivedAt: null,
-          nombreEntree: null,
-          ...l
-        }))
-      });
-    }
-    if (methode === "PATCH" && pathname.startsWith("/etats-des-lieux/edl-1/")) {
-      if (backend.refuserProchainPatch) {
-        const message = backend.refuserProchainPatch;
-        backend.refuserProchainPatch = null;
-        return json(route, { statusCode: 400, message, error: "Bad Request" }, 400);
-      }
-      const segment = pathname.slice("/etats-des-lieux/edl-1/".length);
-      const corps: unknown = requete.postDataJSON();
-      backend.patchs.push({ segment, corps });
-      if (segment === "cles") {
-        for (const ligne of (corps as { lignes: LigneCleEnvoyee[] }).lignes) {
-          const existante = ligne.id ? backend.cles.find((l) => l.id === ligne.id) : undefined;
-          if (existante) {
-            Object.assign(existante, ligne);
-          } else {
-            // Comme le vrai serveur depuis l'option A : un id neuf fourni
-            // par le téléphone est gardé, sinon un id est créé.
-            backend.cles.push({ ...ligne, id: ligne.id ?? `cle-${backend.cles.length + 1}` });
-          }
-        }
-      }
-      const retenue = backend.retenirProchainPatch;
-      backend.retenirProchainPatch = null;
-      if (retenue) {
-        await retenue;
-      }
-      return json(route, {});
-    }
-    return json(route, []);
-  });
-  return backend;
-}
-
-// Le jeton n'est posé qu'une fois : un rechargement ne doit pas remettre
-// l'utilisateur de départ si le test l'a changé entre-temps.
-async function connecter(page: Page, sub: string): Promise<void> {
-  await page.addInitScript(
-    ({ cle, jeton }) => {
-      if (localStorage.getItem(cle) === null) {
-        localStorage.setItem(cle, jeton);
-      }
-    },
-    { cle: CLE_JETON, jeton: jetonPour(sub) }
-  );
-}
-
-// Lecture directe d'IndexedDB, sans jamais créer la base si elle n'existe
-// pas (une base créée vide par le test casserait l'ouverture par l'appli).
-async function brouillonsEnregistres(page: Page): Promise<{ cle: string; indexEtape: number; saisies: Record<string, unknown> }[]> {
-  return page.evaluate(async (nomBase) => {
-    const bases = await indexedDB.databases();
-    if (!bases.some((b) => b.name === nomBase)) {
-      return [];
-    }
-    return new Promise((resolve, reject) => {
-      const ouverture = indexedDB.open(nomBase);
-      ouverture.onerror = () => reject(ouverture.error);
-      ouverture.onsuccess = () => {
-        const base = ouverture.result;
-        const lecture = base.transaction("brouillons", "readonly").objectStore("brouillons").getAll();
-        lecture.onerror = () => reject(lecture.error);
-        lecture.onsuccess = () => {
-          base.close();
-          resolve(lecture.result);
-        };
-      };
-    });
-  }, BASE_LOCALE);
-}
-
-function boutonEtat(page: Page, etat: "M" | "P" | "B" | "TB"): ReturnType<Page["getByRole"]> {
-  return page.getByRole("button", { name: etat, exact: true }).first();
-}
-
-const SELECTIONNE = /bg-indigo-700/;
 
 test("brouillon : une saisie non envoyée revient après un rechargement, à la même étape", async ({ page }) => {
   const backend = await simulerBackend(page);
@@ -240,16 +66,17 @@ test("brouillon : une fois l'étape confirmée par le serveur, il est effacé et
   await expect(page.getByText("Entrée 1/8")).toBeVisible();
 });
 
-test("brouillon : une erreur de validation du serveur ne perd pas la saisie", async ({ page }) => {
+test("brouillon : une erreur de validation du serveur ne perd pas la saisie et n'est jamais mise en file", async ({ page }) => {
   const backend = await simulerBackend(page);
   await connecter(page, "utilisateur-1");
   await page.goto("/test-harness/remise.html");
 
   await boutonEtat(page, "P").click();
-  backend.refuserProchainPatch = "Valeur refusée par le serveur";
+  backend.prochaineReponse = { status: 400, message: "Valeur refusée par le serveur" };
   await page.getByRole("button", { name: "Suivant" }).click();
   await expect(page.getByRole("alert")).toHaveText("Valeur refusée par le serveur");
   await expect(page.getByText("Entrée 1/8")).toBeVisible();
+  await expect.poll(async () => Object.keys((await brouillonsEnregistres(page))[0]?.envois ?? {})).toEqual([]);
 
   await page.reload();
   await expect(page.getByText("Entrée 1/8")).toBeVisible();

@@ -1,0 +1,225 @@
+import type { Page, Route } from "@playwright/test";
+
+// Outils communs aux tests du brouillon local (brouillon.spec.ts,
+// brouillon-file.spec.ts) : faux serveur, connexion simulée, lecture
+// directe d'IndexedDB. La vraie page d'état des lieux tourne dans
+// Chromium (remise.html), avec le vrai IndexedDB du navigateur.
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "*",
+  "Access-Control-Allow-Methods": "GET,POST,PATCH,OPTIONS"
+};
+export const CLE_JETON = "appli-immo-mobile:access-token";
+const BASE_LOCALE = "briky-mobile";
+
+function json(route: Route, corps: unknown, status = 200): Promise<void> {
+  return route.fulfill({ status, contentType: "application/json", headers: CORS, body: JSON.stringify(corps) });
+}
+
+export function jetonPour(sub: string): string {
+  const base64Url = (objet: unknown): string =>
+    Buffer.from(JSON.stringify(objet), "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${base64Url({ alg: "HS256" })}.${base64Url({ sub, email: `${sub}@exemple.fr` })}.signature`;
+}
+
+const EDL = {
+  id: "edl-1",
+  bailId: "bail-test",
+  dateEntree: null,
+  dateSortie: null,
+  lieuEntree: null,
+  lieuSortie: null,
+  nouvelleAdresseLocataire: null,
+  statut: "non_commence",
+  archivedAt: null,
+  entreeSigneeParTous: false,
+  entreePapier: null,
+  sortieSigneeParTous: false,
+  entree: null,
+  sejour: null,
+  cuisine: null,
+  chambres: [],
+  sallesDeBain: [],
+  wc: [],
+  autres: [],
+  compteurs: null,
+  cles: [],
+  equipementsDivers: [],
+  inventaire: []
+};
+
+export interface LigneCleEnvoyee {
+  id?: string;
+  typeCle: string;
+  nombreEntree?: number;
+}
+
+export interface Backend {
+  // PATCH d'étape réellement acceptés, dans l'ordre d'arrivée.
+  patchs: { segment: string; corps: unknown }[];
+  // Réponse imposée au prochain PATCH (refus, erreur serveur, 401…).
+  prochaineReponse: { status: number; message?: string } | null;
+  // Réseau coupé pour les PATCH : la requête échoue comme sans réseau.
+  coupure: boolean;
+  // Réseau coupé (PATCH et rechargements) dès que ce nombre de PATCH a
+  // été accepté.
+  coupureApres: number | null;
+  // Réponse du prochain PATCH retenue jusqu'à ce que le test la libère.
+  retenirProchainPatch: Promise<void> | null;
+  // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
+  // toujours insérée ; un id neuf fourni par le téléphone est gardé.
+  cles: (LigneCleEnvoyee & { id: string })[];
+}
+
+export async function simulerBackend(page: Page): Promise<Backend> {
+  const backend: Backend = {
+    patchs: [],
+    prochaineReponse: null,
+    coupure: false,
+    coupureApres: null,
+    retenirProchainPatch: null,
+    cles: []
+  };
+  await page.route("http://localhost:3000/**", async (route) => {
+    const requete = route.request();
+    const { pathname } = new URL(requete.url());
+    const methode = requete.method();
+    if (methode === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: CORS });
+    }
+    if (backend.coupureApres !== null && backend.patchs.length >= backend.coupureApres) {
+      return route.abort("internetdisconnected");
+    }
+    if (pathname === "/baux/bail-test") {
+      return json(route, {
+        id: "bail-test",
+        appartementId: "appt",
+        typeBail: "vide",
+        statut: "actif",
+        dateDebut: "2026-08-01",
+        dateFin: null,
+        archivedAt: null
+      });
+    }
+    if (pathname === "/appartements/appt") {
+      return json(route, {
+        id: "appt",
+        bienId: "bien",
+        numero: "12",
+        nombreChambres: 0,
+        nombreSallesDeBain: 0,
+        nombreWc: 0,
+        autrePiece1: null,
+        autrePiece2: null
+      });
+    }
+    if (pathname === "/etats-des-lieux" && methode === "GET") {
+      return json(route, {
+        ...EDL,
+        cles: backend.cles.map((l) => ({
+          etatDesLieuxId: "edl-1",
+          libelleAutre: null,
+          nombreSortie: null,
+          commentaire: null,
+          commentaireSortie: null,
+          archivedAt: null,
+          nombreEntree: null,
+          ...l
+        }))
+      });
+    }
+    if (pathname === "/etats-des-lieux/edl-1/signataires") {
+      return json(route, {
+        villeLogement: "Lyon",
+        bailleurNomPropose: "SCI Test",
+        nouvelleAdresseLocataire: null,
+        locataires: [{ locataireId: "loc-1", nomAffiche: "Jean Dupont" }],
+        entreeSignee: false,
+        sortieSignee: false
+      });
+    }
+    if (methode === "PATCH" && pathname.startsWith("/etats-des-lieux/edl-1/")) {
+      if (backend.coupure) {
+        return route.abort("internetdisconnected");
+      }
+      if (backend.prochaineReponse) {
+        const { status, message } = backend.prochaineReponse;
+        backend.prochaineReponse = null;
+        return json(route, { statusCode: status, message: message ?? `Erreur ${status}` }, status);
+      }
+      const segment = pathname.slice("/etats-des-lieux/edl-1/".length);
+      const corps: unknown = requete.postDataJSON();
+      backend.patchs.push({ segment, corps });
+      if (segment === "cles") {
+        for (const ligne of (corps as { lignes: LigneCleEnvoyee[] }).lignes) {
+          const existante = ligne.id ? backend.cles.find((l) => l.id === ligne.id) : undefined;
+          if (existante) {
+            Object.assign(existante, ligne);
+          } else {
+            backend.cles.push({ ...ligne, id: ligne.id ?? `cle-${backend.cles.length + 1}` });
+          }
+        }
+      }
+      const retenue = backend.retenirProchainPatch;
+      backend.retenirProchainPatch = null;
+      if (retenue) {
+        await retenue;
+      }
+      return json(route, {});
+    }
+    return json(route, []);
+  });
+  return backend;
+}
+
+// Le jeton n'est posé qu'une fois : un rechargement ne doit pas remettre
+// l'utilisateur de départ si le test l'a changé entre-temps.
+export async function connecter(page: Page, sub: string): Promise<void> {
+  await page.addInitScript(
+    ({ cle, jeton }) => {
+      if (localStorage.getItem(cle) === null) {
+        localStorage.setItem(cle, jeton);
+      }
+    },
+    { cle: CLE_JETON, jeton: jetonPour(sub) }
+  );
+}
+
+export interface BrouillonLu {
+  cle: string;
+  indexEtape: number;
+  saisies: Record<string, unknown>;
+  envois: Record<string, { chemin: string; corps: unknown }>;
+  refus: { cleEtape: string; message: string } | null;
+}
+
+// Lecture directe d'IndexedDB, sans jamais créer la base si elle n'existe
+// pas (une base créée vide par le test casserait l'ouverture par l'appli).
+export async function brouillonsEnregistres(page: Page): Promise<BrouillonLu[]> {
+  return page.evaluate(async (nomBase) => {
+    const bases = await indexedDB.databases();
+    if (!bases.some((b) => b.name === nomBase)) {
+      return [];
+    }
+    return new Promise((resolve, reject) => {
+      const ouverture = indexedDB.open(nomBase);
+      ouverture.onerror = () => reject(ouverture.error);
+      ouverture.onsuccess = () => {
+        const base = ouverture.result;
+        const lecture = base.transaction("brouillons", "readonly").objectStore("brouillons").getAll();
+        lecture.onerror = () => reject(lecture.error);
+        lecture.onsuccess = () => {
+          base.close();
+          resolve(lecture.result);
+        };
+      };
+    });
+  }, BASE_LOCALE);
+}
+
+export function boutonEtat(page: Page, etat: "M" | "P" | "B" | "TB"): ReturnType<Page["getByRole"]> {
+  return page.getByRole("button", { name: etat, exact: true }).first();
+}
+
+export const SELECTIONNE = /bg-indigo-700/;
