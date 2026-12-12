@@ -5,6 +5,9 @@ import { StockageMemoire } from "./stockage-memoire";
 
 const IDENTITE = { utilisateurId: "u1", etatDesLieuxId: "edl1", bailId: "bail1" };
 const CLE = cleBrouillon("u1", "edl1");
+// Données relues sur le serveur, sans empreinte d'étape : seul l'oubli des
+// saisies acceptées s'applique (les conflits ont leurs propres tests).
+const DONNEES_RELUES = new Map<string, { empreinte: string; titre: string }>();
 
 function horloge(): () => Date {
   let n = 0;
@@ -84,7 +87,7 @@ describe("BrouillonLocal", () => {
     expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: { mur: "TB" } });
     expect(stockage.contenu.has(CLE)).toBe(true);
 
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     await brouillon.attendreEcritures();
     expect(stockage.contenu.has(CLE)).toBe(false);
     expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
@@ -96,7 +99,7 @@ describe("BrouillonLocal", () => {
     brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "2" }]);
     brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "3" }]);
     brouillon.confirmerEtape("cles-");
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     await brouillon.attendreEcritures();
     expect(brouillon.saisie("cles-", "entree")).toBeUndefined();
     expect(stockage.contenu.has(CLE)).toBe(false);
@@ -108,7 +111,7 @@ describe("BrouillonLocal", () => {
     brouillon.enregistrerSaisie("compteurs-", "entree", { a: "1" });
     brouillon.confirmerEtape("compteurs-");
     brouillon.enregistrerSaisie("compteurs-", "entree", { a: "2" });
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     await brouillon.attendreEcritures();
     expect((await ouvrir(stockage)).saisie("compteurs-", "entree")).toEqual({ a: "2" });
   });
@@ -128,7 +131,7 @@ describe("BrouillonLocal", () => {
     brouillon.enregistrerSaisie("cles-", "entree", [{ nombre: "2" }]);
     brouillon.enregistrerSaisie("compteurs-", "entree", { a: "1" });
     brouillon.confirmerEtape("compteurs-");
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     await brouillon.attendreEcritures();
     const relu = await ouvrir(stockage);
     expect(relu.saisie("cles-", "entree")).toEqual([{ nombre: "2" }]);

@@ -6,6 +6,9 @@ import { classerEchec, viderFile } from "./file-envoi";
 import { StockageMemoire } from "./stockage-memoire";
 
 const IDENTITE = { utilisateurId: "u1", etatDesLieuxId: "edl1", bailId: "bail1" };
+// Données relues sur le serveur, sans empreinte d'étape : seul l'oubli des
+// saisies acceptées s'applique.
+const DONNEES_RELUES = new Map<string, { empreinte: string; titre: string }>();
 
 async function brouillonAvecFile(...cles: string[]): Promise<{ brouillon: BrouillonLocal; stockage: StockageMemoire }> {
   const stockage = new StockageMemoire();
@@ -53,7 +56,7 @@ describe("viderFile", () => {
     expect(issue).toBe("vide");
     expect(envoyes).toEqual(["/edl/piece-entree-", "/edl/piece-sejour-", "/edl/compteurs-"]);
     expect(brouillon.nombreEnAttente).toBe(0);
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     await brouillon.attendreEcritures();
     expect(stockage.contenu.size).toBe(0);
   });
@@ -84,7 +87,7 @@ describe("viderFile", () => {
     // Acceptée mais données pas encore rechargées : toujours restituée.
     expect(brouillon.saisie("piece-entree-", "entree")).toEqual({ cle: "piece-entree-" });
     expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ cle: "piece-sejour-" });
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     expect(brouillon.saisie("piece-entree-", "entree")).toBeUndefined();
     expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ cle: "piece-sejour-" });
   });
@@ -159,7 +162,7 @@ describe("viderFile", () => {
       brouillon.enregistrerSaisie("piece-entree-", "entree", { cle: "plus récente" });
     });
     expect(brouillon.nombreEnAttente).toBe(0);
-    brouillon.oublierSaisiesAcceptees();
+    brouillon.rapprocher(DONNEES_RELUES);
     expect(brouillon.saisie("piece-entree-", "entree")).toEqual({ cle: "plus récente" });
   });
 });

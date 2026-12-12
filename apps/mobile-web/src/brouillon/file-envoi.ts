@@ -25,7 +25,9 @@ export function classerEchec(erreur: unknown): NatureEchec {
   return "refus";
 }
 
-export type IssueVidage = "vide" | NatureEchec | "occupe";
+// conflit : une étape a été modifiée ailleurs, rien ne part tant que
+// l'utilisateur n'a pas choisi (décision 13).
+export type IssueVidage = "vide" | NatureEchec | "occupe" | "conflit";
 
 export type EnvoyerEtape = (chemin: string, corps: unknown) => Promise<void>;
 export type EnvoyerPhoto = (photo: PhotoEnAttente) => Promise<void>;
@@ -56,6 +58,9 @@ export async function viderFile(
   vidagesEnCours.add(brouillon);
   try {
     for (;;) {
+      if (brouillon.conflits.length > 0) {
+        return "conflit";
+      }
       if (brouillon.refus) {
         return "refus";
       }

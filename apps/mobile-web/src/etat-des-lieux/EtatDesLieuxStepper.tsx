@@ -1,5 +1,5 @@
 import { phaseSigneeNumeriquement, phasesDepuisEtatDesLieux } from "core";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { Appartement } from "../api/patrimoine";
 import {
   signerEntree,
@@ -11,11 +11,13 @@ import {
   type EtatDesLieuxComplet
 } from "../api/etats-des-lieux";
 import type { BrouillonLocal } from "../brouillon/brouillon-local";
+import { empreinteEtape } from "../brouillon/empreinte-etape";
 import { classerEchec } from "../brouillon/file-envoi";
 import type { PersistanceEtape } from "../brouillon/use-etat-persistant";
 import { useFileEnvoi } from "../brouillon/use-file-envoi";
 import { ApiError } from "../lib/authenticated-fetch";
 import { BandeauEnvoi, libelleAttente } from "./BandeauEnvoi";
+import { ChoixConflits } from "./ChoixConflits";
 import { ChampsEntreeVidesAvertissement } from "./ChampsEntreeVidesAvertissement";
 import { ClesStepScreen } from "./ClesStepScreen";
 import { CompteursStepScreen } from "./CompteursStepScreen";
@@ -100,33 +102,80 @@ export function EtatDesLieuxStepper({
   // Vrai si la dernière soumission a été gardée dans le téléphone au lieu
   // d'être acceptée par le serveur (voir soumettre).
   const miseEnFileRef = useRef(false);
-  const { etat: etatFile, lancerVidage, reessayer } = useFileEnvoi(brouillon, () => {
-    // Tout est parti : les données du serveur remplacent celles affichées
-    // (un échec de rechargement n'a pas d'importance, la saisie est sûre).
-    void onSubmitted()
-      .then((fraiches) => {
-        if (fraiches) {
-          setDonnees(fraiches);
-          brouillon?.oublierSaisiesAcceptees();
-        }
-      })
-      .catch(() => undefined);
-  });
+  // Vrai si la dernière soumission a été arrêtée par un conflit.
+  const conflitRef = useRef(false);
+  // Change quand une saisie est abandonnée au profit de la version du
+  // serveur : l'écran de l'étape repart alors des données du serveur.
+  const [generationEcran, setGenerationEcran] = useState(0);
 
-  // Les données reçues à l'ouverture viennent d'être lues sur le serveur :
-  // elles contiennent tout ce qu'il a déjà accepté.
+  // Empreinte des données du serveur pour chaque étape de saisie
+  // (décision 13 : conflits détectés sur le téléphone).
+  function empreintesServeur(d: EtatDesLieuxComplet): Map<string, { empreinte: string; titre: string }> {
+    return new Map(
+      etapes
+        .filter((e) => e.type !== "recap" && e.type !== "signature")
+        .map((e) => [cleEtape(e), { empreinte: empreinteEtape(d, e), titre: e.titre }])
+    );
+  }
+
+  // Données fraîches du serveur : affichées, et rapprochées du brouillon
+  // (saisies acceptées oubliées, conflits relevés).
+  function appliquerDonneesServeur(fraiches: EtatDesLieuxComplet): void {
+    setDonnees(fraiches);
+    brouillon?.rapprocher(empreintesServeur(fraiches));
+  }
+
+  const { etat: etatFile, lancerVidage, reessayer } = useFileEnvoi(
+    brouillon,
+    async () => {
+      try {
+        const fraiches = await onSubmitted();
+        if (fraiches) {
+          appliquerDonneesServeur(fraiches);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    () => {
+      // Tout est parti : les données du serveur remplacent celles affichées
+      // (un échec de rechargement n'a pas d'importance, la saisie est sûre).
+      void onSubmitted()
+        .then((fraiches) => {
+          if (fraiches) {
+            appliquerDonneesServeur(fraiches);
+          }
+        })
+        .catch(() => undefined);
+    }
+  );
+
+  // Les données reçues à l'ouverture viennent d'être lues sur le serveur.
   useEffect(() => {
-    brouillon?.oublierSaisiesAcceptees();
+    brouillon?.rapprocher(empreintesServeur(etatDesLieux));
+    // Une seule fois par brouillon ouvert : les rechargements suivants
+    // passent par appliquerDonneesServeur.
   }, [brouillon]);
 
   useEffect(() => {
     setEtapeEstPrete(true);
   }, [index]);
 
+  // Empreinte des données du serveur affichées par l'écran de l'étape,
+  // prise quand il est monté (il ne relit pas les données ensuite) : c'est
+  // la base de la saisie qu'on y fait, même si les données sont relues
+  // entre-temps.
+  const ecranRef = useRef<{ cle: string; generation: number; base: string } | null>(null);
+
   const etape = etapes[index];
   if (!etape) {
     return <p className="p-4 text-sm text-red-600">Erreur : étape introuvable.</p>;
   }
+  if (ecranRef.current?.cle !== cleEtape(etape) || ecranRef.current.generation !== generationEcran) {
+    ecranRef.current = { cle: cleEtape(etape), generation: generationEcran, base: empreinteEtape(donnees, etape) };
+  }
+  const baseEcran = ecranRef.current.base;
 
   // Réponse de signature perdue en route : la signature a pu être enregistrée.
   // « Réessayer » reçoit alors un 409, qui n'est pas un échec.
@@ -152,7 +201,20 @@ export function EtatDesLieuxStepper({
   async function soumettre(segment: SegmentEtape, corps: unknown): Promise<void> {
     const etapeCourante = etape as Etape;
     const chemin = cheminEtape(donnees.id, segment);
-    const envoi = { cleEtape: cleEtape(etapeCourante), titre: etapeCourante.titre, ordre: index, chemin, corps };
+    const envoi = {
+      cleEtape: cleEtape(etapeCourante),
+      titre: etapeCourante.titre,
+      ordre: index,
+      chemin,
+      corps,
+      base: baseEcran
+    };
+    // Données relues depuis l'affichage de l'étape et modifiées ailleurs :
+    // rien ne part, le choix est demandé (décision 13).
+    if (brouillon?.verifierAvantEnvoi(envoi.cleEtape, envoi.titre, baseEcran, empreinteEtape(donnees, etapeCourante))) {
+      conflitRef.current = true;
+      return;
+    }
     if (brouillon && (brouillon.nombreEnAttente > 0 || navigator.onLine === false)) {
       brouillon.mettreEnFile(envoi);
       miseEnFileRef.current = true;
@@ -179,8 +241,7 @@ export function EtatDesLieuxStepper({
     try {
       const fraiches = await onSubmitted();
       if (fraiches) {
-        setDonnees(fraiches);
-        brouillon?.oublierSaisiesAcceptees();
+        appliquerDonneesServeur(fraiches);
       }
     } catch (err) {
       if (!brouillon || classerEchec(err) !== "reseau") {
@@ -194,8 +255,13 @@ export function EtatDesLieuxStepper({
     setIsSubmitting(true);
     const cle = cleEtape(etape as Etape);
     miseEnFileRef.current = false;
+    conflitRef.current = false;
     try {
       await handleRef.current?.submit();
+      if (conflitRef.current) {
+        // Conflit relevé : on reste sur l'étape, le choix est affiché.
+        return;
+      }
       if (miseEnFileRef.current) {
         // Gardée dans le téléphone : la saisie y reste jusqu'à l'envoi,
         // le parcours continue.
@@ -239,13 +305,44 @@ export function EtatDesLieuxStepper({
   const persistance: PersistanceEtape | undefined = brouillon
     ? {
         etatInitial: brouillon.saisie(cleEtape(etape), mode),
-        enregistrer: (etat) => brouillon.enregistrerSaisie(cleEtape(etape), mode, etat)
+        enregistrer: (etat) => brouillon.enregistrerSaisie(cleEtape(etape), mode, etat, baseEcran)
       }
     : undefined;
 
   // Une signature ne porte que sur ce que le serveur a reçu : jamais tant
-  // qu'une étape attend dans le téléphone.
-  const signatureBloquee = etape.type === "signature" && etatFile.enAttente > 0;
+  // qu'une étape attend dans le téléphone ou qu'un conflit attend un choix.
+  const signatureBloquee =
+    etape.type === "signature" && (etatFile.enAttente > 0 || etatFile.conflits.length > 0);
+  // Étape modifiée ailleurs : « Suivant » écraserait la version du serveur
+  // sans que l'utilisateur l'ait choisi.
+  const etapeEnConflit = etatFile.conflits.some((c) => c.cleEtape === cleEtape(etape));
+
+  function choisirVersionServeur(cle: string): void {
+    brouillon?.reprendreVersionServeur(cle);
+    // L'écran affiché repart des données du serveur.
+    setGenerationEcran((g) => g + 1);
+    lancerVidage();
+  }
+
+  function choisirMaSaisie(cle: string): void {
+    const conflit = etatFile.conflits.find((c) => c.cleEtape === cle);
+    if (conflit && ecranRef.current?.cle === cle) {
+      // Ce qui est affiché remplacera la version du serveur, même sans
+      // saisie gardée (sinon la vérification avant envoi rebouclerait).
+      ecranRef.current.base = conflit.empreinteServeur;
+    }
+    brouillon?.garderMaSaisie(cle);
+    lancerVidage();
+  }
+
+  async function abandonnerElementRefuse(cleAffichee: string): Promise<void> {
+    const cle = brouillon?.refus?.cleEtape;
+    await brouillon?.abandonnerElementRefuse();
+    if (cle === cleAffichee) {
+      setGenerationEcran((g) => g + 1);
+    }
+    lancerVidage();
+  }
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col">
@@ -266,7 +363,8 @@ export function EtatDesLieuxStepper({
             style={{ width: `${((index + 1) / etapes.length) * 100}%` }}
           />
         </div>
-        <BandeauEnvoi etat={etatFile} onReessayer={reessayer} />
+        <BandeauEnvoi etat={etatFile} onReessayer={reessayer} onAbandonner={() => void abandonnerElementRefuse(cleEtape(etape))} />
+        <ChoixConflits conflits={etatFile.conflits} onGarderMaSaisie={choisirMaSaisie} onVersionServeur={choisirVersionServeur} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4">
@@ -285,8 +383,10 @@ export function EtatDesLieuxStepper({
 
         {signatureBloquee && (
           <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            Signature impossible tant que des étapes attendent d'être envoyées ({libelleAttente(etatFile.attente)}). Le
-            document signé doit contenir toute la saisie : attendez « Tout est envoyé ».
+            Signature impossible tant que des étapes attendent d'être envoyées
+            {etatFile.enAttente > 0 ? ` (${libelleAttente(etatFile.attente)})` : ""}
+            {etatFile.conflits.length > 0 ? " ou qu'une étape modifiée ailleurs attend votre choix" : ""}. Le document
+            signé doit contenir toute la saisie : attendez « Tout est envoyé ».
           </p>
         )}
 
@@ -294,7 +394,9 @@ export function EtatDesLieuxStepper({
           <ChampsEntreeVidesAvertissement donnees={donnees} appartement={appartement} />
         )}
 
-        {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations, persistance, soumettre)}
+        <Fragment key={generationEcran}>
+          {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations, persistance, soumettre)}
+        </Fragment>
 
         {error && (
           <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3">
@@ -317,7 +419,7 @@ export function EtatDesLieuxStepper({
         <button
           type="button"
           onClick={() => void handleSuivant()}
-          disabled={isSubmitting || !etapeEstPrete || signatureBloquee}
+          disabled={isSubmitting || !etapeEstPrete || signatureBloquee || etapeEnConflit}
           className="flex-1 rounded-md bg-indigo-700 py-3 text-base font-medium text-white disabled:opacity-50"
         >
           {isSubmitting ? "Envoi…" : error ? "Réessayer" : index === etapes.length - 1 ? "Terminer" : "Suivant"}

@@ -10,6 +10,7 @@ import {
   seulementSiUtile,
   type Attente,
   type BrouillonEtatDesLieux,
+  type Conflit,
   type EnvoiEnAttente,
   type IdentiteBrouillon,
   type ModeSaisie,
@@ -29,7 +30,9 @@ export interface StockageBrouillons {
   compterPhotos(): Promise<number>;
 }
 
-export type NouvelEnvoi = Pick<EnvoiEnAttente, "cleEtape" | "titre" | "ordre" | "chemin" | "corps">;
+export type NouvelEnvoi = Pick<EnvoiEnAttente, "cleEtape" | "titre" | "ordre" | "chemin" | "corps"> & {
+  base?: string | null;
+};
 
 // Brouillon d'un état des lieux pour un compte, tenu en mémoire et recopié
 // dans le téléphone à chaque changement. Les écritures partent l'une après
@@ -154,17 +157,154 @@ export class BrouillonLocal {
     return saisie && saisie.mode === mode ? saisie.etat : undefined;
   }
 
-  enregistrerSaisie(cleEtape: string, mode: ModeSaisie, etat: unknown): void {
-    const base = this.base();
+  // baseServeur : empreinte des données du serveur affichées quand la
+  // saisie commence. Une saisie existante garde la base de sa création ;
+  // reprise après un envoi accepté (données pas encore relues), elle
+  // prendra celle du prochain rapprochement.
+  enregistrerSaisie(cleEtape: string, mode: ModeSaisie, etat: unknown, baseServeur: string | null = null): void {
+    const fiche = this.fiche();
+    const existante = fiche.saisies[cleEtape];
+    const base = existante ? (existante.acceptee ? null : existante.base) : baseServeur;
     this.remplacer({
-      ...base,
+      ...fiche,
       indexEtape: this.indexCourant,
       saisies: {
-        ...base.saisies,
-        [cleEtape]: { mode, etat, enregistreeLe: this.horodatage(), revision: base.prochaineRevision, acceptee: false }
+        ...fiche.saisies,
+        [cleEtape]: {
+          mode,
+          etat,
+          enregistreeLe: this.horodatage(),
+          revision: fiche.prochaineRevision,
+          acceptee: false,
+          base
+        }
       },
-      prochaineRevision: base.prochaineRevision + 1
+      prochaineRevision: fiche.prochaineRevision + 1
     });
+  }
+
+  get conflits(): Conflit[] {
+    return Object.values(this.courant?.conflits ?? {});
+  }
+
+  enConflit(cleEtape: string): boolean {
+    return this.courant?.conflits[cleEtape] !== undefined;
+  }
+
+  // Les données du serveur viennent d'être relues (ouverture, rechargement
+  // après un envoi, avant un vidage de la file). Pour chaque étape du
+  // parcours :
+  // - une saisie acceptée est oubliée (le serveur l'a) ;
+  // - une base inconnue prend l'empreinte actuelle ;
+  // - une base différente de l'empreinte actuelle : l'étape a été modifiée
+  //   ailleurs depuis, conflit (décision 13, jamais d'écrasement
+  //   silencieux).
+  rapprocher(serveur: ReadonlyMap<string, { empreinte: string; titre: string }>): void {
+    if (!this.courant) {
+      return;
+    }
+    const saisies = Object.fromEntries(
+      Object.entries(this.courant.saisies)
+        .filter(([, s]) => !s.acceptee)
+        .map(([cle, s]) => [cle, s.base === null && serveur.has(cle) ? { ...s, base: serveur.get(cle)!.empreinte } : s])
+    );
+    const envois = Object.fromEntries(
+      Object.entries(this.courant.envois).map(([cle, e]) => [
+        cle,
+        e.base === null && serveur.has(cle) ? { ...e, base: saisies[cle]?.base ?? serveur.get(cle)!.empreinte } : e
+      ])
+    );
+    const conflits: Record<string, Conflit> = { ...this.courant.conflits };
+    for (const [cle, actuel] of serveur) {
+      const base = saisies[cle]?.base ?? envois[cle]?.base ?? null;
+      if (base !== null && base !== actuel.empreinte && conflits[cle] === undefined) {
+        conflits[cle] = { cleEtape: cle, titre: actuel.titre, empreinteServeur: actuel.empreinte };
+      }
+    }
+    this.remplacer(seulementSiUtile({ ...this.courant, saisies, envois, conflits }));
+  }
+
+  // Avant d'envoyer une étape, contre les dernières données connues du
+  // serveur (sans réseau) : la saisie (ou, sans saisie, l'écran affiché,
+  // baseEcran) part-elle de la version actuelle ? Sinon conflit, rien ne
+  // doit partir. Une saisie déjà acceptée n'est pas vérifiée : le serveur
+  // a notre version, les données relues peuvent ne pas l'avoir encore.
+  verifierAvantEnvoi(cleEtape: string, titre: string, baseEcran: string, empreinteActuelle: string): boolean {
+    if (this.courant?.conflits[cleEtape]) {
+      return true;
+    }
+    const saisie = this.courant?.saisies[cleEtape];
+    if (saisie?.acceptee) {
+      return false;
+    }
+    const base = saisie ? saisie.base : (this.courant?.envois[cleEtape]?.base ?? baseEcran);
+    if (base === null || base === empreinteActuelle) {
+      return false;
+    }
+    const fiche = this.fiche();
+    this.remplacer({
+      ...fiche,
+      conflits: { ...fiche.conflits, [cleEtape]: { cleEtape, titre, empreinteServeur: empreinteActuelle } }
+    });
+    return true;
+  }
+
+  // Choix « Garder ma saisie » : elle repart de la version actuelle du
+  // serveur et sera envoyée (elle remplacera celle-ci).
+  garderMaSaisie(cleEtape: string): void {
+    const conflit = this.courant?.conflits[cleEtape];
+    if (!this.courant || !conflit) {
+      return;
+    }
+    const saisie = this.courant.saisies[cleEtape];
+    const envoi = this.courant.envois[cleEtape];
+    this.remplacer({
+      ...this.courant,
+      saisies: saisie ? { ...this.courant.saisies, [cleEtape]: { ...saisie, base: conflit.empreinteServeur } } : this.courant.saisies,
+      envois: envoi ? { ...this.courant.envois, [cleEtape]: { ...envoi, base: conflit.empreinteServeur } } : this.courant.envois,
+      conflits: sansCle(this.courant.conflits, cleEtape)
+    });
+  }
+
+  // Choix « Reprendre la version enregistrée » : la saisie du téléphone
+  // pour cette étape est abandonnée (choix explicite de l'utilisateur).
+  reprendreVersionServeur(cleEtape: string): void {
+    if (!this.courant?.conflits[cleEtape]) {
+      return;
+    }
+    this.remplacer(
+      seulementSiUtile({
+        ...this.courant,
+        saisies: sansCle(this.courant.saisies, cleEtape),
+        envois: sansCle(this.courant.envois, cleEtape),
+        conflits: sansCle(this.courant.conflits, cleEtape),
+        refus: this.courant.refus?.cleEtape === cleEtape ? null : this.courant.refus
+      })
+    );
+  }
+
+  // Abandon, par l'utilisateur, de l'élément refusé par le serveur (étape
+  // ou photo) : il quitte le téléphone et la file repart.
+  async abandonnerElementRefuse(): Promise<void> {
+    const refus = this.courant?.refus;
+    if (!this.courant || !refus) {
+      return;
+    }
+    const photo = this.photos.find((p) => `photo:${p.identifiantClient}` === refus.cleEtape);
+    if (photo) {
+      await this.abandonnerPhoto(photo);
+    }
+    if (!this.courant) {
+      return;
+    }
+    this.remplacer(
+      seulementSiUtile({
+        ...this.courant,
+        saisies: sansCle(this.courant.saisies, refus.cleEtape),
+        envois: sansCle(this.courant.envois, refus.cleEtape),
+        refus: null
+      })
+    );
   }
 
   // Appelé quand le serveur a accepté l'étape envoyée directement : sa
@@ -185,36 +325,32 @@ export class BrouillonLocal {
     );
   }
 
-  // Les données du serveur viennent d'être relues : elles contiennent tout
-  // ce qu'il a accepté, les saisies acceptées n'ont plus à être gardées.
-  oublierSaisiesAcceptees(): void {
-    if (!this.courant || !Object.values(this.courant.saisies).some((s) => s.acceptee)) {
-      return;
-    }
-    this.remplacer(
-      seulementSiUtile({
-        ...this.courant,
-        saisies: Object.fromEntries(Object.entries(this.courant.saisies).filter(([, s]) => !s.acceptee))
-      })
-    );
-  }
-
   // Étape gardée pour un envoi différé. Une même étape remise en file
-  // remplace la précédente : seule la dernière version part.
+  // remplace la précédente : seule la dernière version part. Sa base est
+  // celle de la saisie s'il y en a une (sinon celle donnée ici).
   mettreEnFile(envoi: NouvelEnvoi): void {
-    const base = this.base();
+    const fiche = this.fiche();
+    const saisie = fiche.saisies[envoi.cleEtape];
     this.remplacer({
-      ...base,
+      ...fiche,
       indexEtape: this.indexCourant,
       envois: {
-        ...base.envois,
+        ...fiche.envois,
         [envoi.cleEtape]: {
-          ...envoi,
-          revisionSaisie: base.saisies[envoi.cleEtape]?.revision ?? null,
-          misEnFileLe: this.horodatage()
+          cleEtape: envoi.cleEtape,
+          titre: envoi.titre,
+          ordre: envoi.ordre,
+          chemin: envoi.chemin,
+          corps: envoi.corps,
+          revisionSaisie: saisie?.revision ?? null,
+          misEnFileLe: this.horodatage(),
+          // Saisie déjà acceptée : le serveur a cette version, sa base
+          // d'origine n'est plus la bonne ; relevée au prochain
+          // rapprochement.
+          base: saisie ? (saisie.acceptee ? null : saisie.base) : (envoi.base ?? null)
         }
       },
-      refus: base.refus?.cleEtape === envoi.cleEtape ? null : base.refus
+      refus: fiche.refus?.cleEtape === envoi.cleEtape ? null : fiche.refus
     });
   }
 
@@ -245,7 +381,7 @@ export class BrouillonLocal {
   // Une photo refusée peut l'être sans aucune saisie en cours : la fiche
   // est alors créée pour garder le refus.
   marquerRefus(envoi: Pick<EnvoiEnAttente, "cleEtape" | "titre">, message: string): void {
-    this.remplacer({ ...this.base(), refus: { cleEtape: envoi.cleEtape, titre: envoi.titre, message } });
+    this.remplacer({ ...this.fiche(), refus: { cleEtape: envoi.cleEtape, titre: envoi.titre, message } });
   }
 
   leverRefus(): void {
@@ -265,7 +401,7 @@ export class BrouillonLocal {
     return this.ecritures;
   }
 
-  private base(): BrouillonEtatDesLieux {
+  private fiche(): BrouillonEtatDesLieux {
     return this.courant ?? nouveauBrouillon(this.identite, this.indexCourant, this.horodatage());
   }
 

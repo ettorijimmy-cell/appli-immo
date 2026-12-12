@@ -3787,6 +3787,31 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   `navigator.storage.persist()` demandé à l'ouverture d'un état des lieux
   (effet réel sur iPhone : à vérifier à l'essai). L'écran de connexion et
   le bandeau comptent étapes et photos à part.
+- Commit 4 (fait) : conflits (décision 13), détectés sur le téléphone
+  seulement. Chaque saisie et chaque envoi en file gardent l'empreinte
+  des données du serveur dont ils sont partis (`empreinte-etape.ts` :
+  lignes complètes de l'étape, colonne version comprise, forme
+  canonique). Les données relues (ouverture, rechargement après un envoi,
+  et AVANT chaque vidage de la file) sont rapprochées du brouillon :
+  empreinte différente = l'étape a été modifiée ailleurs, conflit. Rien
+  ne part et « Suivant » est bloqué sur cette étape tant que
+  l'utilisateur n'a pas choisi : « Garder ma saisie du téléphone » (elle
+  remplacera la version du serveur) ou « Reprendre la version
+  enregistrée » (la saisie du téléphone est abandonnée, l'écran repart du
+  serveur). La base d'une saisie est l'empreinte des données affichées
+  quand l'écran de l'étape a été monté (il ne relit pas les données
+  ensuite) ; avant un envoi direct, elle est comparée aux dernières
+  données connues du serveur, sans réseau. Signature impossible tant
+  qu'un conflit attend. Un élément
+  refusé à l'envoi différé (étape ou photo) peut maintenant être
+  abandonné depuis le bandeau. Limites connues : (1) une saisie reprise
+  après son propre envoi accepté, données pas encore relues, prend la
+  base du rapprochement suivant : une modification faite ailleurs dans
+  cet intervalle n'est pas vue ; (2) l'envoi direct avec réseau ne relit
+  pas le serveur avant d'écrire : une modification faite ailleurs depuis
+  la dernière lecture n'est pas vue (comme avant le chantier) ; les deux
+  relèvent du contrôle « version attendue » côté serveur, ci-dessous.
+  Format du brouillon passé à 4.
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et

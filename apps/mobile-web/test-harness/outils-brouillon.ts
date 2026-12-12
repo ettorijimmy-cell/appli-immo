@@ -70,6 +70,10 @@ export interface Backend {
   // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
   // toujours insérée ; un id neuf fourni par le téléphone est gardé.
   cles: (LigneCleEnvoyee & { id: string })[];
+  // Lignes de pièce du serveur (entree, sejour, cuisine). Un envoi accepté
+  // monte leur version, comme le vrai serveur ; un test peut aussi les
+  // changer « ailleurs » (desktop).
+  pieces: Record<string, { id: string; etatDesLieuxId: string; version: number } & Record<string, unknown>>;
   // Chaque POST /documents reçu (accepté ou non), et les photos acceptées.
   tentativesPhotos: PhotoRecue[];
   photos: PhotoRecue[];
@@ -105,6 +109,7 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     coupureApres: null,
     retenirProchainPatch: null,
     cles: [],
+    pieces: {},
     tentativesPhotos: [],
     photos: [],
     prochaineReponsePhoto: null
@@ -145,6 +150,7 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     if (pathname === "/etats-des-lieux" && methode === "GET") {
       return json(route, {
         ...EDL,
+        ...backend.pieces,
         cles: backend.cles.map((l) => ({
           etatDesLieuxId: "edl-1",
           libelleAutre: null,
@@ -193,6 +199,11 @@ export async function simulerBackend(page: Page): Promise<Backend> {
       const segment = pathname.slice("/etats-des-lieux/edl-1/".length);
       const corps: unknown = requete.postDataJSON();
       backend.patchs.push({ segment, corps });
+      const piece = /^piece-(entree|sejour|cuisine)$/.exec(segment)?.[1];
+      if (piece) {
+        const avant = backend.pieces[piece];
+        backend.pieces[piece] = { id: `piece-${piece}`, etatDesLieuxId: "edl-1", version: (avant?.version ?? 0) + 1 };
+      }
       if (segment === "cles") {
         for (const ligne of (corps as { lignes: LigneCleEnvoyee[] }).lignes) {
           const existante = ligne.id ? backend.cles.find((l) => l.id === ligne.id) : undefined;

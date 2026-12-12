@@ -19,10 +19,12 @@ export function libelleAttente({ etapes, photos }: Attente): string {
 // (décision 3 : avec du réseau, rien ne change).
 export function BandeauEnvoi({
   etat,
-  onReessayer
+  onReessayer,
+  onAbandonner
 }: {
   etat: EtatFileEnvoi;
   onReessayer: () => void;
+  onAbandonner: () => void;
 }): React.JSX.Element | null {
   if (etat.refus) {
     return (
@@ -34,9 +36,15 @@ export function BandeauEnvoi({
           La saisie reste sur le téléphone ({libelleAttente(etat.attente)} en attente). Corrigez l'étape puis appuyez
           sur « Suivant », ou réessayez l'envoi.
         </p>
-        <button type="button" onClick={onReessayer} className="mt-1 text-sm font-medium underline underline-offset-2">
-          Réessayer l'envoi
-        </button>
+        <div className="mt-1 flex flex-wrap gap-x-4">
+          <button type="button" onClick={onReessayer} className="text-sm font-medium underline underline-offset-2">
+            Réessayer l'envoi
+          </button>
+          {/* Choix explicite : l'élément refusé quitte le téléphone. */}
+          <button type="button" onClick={onAbandonner} className="text-sm font-medium underline underline-offset-2">
+            {etat.refus.cleEtape.startsWith("photo:") ? "Abandonner cette photo" : "Abandonner ma saisie de cette étape"}
+          </button>
+        </div>
       </div>
     );
   }

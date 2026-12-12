@@ -20,7 +20,8 @@
 // présent et indicateur surServeur (option A).
 // 3 (2026-12-12) : file d'envoi (envois, refus, révisions des saisies,
 // saisies acceptées gardées jusqu'au rechargement).
-export const FORMAT_BROUILLON = 3;
+// 4 (2026-12-12) : base de version des saisies et des envois, conflits.
+export const FORMAT_BROUILLON = 4;
 
 export type ModeSaisie = "entree" | "sortie";
 
@@ -38,6 +39,19 @@ export interface SaisieEtape {
   // l'étape hors réseau montrerait l'ancien état du serveur, renvoyé
   // ensuite par-dessus la saisie acceptée.
   acceptee: boolean;
+  // Empreinte des données du serveur dont la saisie est partie
+  // (empreinte-etape.ts, décision 13). null : à relever au prochain
+  // rapprochement (saisie reprise après un envoi accepté, données pas
+  // encore relues).
+  base: string | null;
+}
+
+// Étape modifiée ailleurs (desktop) depuis la saisie du téléphone : rien
+// ne part ni ne s'écrase tant que l'utilisateur n'a pas choisi.
+export interface Conflit {
+  cleEtape: string;
+  titre: string;
+  empreinteServeur: string;
 }
 
 // Envoi d'une étape gardé pour plus tard (réseau absent ou serveur
@@ -52,6 +66,9 @@ export interface EnvoiEnAttente {
   corps: unknown;
   revisionSaisie: number | null;
   misEnFileLe: string;
+  // Empreinte des données du serveur dont l'envoi est parti (celle de la
+  // saisie s'il y en a une).
+  base: string | null;
 }
 
 // Refus du serveur au moment de l'envoi différé (validation, champ figé
@@ -113,6 +130,7 @@ export interface BrouillonEtatDesLieux {
   saisies: Record<string, SaisieEtape>;
   envois: Record<string, EnvoiEnAttente>;
   refus: RefusEnvoi | null;
+  conflits: Record<string, Conflit>;
   prochaineRevision: number;
   misAJourLe: string;
 }
@@ -142,6 +160,7 @@ export function brouillonDuFormat(valeur: unknown): valeur is BrouillonEtatDesLi
     Number.isInteger(valeur["indexEtape"]) &&
     estObjet(valeur["saisies"]) &&
     estObjet(valeur["envois"]) &&
+    estObjet(valeur["conflits"]) &&
     typeof valeur["prochaineRevision"] === "number"
   );
 }
@@ -165,17 +184,20 @@ export function nouveauBrouillon(identite: IdentiteBrouillon, indexEtape: number
     saisies: {},
     envois: {},
     refus: null,
+    conflits: {},
     prochaineRevision: 1,
     misAJourLe: maintenant
   };
 }
 
 // null : plus rien à garder, le brouillon doit être effacé.
-// Un refus en cours (une photo refusée, sans aucune saisie) se garde aussi.
+// Un refus en cours (une photo refusée, sans aucune saisie) ou un conflit
+// en attente de choix se gardent aussi.
 export function seulementSiUtile(brouillon: BrouillonEtatDesLieux): BrouillonEtatDesLieux | null {
   return Object.keys(brouillon.saisies).length === 0 &&
     Object.keys(brouillon.envois).length === 0 &&
-    brouillon.refus === null
+    brouillon.refus === null &&
+    Object.keys(brouillon.conflits).length === 0
     ? null
     : brouillon;
 }
