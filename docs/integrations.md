@@ -66,10 +66,33 @@ code : commits `ccd7687` (desktop) et `5c6a121` (backend).
 - Palier gratuit de PowerSync Cloud à l'époque : moins de 2 Go de
   données synchronisées par mois.
 
-Le nettoyage de production (instance PowerSync Cloud, slot de
-réplication, publication, rôle, IP autorisées, variables) est fait par
-Jimmy lui-même ; tant qu'il n'est pas confirmé, ne pas supposer que ces
-objets ont disparu.
+**Nettoyage de production fait par Jimmy le 2026-12-12** (19 h 36 à
+20 h 01), après déploiement du backend `98b2e73` et installation du
+desktop sans PowerSync :
+
+- aucun slot de réplication ni connexion à supprimer (instance
+  PowerSync « Development » déjà arrêtée depuis le 2026-11-22) ;
+- publication `powersync` supprimée (`DROP PUBLICATION`) ;
+- droits de `powersync_role` sur les tables et séquences révoqués ;
+  l'`USAGE` sur le schéma `public` n'était pas révocable par
+  `appli_immo_app` (accordé par `pg_database_owner`) ;
+- rôle `powersync_role` supprimé par la console Scaleway. **Astuce pour
+  une reprise ou un futur retrait** : la console refusait d'abord la
+  suppression (409, objets dépendants : droits par défaut posés par
+  `_rdb_superadmin`) ; passer la permission de l'utilisateur de
+  « Custom » à « None » dans la console, puis le supprimer, a
+  fonctionné ;
+- IP autorisées : les 5 IP PowerSync retirées, ainsi qu'une ancienne IP
+  personnelle ; il ne reste que l'IP d'administration de Jimmy ;
+- variables `POWERSYNC_*` retirées du conteneur backend (redéployé) ;
+- instance PowerSync Cloud détruite (« all sync bucket data will be
+  deleted ») ; projet à supprimer ;
+- `wal_level` laissé à `logical` ;
+- contrôle final en lecture seule : aucune publication, aucun slot,
+  aucun rôle, aucun droit, aucune session PowerSync.
+
+Script `apps/backend/scripts/powersync-publication.ts` supprimé ensuite
+(il reste lisible au commit `c84f370`).
 
 ## API Claude (Anthropic) — IA
 

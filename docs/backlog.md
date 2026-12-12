@@ -679,9 +679,9 @@ les trois parcours ci-dessus).
   voir docs/integrations.md) plus l'IP personnelle actuelle du
   propriétaire pour l'administration ponctuelle (psql direct, migrations
   manuelles) — 6 IP au total, `0.0.0.0/0` n'est plus présent.
-  **Suite (2026-12-12)** : PowerSync retiré ; les 5 IP PowerSync sont à
-  retirer par Jimmy en fin de nettoyage de production, il ne restera
-  que son IP d'administration.
+  **Suite (2026-12-12)** : PowerSync retiré ; Jimmy a retiré les 5 IP
+  PowerSync et une ancienne IP personnelle le 2026-12-12 : il ne reste
+  que son IP d'administration actuelle.
 
 - **Chiffrement local de la base SQLite PowerSync — résolu (2026-08-14) ;
   sans objet depuis le retrait de PowerSync (2026-12-12), conservé pour
@@ -1904,10 +1904,15 @@ les trois parcours ci-dessus).
   hors-ligne prévu est le brouillon local de l'état des lieux sur le
   téléphone (sans PowerSync). Le reste de cette entrée est historique ;
   le yaml cité est désormais `docs/archive/powersync-sync-streams.yaml`.
-  Nettoyage de production (instance PowerSync Cloud, slot de
-  réplication, publication, `powersync_role`, IP autorisées, variables)
-  fait par Jimmy lui-même, puis suppression de
-  `apps/backend/scripts/powersync-publication.ts` dans un dernier commit.
+  **Nettoyage de production fait par Jimmy le 2026-12-12** : publication
+  `powersync` supprimée, droits révoqués, `powersync_role` supprimé par
+  la console Scaleway (après passage de sa permission de « Custom » à
+  « None », astuce notée dans docs/integrations.md), IP PowerSync
+  retirées des IP autorisées, variables `POWERSYNC_*` retirées du
+  backend, instance PowerSync Cloud détruite, `wal_level` laissé à
+  `logical` ; aucun slot n'existait plus. Puis suppression de
+  `apps/backend/scripts/powersync-publication.ts` (dernier commit du
+  retrait ; lisible au commit `c84f370`).
 
   Historique (2026-10-22) : chantier de déploiement terminé — config
   complète (32 streams) déployée dans le dashboard PowerSync, confirmée
