@@ -15,10 +15,6 @@ export interface StockageBrouillons {
   effacer(cle: string): Promise<void>;
 }
 
-// Jeton opaque d'une saisie à un instant donné : la confirmation par le
-// serveur ne retire la saisie que si elle n'a pas changé depuis l'envoi.
-export type InstantaneSaisie = unknown;
-
 // Brouillon d'un état des lieux pour un compte, tenu en mémoire et recopié
 // dans le téléphone à chaque changement. Les écritures partent l'une après
 // l'autre, dans l'ordre des changements : la dernière saisie gagne
@@ -63,10 +59,6 @@ export class BrouillonLocal {
     return saisie && saisie.mode === mode ? saisie.etat : undefined;
   }
 
-  instantane(cleEtape: string): InstantaneSaisie {
-    return this.courant?.saisies[cleEtape];
-  }
-
   enregistrerSaisie(cleEtape: string, mode: ModeSaisie, etat: unknown): void {
     this.courant = avecSaisie(this.courant, this.identite, this.indexCourant, cleEtape, {
       mode,
@@ -76,10 +68,15 @@ export class BrouillonLocal {
     this.persister();
   }
 
-  // Appelé quand le serveur a accepté l'étape. Ne retire la saisie que si
-  // c'est bien celle qui a été envoyée (pas une frappe arrivée entre-temps).
-  confirmerEtape(cleEtape: string, envoyee: InstantaneSaisie): void {
-    if (!this.courant || envoyee === undefined || this.courant.saisies[cleEtape] !== envoyee) {
+  // Appelé quand le serveur a accepté l'étape : sa saisie est retirée,
+  // TOUJOURS, même si elle a changé pendant l'envoi. Une saisie déjà
+  // acceptée ne doit jamais repartir : le serveur insère à chaque envoi une
+  // nouvelle ligne de clé ou d'équipement envoyée sans id
+  // (upsertEtArchiverParId), un second envoi créerait des doublons dans le
+  // document. L'écran repart alors des données du serveur, comme avant le
+  // brouillon (une frappe faite pendant l'envoi est perdue, comme avant).
+  confirmerEtape(cleEtape: string): void {
+    if (!this.courant?.saisies[cleEtape]) {
       return;
     }
     this.courant = sansSaisie(this.courant, cleEtape);

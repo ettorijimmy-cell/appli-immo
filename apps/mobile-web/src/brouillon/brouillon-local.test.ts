@@ -98,30 +98,28 @@ describe("BrouillonLocal", () => {
     const stockage = new StockageMemoire();
     const brouillon = await ouvrir(stockage);
     brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "TB" } });
-    const envoyee = brouillon.instantane("piece-sejour-");
-    brouillon.confirmerEtape("piece-sejour-", envoyee);
+    brouillon.confirmerEtape("piece-sejour-");
     await brouillon.attendreEcritures();
     expect(stockage.contenu.has(CLE)).toBe(false);
     expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
   });
 
-  it("confirmation : une saisie modifiée pendant l'envoi n'est pas retirée", async () => {
+  it("confirmation : une saisie modifiée pendant l'envoi est retirée aussi (jamais renvoyée, pas de doublon)", async () => {
     const stockage = new StockageMemoire();
     const brouillon = await ouvrir(stockage);
-    brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "TB" } });
-    const envoyee = brouillon.instantane("piece-sejour-");
-    brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "M" } });
-    brouillon.confirmerEtape("piece-sejour-", envoyee);
+    brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "2" }]);
+    brouillon.enregistrerSaisie("cles-", "entree", [{ typeCle: "immeuble", nombre: "3" }]);
+    brouillon.confirmerEtape("cles-");
     await brouillon.attendreEcritures();
-    expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: { mur: "M" } });
-    expect(stockage.contenu.has(CLE)).toBe(true);
+    expect(brouillon.saisie("cles-", "entree")).toBeUndefined();
+    expect(stockage.contenu.has(CLE)).toBe(false);
   });
 
   it("confirmation d'une étape jamais saisie : rien ne change", async () => {
     const stockage = new StockageMemoire();
     const brouillon = await ouvrir(stockage);
     brouillon.enregistrerSaisie("cles-", "entree", []);
-    brouillon.confirmerEtape("compteurs-", brouillon.instantane("compteurs-"));
+    brouillon.confirmerEtape("compteurs-");
     await brouillon.attendreEcritures();
     expect(brouillon.saisie("cles-", "entree")).toEqual([]);
   });
@@ -131,7 +129,7 @@ describe("BrouillonLocal", () => {
     const brouillon = await ouvrir(stockage);
     brouillon.enregistrerSaisie("cles-", "entree", [{ nombre: "2" }]);
     brouillon.enregistrerSaisie("compteurs-", "entree", { a: "1" });
-    brouillon.confirmerEtape("compteurs-", brouillon.instantane("compteurs-"));
+    brouillon.confirmerEtape("compteurs-");
     await brouillon.attendreEcritures();
     const relu = await ouvrir(stockage);
     expect(relu.saisie("cles-", "entree")).toEqual([{ nombre: "2" }]);

@@ -3744,7 +3744,21 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   d'envoi différé : sans réseau, « Suivant » bloque toujours sur
   « Réessayer » (commit 2). Une fiche dont la phase a changé entre-temps
   (entrée signée sur le desktop) n'est pas restituée mais reste gardée
-  (traitement des conflits : commit 4).
+  (traitement des conflits : commit 4). Une étape acceptée par le
+  serveur retire TOUJOURS sa saisie du téléphone, même modifiée pendant
+  l'envoi : le serveur insère à chaque envoi une ligne de clé ou
+  d'équipement divers envoyée sans id (`upsertEtArchiverParId`), un
+  second envoi créerait des doublons dans le document.
+- **Doublons au rejeu (clés, équipements divers), constaté le
+  2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
+  n'archive les lignes absentes de l'envoi. Les pièces, compteurs et
+  l'inventaire (rangé par élément du catalogue) se rejouent sans risque.
+  Conséquences : (1) défaut ANTÉRIEUR au brouillon, rare : si le
+  rechargement qui suit un envoi réussi des clés échoue, « Réessayer »
+  renvoie les mêmes lignes sans id et les double ; (2) la file d'envoi
+  (commit 2) ne peut pas rejouer ces deux étapes après une réponse
+  perdue sans créer de doublons. Décision de Jimmy attendue avant le
+  commit 2.
 - **À faire au backlog (SaaS)** : contrôle « version attendue » côté
   serveur sur les soumissions d'étape (409 si la ligne a changé depuis la
   lecture), pour fermer la fenêtre de course que la comparaison côté

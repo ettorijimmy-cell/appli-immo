@@ -125,12 +125,11 @@ export function EtatDesLieuxStepper({
     setError(null);
     setIsSubmitting(true);
     const cle = cleEtape(etape as Etape);
-    const saisieEnvoyee = brouillon?.instantane(cle);
     try {
       await handleRef.current?.submit();
-      // Le serveur a accepté l'étape : sa saisie n'a plus à rester dans le
-      // téléphone (sauf si elle a changé pendant l'envoi).
-      brouillon?.confirmerEtape(cle, saisieEnvoyee);
+      // Le serveur a accepté l'étape : sa saisie ne reste pas dans le
+      // téléphone et ne repartira jamais (voir BrouillonLocal.confirmerEtape).
+      brouillon?.confirmerEtape(cle);
       if (index === etapes.length - 1) {
         // La signature est acquise : un rechargement en échec ne doit
         // jamais laisser croire le contraire ni la faire rejouer.

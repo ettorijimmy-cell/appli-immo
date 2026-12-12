@@ -50,13 +50,24 @@ const EDL = {
   inventaire: []
 };
 
+interface LigneCleEnvoyee {
+  id?: string;
+  typeCle: string;
+  nombreEntree?: number;
+}
+
 interface Backend {
   patchs: { segment: string; corps: unknown }[];
   refuserProchainPatch: string | null;
+  // Réponse du prochain PATCH retenue jusqu'à ce que le test la libère.
+  retenirProchainPatch: Promise<void> | null;
+  // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
+  // toujours insérée, avec un nouvel id.
+  cles: (LigneCleEnvoyee & { id: string })[];
 }
 
 async function simulerBackend(page: Page): Promise<Backend> {
-  const backend: Backend = { patchs: [], refuserProchainPatch: null };
+  const backend: Backend = { patchs: [], refuserProchainPatch: null, retenirProchainPatch: null, cles: [] };
   await page.route("http://localhost:3000/**", async (route) => {
     const requete = route.request();
     const { pathname } = new URL(requete.url());
@@ -88,7 +99,19 @@ async function simulerBackend(page: Page): Promise<Backend> {
       });
     }
     if (pathname === "/etats-des-lieux" && methode === "GET") {
-      return json(route, EDL);
+      return json(route, {
+        ...EDL,
+        cles: backend.cles.map((l) => ({
+          etatDesLieuxId: "edl-1",
+          libelleAutre: null,
+          nombreSortie: null,
+          commentaire: null,
+          commentaireSortie: null,
+          archivedAt: null,
+          nombreEntree: null,
+          ...l
+        }))
+      });
     }
     if (methode === "PATCH" && pathname.startsWith("/etats-des-lieux/edl-1/")) {
       if (backend.refuserProchainPatch) {
@@ -96,7 +119,24 @@ async function simulerBackend(page: Page): Promise<Backend> {
         backend.refuserProchainPatch = null;
         return json(route, { statusCode: 400, message, error: "Bad Request" }, 400);
       }
-      backend.patchs.push({ segment: pathname.slice("/etats-des-lieux/edl-1/".length), corps: requete.postDataJSON() });
+      const segment = pathname.slice("/etats-des-lieux/edl-1/".length);
+      const corps: unknown = requete.postDataJSON();
+      backend.patchs.push({ segment, corps });
+      if (segment === "cles") {
+        for (const ligne of (corps as { lignes: LigneCleEnvoyee[] }).lignes) {
+          const existante = ligne.id ? backend.cles.find((l) => l.id === ligne.id) : undefined;
+          if (existante) {
+            Object.assign(existante, ligne);
+          } else {
+            backend.cles.push({ ...ligne, id: `cle-${backend.cles.length + 1}` });
+          }
+        }
+      }
+      const retenue = backend.retenirProchainPatch;
+      backend.retenirProchainPatch = null;
+      if (retenue) {
+        await retenue;
+      }
       return json(route, {});
     }
     return json(route, []);
@@ -236,6 +276,43 @@ test("brouillon : rattaché au compte, jamais restitué sous un autre utilisateu
 
   const brouillons = await brouillonsEnregistres(page);
   expect(brouillons.map((b) => b.cle)).toEqual(["utilisateur-1:edl-1"]);
+});
+
+// Une ligne de clé sans id est toujours insérée par le serveur : une saisie
+// déjà acceptée ne doit jamais repartir, même si l'on a tapé pendant
+// l'envoi (sinon doublons dans le document).
+test("brouillon : une étape acceptée par le serveur n'est jamais renvoyée depuis le téléphone (clés sans doublon)", async ({
+  page
+}) => {
+  const backend = await simulerBackend(page);
+  await connecter(page, "utilisateur-1");
+  await page.goto("/test-harness/remise.html");
+  for (const suivante of ["Séjour 2/8", "Cuisine 3/8", "Compteurs 4/8", "Clés 5/8"]) {
+    await page.getByRole("button", { name: "Suivant" }).click();
+    await expect(page.getByText(suivante)).toBeVisible();
+  }
+
+  await page.getByRole("spinbutton").first().fill("2");
+  let liberer: () => void = () => undefined;
+  backend.retenirProchainPatch = new Promise<void>((resolve) => {
+    liberer = resolve;
+  });
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page.getByRole("button", { name: "Envoi…" })).toBeVisible();
+  await page.getByRole("spinbutton").nth(1).fill("3");
+  liberer();
+  await expect(page.getByText("Équipements divers 6/8")).toBeVisible();
+
+  await page.getByRole("button", { name: "Précédent" }).click();
+  await expect(page.getByText("Clés 5/8")).toBeVisible();
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page.getByText("Équipements divers 6/8")).toBeVisible();
+
+  const envoisCles = backend.patchs.filter((p) => p.segment === "cles");
+  expect(envoisCles).toHaveLength(2);
+  const second = (envoisCles[1]?.corps as { lignes: LigneCleEnvoyee[] }).lignes;
+  expect(second.every((l) => typeof l.id === "string")).toBe(true);
+  expect(backend.cles).toHaveLength(6);
 });
 
 test("brouillon : sans compte identifiable, rien n'est gardé sur le téléphone", async ({ page }) => {
