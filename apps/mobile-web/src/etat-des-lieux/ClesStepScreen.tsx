@@ -6,6 +6,7 @@ import {
   observationSortieASoumettre
 } from "core";
 import { forwardRef, useImperativeHandle } from "react";
+import { uuidv7 } from "uuidv7";
 import type { LigneCle, LigneCleInput, TypeCle } from "../api/etats-des-lieux";
 import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
@@ -21,7 +22,13 @@ const TYPES_CLE_FIXES: { valeur: TypeCle; label: string }[] = [
 ];
 
 interface LigneEditable {
-  id?: string | undefined;
+  // Toujours présent : une ligne neuve reçoit dès sa création un UUID v7
+  // créé par le téléphone (option A, 2026-12-12), si bien que renvoyer
+  // la même saisie met à jour la même ligne côté serveur, sans doublon.
+  id: string;
+  // Ligne déjà enregistrée sur le serveur (verrous de signature) — n'est
+  // plus déduit de la présence de l'id.
+  surServeur: boolean;
   typeCle: TypeCle;
   label: string;
   libelleAutre: string;
@@ -37,7 +44,8 @@ function initialiser(lignes: LigneCle[], mode: "entree" | "sortie"): LigneEditab
   const fixes = TYPES_CLE_FIXES.map(({ valeur, label }) => {
     const existante = actives.find((l) => l.typeCle === valeur) ?? null;
     return {
-      id: existante?.id,
+      id: existante?.id ?? uuidv7(),
+      surServeur: existante !== null,
       typeCle: valeur,
       label,
       libelleAutre: "",
@@ -52,6 +60,7 @@ function initialiser(lignes: LigneCle[], mode: "entree" | "sortie"): LigneEditab
     .filter((l) => l.typeCle === "autre")
     .map((l) => ({
       id: l.id,
+      surServeur: true,
       typeCle: "autre" as TypeCle,
       label: l.libelleAutre || "Autre",
       libelleAutre: l.libelleAutre ?? "",
@@ -69,8 +78,8 @@ function initialiser(lignes: LigneCle[], mode: "entree" | "sortie"): LigneEditab
 // selon `mode`, référence lecture seule de l'entrée à la sortie.
 //
 // entreeSignee/sortieSignee (chantier Signatures, revue du 2026-10-26) :
-// une ligne EXISTANTE (id connu) a typeCle/libelleAutre/commentaire gelés
-// dès l'entrée signée ; une ligne NEUVE (pas encore d'id — "+ Ajouter une
+// une ligne EXISTANTE (déjà sur le serveur) a typeCle/libelleAutre/commentaire gelés
+// dès l'entrée signée ; une ligne NEUVE (pas encore sur le serveur — "+ Ajouter une
 // autre clé") n'a que libelleAutre (son identité) et nombre (sortie)
 // éditables, jamais commentaire. Une fois la sortie signée, tout est
 // lecture seule — même classification que le verrou backend et que
@@ -97,7 +106,7 @@ export const ClesStepScreen = forwardRef<
           const commentaireSortie =
             mode === "sortie" ? observationSortieASoumettre(l.commentaireSortie, l.commentaireSortieEnregistre) : undefined;
           return {
-            ...(l.id && { id: l.id }),
+            id: l.id,
             typeCle: l.typeCle,
             ...(l.typeCle === "autre" && { libelleAutre: l.libelleAutre.trim() }),
             ...(l.nombre !== "" && { [mode === "entree" ? "nombreEntree" : "nombreSortie"]: Number(l.nombre) }),
@@ -118,7 +127,7 @@ export const ClesStepScreen = forwardRef<
   return (
     <div className="space-y-5">
       {etat.map((ligne, index) => {
-        const existante = ligne.id !== undefined;
+        const existante = ligne.surServeur;
         const champParams = {
           classification: CLASSIFICATION_CLES,
           champsIdentite: CHAMPS_IDENTITE_CLES,
@@ -136,7 +145,7 @@ export const ClesStepScreen = forwardRef<
 
         return (
           <div
-            key={ligne.id ?? `${ligne.typeCle}-${index}`}
+            key={ligne.id}
             className="space-y-2 border-b border-slate-100 pb-4 last:border-0"
           >
             {ligne.typeCle === "autre" ? (
@@ -204,6 +213,8 @@ export const ClesStepScreen = forwardRef<
             setEtat((v) => [
               ...v,
               {
+                id: uuidv7(),
+                surServeur: false,
                 typeCle: "autre",
                 label: "Autre",
                 libelleAutre: "",

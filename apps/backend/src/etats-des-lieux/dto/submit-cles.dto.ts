@@ -16,7 +16,9 @@ export type TypeCle = (typeof TYPES_CLE)[number];
 
 class LigneCleDto {
   // Identifie une ligne déjà enregistrée (renvoyée par un GET précédent).
-  // Absent = nouvelle ligne. Jamais de correspondance implicite par
+  // Absent = nouvelle ligne. Un UUID v7 jamais vu = nouvelle ligne créée
+  // sous cet id (id créé par le téléphone, rejeu sans doublon — voir
+  // docs/data-dictionary.md). Jamais de correspondance implicite par
   // contenu (type_cle n'est pas unique à cause des lignes "autre") — voir
   // EtatsDesLieuxService.upsertEtArchiverParId.
   @IsOptional()

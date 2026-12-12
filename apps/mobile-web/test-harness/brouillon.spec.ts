@@ -128,7 +128,9 @@ async function simulerBackend(page: Page): Promise<Backend> {
           if (existante) {
             Object.assign(existante, ligne);
           } else {
-            backend.cles.push({ ...ligne, id: `cle-${backend.cles.length + 1}` });
+            // Comme le vrai serveur depuis l'option A : un id neuf fourni
+            // par le téléphone est gardé, sinon un id est créé.
+            backend.cles.push({ ...ligne, id: ligne.id ?? `cle-${backend.cles.length + 1}` });
           }
         }
       }
@@ -313,6 +315,29 @@ test("brouillon : une étape acceptée par le serveur n'est jamais renvoyée dep
   const second = (envoisCles[1]?.corps as { lignes: LigneCleEnvoyee[] }).lignes;
   expect(second.every((l) => typeof l.id === "string")).toBe(true);
   expect(backend.cles).toHaveLength(6);
+});
+
+// Option A (2026-12-12) : chaque ligne neuve part avec un UUID v7 créé par
+// le téléphone ; renvoyer le même envoi met à jour les mêmes lignes.
+test("clés : chaque ligne neuve part avec un identifiant UUID v7 créé par le téléphone", async ({ page }) => {
+  const backend = await simulerBackend(page);
+  await connecter(page, "utilisateur-1");
+  await page.goto("/test-harness/remise.html");
+  for (const suivante of ["Séjour 2/8", "Cuisine 3/8", "Compteurs 4/8", "Clés 5/8"]) {
+    await page.getByRole("button", { name: "Suivant" }).click();
+    await expect(page.getByText(suivante)).toBeVisible();
+  }
+  await page.getByRole("button", { name: "+ Ajouter une autre clé" }).click();
+  await page.getByPlaceholder("Autre clé (libellé)").fill("Cadenas");
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page.getByText("Équipements divers 6/8")).toBeVisible();
+
+  const [envoi] = backend.patchs.filter((p) => p.segment === "cles");
+  const lignes = (envoi?.corps as { lignes: LigneCleEnvoyee[] }).lignes;
+  expect(lignes).toHaveLength(7);
+  const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  expect(lignes.every((l) => UUID_V7.test(l.id ?? ""))).toBe(true);
+  expect(new Set(lignes.map((l) => l.id)).size).toBe(7);
 });
 
 test("brouillon : sans compte identifiable, rien n'est gardé sur le téléphone", async ({ page }) => {

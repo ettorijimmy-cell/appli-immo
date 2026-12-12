@@ -6,13 +6,18 @@ import {
   observationSortieASoumettre
 } from "core";
 import { forwardRef, useImperativeHandle } from "react";
+import { uuidv7 } from "uuidv7";
 import type { EtatInventaire, LigneEquipementDivers, LigneEquipementDiversInput } from "../api/etats-des-lieux";
 import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import { BoutonsEtatInventaire, ChampReplie, ReferenceLectureSeule } from "./ui";
 
 interface LigneEditable {
-  id?: string;
+  // Toujours présent (UUID v7 créé par le téléphone pour une ligne neuve) :
+  // même règle que ClesStepScreen, renvoyer la même saisie ne double rien.
+  id: string;
+  // Ligne déjà enregistrée sur le serveur (verrous de signature).
+  surServeur: boolean;
   libelle: string;
   nombre: string;
   etat: string;
@@ -28,6 +33,7 @@ function initialiser(lignes: LigneEquipementDivers[], mode: "entree" | "sortie")
     .filter((l) => l.archivedAt === null)
     .map((l) => ({
       id: l.id,
+      surServeur: true,
       libelle: l.libelle,
       nombre: String((mode === "entree" ? l.nombreEntree : l.nombreSortie) ?? ""),
       etat: (mode === "entree" ? l.etatEntree : l.etatSortie) ?? "",
@@ -45,7 +51,7 @@ const LABEL_ETAT: Record<EtatInventaire, string> = { bon: "Bon", dusage: "D'usag
 // (soumission de toute la liste en un "Suivant", upsert par id).
 //
 // entreeSignee/sortieSignee : même règle que ClesStepScreen — ligne
-// existante (id connu) gelée sur libelle/commentaire dès l'entrée signée,
+// existante (déjà sur le serveur) gelée sur libelle/commentaire dès l'entrée signée,
 // ligne neuve limitée à libelle (identité) + sortie, tout verrouillé une
 // fois la sortie signée (CLASSIFICATION_EQUIPEMENTS_DIVERS/
 // CHAMPS_IDENTITE_EQUIPEMENTS_DIVERS, "core", champModifiable — même
@@ -71,7 +77,7 @@ export const EquipementsDiversStepScreen = forwardRef<
           const commentaireSortie =
             mode === "sortie" ? observationSortieASoumettre(l.commentaireSortie, l.commentaireSortieEnregistre) : undefined;
           return {
-            ...(l.id && { id: l.id }),
+            id: l.id,
             libelle: l.libelle.trim(),
             ...(l.nombre !== "" && { [mode === "entree" ? "nombreEntree" : "nombreSortie"]: Number(l.nombre) }),
             ...(l.etat && { [mode === "entree" ? "etatEntree" : "etatSortie"]: l.etat }),
@@ -92,7 +98,7 @@ export const EquipementsDiversStepScreen = forwardRef<
       {etat.length === 0 && <p className="text-sm text-slate-500">Aucun équipement pour le moment.</p>}
 
       {etat.map((ligne, index) => {
-        const existante = ligne.id !== undefined;
+        const existante = ligne.surServeur;
         const champParams = {
           classification: CLASSIFICATION_EQUIPEMENTS_DIVERS,
           champsIdentite: CHAMPS_IDENTITE_EQUIPEMENTS_DIVERS,
@@ -109,7 +115,7 @@ export const EquipementsDiversStepScreen = forwardRef<
         const commentaireSortieEditable = champModifiable({ ...champParams, nomChamp: "commentaireSortie" });
 
         return (
-          <div key={ligne.id ?? index} className="space-y-2 border-b border-slate-100 pb-4 last:border-0">
+          <div key={ligne.id} className="space-y-2 border-b border-slate-100 pb-4 last:border-0">
             <input
               value={ligne.libelle}
               onChange={(e) => setLigne(index, { libelle: e.target.value })}
@@ -179,6 +185,8 @@ export const EquipementsDiversStepScreen = forwardRef<
             setEtat((v) => [
               ...v,
               {
+                id: uuidv7(),
+                surServeur: false,
                 libelle: "",
                 nombre: "",
                 etat: "",

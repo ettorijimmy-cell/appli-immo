@@ -3757,8 +3757,13 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   rechargement qui suit un envoi réussi des clés échoue, « Réessayer »
   renvoie les mêmes lignes sans id et les double ; (2) la file d'envoi
   (commit 2) ne peut pas rejouer ces deux étapes après une réponse
-  perdue sans créer de doublons. Décision de Jimmy attendue avant le
-  commit 2.
+  perdue sans créer de doublons. **Résolu (option A de Jimmy,
+  2026-12-12)** : le téléphone donne un UUID v7 à chaque nouvelle ligne,
+  le serveur crée la ligne sous cet id et la met à jour au rejeu (détail :
+  docs/data-dictionary.md, « Id d'une ligne neuve fourni par le
+  téléphone »). Corrige aussi le défaut (1) sur le téléphone. Le desktop
+  n'est pas modifié : il envoie toujours ses lignes neuves sans id (son
+  comportement en cas de rejeu n'a pas été revu ici).
 - **À faire au backlog (SaaS)** : contrôle « version attendue » côté
   serveur sur les soumissions d'étape (409 si la ligne a changé depuis la
   lecture), pour fermer la fenêtre de course que la comparaison côté

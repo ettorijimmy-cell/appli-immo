@@ -4038,6 +4038,22 @@ reproduisant exactement ce scénario (entrée préservée après une
 soumission de sortie qui ne la mentionne pas) et un test dédié pour
 `avecArchives`.
 
+**Id d'une ligne neuve fourni par le téléphone (clés, équipements divers ;
+2026-12-12, chantier hors connexion, option A de Jimmy).** Sans id, une
+ligne est toujours insérée : rejouer un envoi dont la réponse s'est
+perdue la doublait. Le mobile donne donc à chaque nouvelle ligne un UUID
+v7 dès sa création, et `upsertEtArchiverParId` accepte comme ligne neuve
+un id **v7 jamais vu dans toute la table** : la ligne est insérée sous cet
+id, avec exactement les règles d'une ligne neuve (verrous de signature,
+`ajoutee_apres_signature_entree`). Rejouer le même envoi met ensuite à
+jour cette ligne, sans doublon. Restent refusés (404, comme avant) : un id
+qui n'est pas un UUID v7, l'id d'une ligne d'un autre état des lieux,
+l'id d'une ligne archivée (jamais ressuscitée par un rejeu). Deux lignes
+neuves avec le même id dans un envoi : 400. Le desktop n'envoie toujours
+un id que pour une ligne existante. Aucun changement de schéma.
+Tests : `verrou-signature-etat-des-lieux.integration.spec.ts`, « identifiant
+de ligne créé par le téléphone — rejeu sans doublon ».
+
 **`ajoutee_apres_signature_entree`** (colonne ajoutée le 2026-10-26,
 présente aussi sur `etat_des_lieux_equipements_divers` et
 `etat_des_lieux_inventaire`) : une ligne qui existait déjà à la signature

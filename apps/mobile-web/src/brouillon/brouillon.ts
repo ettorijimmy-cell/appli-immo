@@ -15,7 +15,9 @@
 // À augmenter à tout changement de forme de l'état d'un écran : un
 // brouillon d'un autre format est ignoré (jamais restitué de travers),
 // sans être effacé.
-export const FORMAT_BROUILLON = 1;
+// 2 (2026-12-12) : lignes de clés et d'équipements divers avec id toujours
+// présent et indicateur surServeur (option A).
+export const FORMAT_BROUILLON = 2;
 
 export type ModeSaisie = "entree" | "sortie";
 

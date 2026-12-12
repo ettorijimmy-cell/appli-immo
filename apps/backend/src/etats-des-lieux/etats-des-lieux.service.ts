@@ -20,7 +20,7 @@ import {
   mettreAJourAvecAudit,
   type Database
 } from "db";
-import { and, desc, eq, isNotNull, isNull, type AnyColumn } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, type AnyColumn } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -48,6 +48,10 @@ export const MESSAGE_BROUILLON_ABANDONNE =
 
 export const MESSAGE_DATES_NON_SAISISSABLES =
   "Les dates d'entrée et de sortie ne se saisissent plus à la main : elles sont posées par la signature ou par la déclaration de l'entrée papier.";
+
+// UUID version 7 (champ version = 7, variante RFC 9562) : seul format
+// accepté pour l'id d'une nouvelle ligne créé par le téléphone.
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function estViolationUnicite(erreur: unknown): boolean {
   return typeof erreur === "object" && erreur !== null && "code" in erreur && erreur.code === "23505";
@@ -1264,11 +1268,35 @@ export class EtatsDesLieuxService {
       const idsExistants = new Set(existantes.map((ligne) => (ligne as { id: string }).id));
       const parId = new Map(existantes.map((ligne) => [(ligne as { id: string }).id, ligne as Record<string, unknown>]));
 
+      // Ligne neuve avec un id créé par le téléphone (chantier hors
+      // connexion, option A de Jimmy, 2026-12-12) : rejouer un envoi dont
+      // la réponse s'est perdue met à jour la même ligne au lieu d'en
+      // insérer une seconde. Seul un UUID v7 (convention des tables
+      // métier) jamais vu dans TOUTE la table est accepté comme nouvel
+      // id : l'id d'une ligne d'un autre état des lieux ou d'une ligne
+      // archivée reste refusé comme avant (404) — jamais de correction de
+      // la mauvaise ligne, jamais de résurrection d'une ligne archivée.
+      const idsNeufs = lignes.map((ligne) => ligne.id).filter((id): id is string => !!id && !idsExistants.has(id));
+      if (new Set(idsNeufs).size !== idsNeufs.length) {
+        throw new BadRequestException("Deux nouvelles lignes ne peuvent pas porter le même identifiant.");
+      }
+      const idNonV7 = idsNeufs.find((id) => !UUID_V7.test(id));
+      if (idNonV7) {
+        throw new NotFoundException(`Ligne ${idNonV7} introuvable pour cet état des lieux`);
+      }
+      if (idsNeufs.length > 0) {
+        const [dejaUtilise] = await tx
+          .select()
+          .from(table)
+          .where(inArray(table.id, idsNeufs))
+          .limit(1);
+        if (dejaUtilise) {
+          throw new NotFoundException(`Ligne ${(dejaUtilise as { id: string }).id} introuvable pour cet état des lieux`);
+        }
+      }
+
       for (const ligne of lignes) {
-        if (ligne.id) {
-          if (!idsExistants.has(ligne.id)) {
-            throw new NotFoundException(`Ligne ${ligne.id} introuvable pour cet état des lieux`);
-          }
+        if (ligne.id && idsExistants.has(ligne.id)) {
           verifierChampsAutorises(phases, table, ligne.champs, parId.get(ligne.id) ?? null);
           const [misAJour] = await mettreAJourAvecAudit(tx, table, ligne.id, ligne.champs, utilisateurId);
           if (!misAJour) {
@@ -1306,6 +1334,7 @@ export class EtatsDesLieuxService {
           // packages/db/src/schema/etat-des-lieux-cles.ts, pour la
           // régression de test qui a motivé ce choix).
           await tx.insert(table).values({
+            ...(ligne.id && { id: ligne.id }),
             etatDesLieuxId,
             ...ligne.champs,
             ajouteeApresSignatureEntree: phases.entreeSignee

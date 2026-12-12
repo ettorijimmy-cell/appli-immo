@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { rm } from "fs/promises";
 import os from "os";
 import path from "path";
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -18,7 +18,8 @@ import {
   utilisateurs,
   type Database
 } from "db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
+import { uuidv7 } from "uuidv7";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppartementsModule } from "../appartements/appartements.module";
 import { AppartementsService } from "../appartements/appartements.service";
@@ -1579,4 +1580,155 @@ describe("Verrou de signature — submitX()/updateHeader()/photos (intégration 
     });
   });
 
+  // Chantier hors connexion (option A de Jimmy, 2026-12-12) : le téléphone
+  // donne un UUID v7 à chaque nouvelle ligne de clé ou d'équipement divers.
+  // Rejouer un envoi dont la réponse s'est perdue met alors à jour la même
+  // ligne au lieu d'en insérer une seconde.
+  describe("identifiant de ligne créé par le téléphone — rejeu sans doublon", () => {
+    async function clesActives(etatDesLieuxId: string) {
+      return db
+        .select()
+        .from(etatDesLieuxCles)
+        .where(and(eq(etatDesLieuxCles.etatDesLieuxId, etatDesLieuxId), isNull(etatDesLieuxCles.archivedAt)));
+    }
+
+    it("submitCles : une ligne neuve garde l'id v7 fourni ; rejouer le même envoi ne crée aucun doublon", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const idImmeuble = uuidv7();
+      const idAutre = uuidv7();
+      const envoi = {
+        lignes: [
+          { id: idImmeuble, typeCle: "immeuble" as const, nombreEntree: 2 },
+          { id: idAutre, typeCle: "autre" as const, libelleAutre: "Cadenas", nombreEntree: 1 }
+        ]
+      };
+
+      const premier = await avecContexte(() => etatsDesLieuxService.submitCles(etatDesLieuxId, envoi));
+      expect(premier.map((l) => l.id).sort()).toEqual([idImmeuble, idAutre].sort());
+
+      await avecContexte(() => etatsDesLieuxService.submitCles(etatDesLieuxId, envoi));
+      await avecContexte(() =>
+        etatsDesLieuxService.submitCles(etatDesLieuxId, {
+          lignes: [{ id: idImmeuble, typeCle: "immeuble", nombreEntree: 3 }]
+        })
+      );
+
+      const lignes = await clesActives(etatDesLieuxId);
+      expect(lignes).toHaveLength(2);
+      expect(lignes.find((l) => l.id === idImmeuble)?.nombreEntree).toBe(3);
+      expect(lignes.find((l) => l.id === idAutre)?.libelleAutre).toBe("Cadenas");
+    });
+
+    it("submitEquipementsDivers : même règle, rejeu sans doublon", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const id = uuidv7();
+      const envoi = { lignes: [{ id, libelle: "Store banne", etatEntree: "bon" as const, nombreEntree: 1 }] };
+
+      await avecContexte(() => etatsDesLieuxService.submitEquipementsDivers(etatDesLieuxId, envoi));
+      const rejoue = await avecContexte(() => etatsDesLieuxService.submitEquipementsDivers(etatDesLieuxId, envoi));
+
+      expect(rejoue).toHaveLength(1);
+      expect(rejoue[0]?.id).toBe(id);
+    });
+
+    it("refuse (404) l'id d'une ligne d'un AUTRE état des lieux, sans rien écrire", async () => {
+      const premier = await creerDossier(userId);
+      const second = await creerDossier(userId);
+      const [ligneAutreDossier] = await avecContexte(() =>
+        etatsDesLieuxService.submitCles(second.etatDesLieuxId, { lignes: [{ typeCle: "cave", nombreEntree: 1 }] })
+      );
+
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitCles(premier.etatDesLieuxId, {
+            lignes: [{ id: ligneAutreDossier!.id, typeCle: "cave", nombreEntree: 5 }]
+          })
+        )
+      ).rejects.toThrow(NotFoundException);
+      expect(await clesActives(premier.etatDesLieuxId)).toHaveLength(0);
+      const [inchangee] = await db.select().from(etatDesLieuxCles).where(eq(etatDesLieuxCles.id, ligneAutreDossier!.id));
+      expect(inchangee?.nombreEntree).toBe(1);
+      expect(inchangee?.etatDesLieuxId).toBe(second.etatDesLieuxId);
+    });
+
+    it("refuse (404) l'id d'une ligne archivée : elle ne revient jamais par un rejeu", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const id = uuidv7();
+      await avecContexte(() =>
+        etatsDesLieuxService.submitCles(etatDesLieuxId, { lignes: [{ id, typeCle: "cave", nombreEntree: 1 }] })
+      );
+      await avecContexte(() => etatsDesLieuxService.submitCles(etatDesLieuxId, { lignes: [], idsASupprimer: [id] }));
+
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitCles(etatDesLieuxId, { lignes: [{ id, typeCle: "cave", nombreEntree: 1 }] })
+        )
+      ).rejects.toThrow(NotFoundException);
+      expect(await clesActives(etatDesLieuxId)).toHaveLength(0);
+    });
+
+    it("refuse (404) un id inconnu qui n'est pas un UUID v7, comme avant", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitCles(etatDesLieuxId, {
+            lignes: [{ id: randomUUID(), typeCle: "cave", nombreEntree: 1 }]
+          })
+        )
+      ).rejects.toThrow(NotFoundException);
+      expect(await clesActives(etatDesLieuxId)).toHaveLength(0);
+    });
+
+    it("refuse (400) deux lignes neuves avec le même id dans un même envoi, sans rien écrire", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const id = uuidv7();
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitCles(etatDesLieuxId, {
+            lignes: [
+              { id, typeCle: "cave", nombreEntree: 1 },
+              { id, typeCle: "parking", nombreEntree: 1 }
+            ]
+          })
+        )
+      ).rejects.toThrow(BadRequestException);
+      expect(await clesActives(etatDesLieuxId)).toHaveLength(0);
+    });
+
+    it("après l'entrée signée : les règles d'une ligne neuve s'appliquent (champ 'entree' refusé ; identité + sortie acceptées, marquée ajoutée après l'entrée, rejouable)", async () => {
+      const { etatDesLieuxId, titulaire } = await creerDossier(userId);
+      await signerEntree(etatDesLieuxId, titulaire.id);
+
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitCles(etatDesLieuxId, {
+            lignes: [{ id: uuidv7(), typeCle: "cave", nombreEntree: 1 }]
+          })
+        )
+      ).rejects.toThrow(ConflictException);
+
+      const id = uuidv7();
+      const envoi = { lignes: [{ id, typeCle: "autre" as const, libelleAutre: "Badge", nombreSortie: 1 }] };
+      await avecContexte(() => etatsDesLieuxService.submitCles(etatDesLieuxId, envoi));
+      await avecContexte(() => etatsDesLieuxService.submitCles(etatDesLieuxId, envoi));
+
+      const lignes = await clesActives(etatDesLieuxId);
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]?.id).toBe(id);
+      expect(lignes[0]?.ajouteeApresSignatureEntree).toBe(true);
+    });
+
+    it("après la sortie signée : une ligne neuve avec id reste refusée (409)", async () => {
+      const { etatDesLieuxId, titulaire } = await creerDossier(userId);
+      await signerEntree(etatDesLieuxId, titulaire.id);
+      await signerSortie(etatDesLieuxId, titulaire.id);
+      await expect(
+        avecContexte(() =>
+          etatsDesLieuxService.submitEquipementsDivers(etatDesLieuxId, {
+            lignes: [{ id: uuidv7(), libelle: "Trop tard", nombreSortie: 1 }]
+          })
+        )
+      ).rejects.toThrow(ConflictException);
+    });
+  });
 });
