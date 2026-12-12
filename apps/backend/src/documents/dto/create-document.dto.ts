@@ -1,5 +1,7 @@
 import { Transform } from "class-transformer";
-import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Min } from "class-validator";
+import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from "class-validator";
+
+export const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const DOCUMENT_ENTITE_TYPES = [
   "sci",
@@ -138,4 +140,12 @@ export class CreateDocumentDto {
   @IsOptional()
   @IsIn(DOCUMENT_CANDIDAT_ROLES)
   candidatRole?: DocumentCandidatRole;
+
+  // Brouillon local du téléphone (décision 12, 2026-12-12) : UUID v7 créé
+  // par le téléphone à la prise de photo. Rejouer le même envoi rend le
+  // document déjà créé (DocumentsService.creerDepuisBuffer). Forme vérifiée
+  // aussi par le service (appelants internes).
+  @IsOptional()
+  @Matches(UUID_V7)
+  identifiantClient?: string;
 }

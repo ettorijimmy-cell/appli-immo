@@ -1,24 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/authenticated-fetch";
-import { BrouillonLocal, type StockageBrouillons } from "./brouillon-local";
-import type { BrouillonEtatDesLieux } from "./brouillon";
+import { BrouillonLocal } from "./brouillon-local";
+import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import { classerEchec, viderFile } from "./file-envoi";
-
-class StockageMemoire implements StockageBrouillons {
-  readonly contenu = new Map<string, unknown>();
-  async lire(cle: string): Promise<unknown> {
-    return structuredClone(this.contenu.get(cle) ?? null);
-  }
-  async lireTous(): Promise<unknown[]> {
-    return [...this.contenu.values()].map((v) => structuredClone(v));
-  }
-  async ecrire(brouillon: BrouillonEtatDesLieux): Promise<void> {
-    this.contenu.set(brouillon.cle, structuredClone(brouillon));
-  }
-  async effacer(cle: string): Promise<void> {
-    this.contenu.delete(cle);
-  }
-}
+import { StockageMemoire } from "./stockage-memoire";
 
 const IDENTITE = { utilisateurId: "u1", etatDesLieuxId: "edl1", bailId: "bail1" };
 
@@ -221,6 +206,110 @@ describe("BrouillonLocal — file d'envoi", () => {
     const autre = await BrouillonLocal.ouvrir(stockage, { ...IDENTITE, utilisateurId: "u2" });
     autre.enregistrerSaisie("cles-", "entree", []);
     await autre.attendreEcritures();
-    expect(await BrouillonLocal.compterEnvoisEnAttente(stockage)).toBe(2);
+    expect(await BrouillonLocal.compterEnvoisEnAttente(stockage)).toEqual({ etapes: 2, photos: 0 });
+  });
+});
+
+describe("photos en attente (décisions 11 et 12)", () => {
+  function nouvellePhoto(identifiantClient: string, titre = "Séjour") {
+    return {
+      identifiantClient,
+      pieceType: "sejour",
+      pieceNumero: null,
+      titre,
+      nomFichier: `${identifiantClient}.jpg`,
+      fichier: new Blob(["octets d'origine"], { type: "image/jpeg" })
+    };
+  }
+
+  it("une photo gardée compte dans l'attente, survit à une fermeture, en taille d'origine", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile("piece-entree-");
+    await brouillon.garderPhoto(nouvellePhoto("p1"));
+    expect(brouillon.nombreEnAttente).toBe(2);
+    expect(brouillon.attente).toEqual({ etapes: 1, photos: 1 });
+
+    const relu = await BrouillonLocal.ouvrir(stockage, IDENTITE);
+    const [photo] = relu.photosEnAttente();
+    expect(photo?.identifiantClient).toBe("p1");
+    expect(photo?.etatDesLieuxId).toBe("edl1");
+    expect(await photo?.fichier.text()).toBe("octets d'origine");
+  });
+
+  it("les photos d'un autre compte ou d'un autre état des lieux ne sont jamais reprises", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile();
+    await brouillon.garderPhoto(nouvellePhoto("p1"));
+    const autreCompte = await BrouillonLocal.ouvrir(stockage, { ...IDENTITE, utilisateurId: "u2" });
+    const autreEdl = await BrouillonLocal.ouvrir(stockage, { ...IDENTITE, etatDesLieuxId: "edl2" });
+    expect(autreCompte.photosEnAttente()).toEqual([]);
+    expect(autreEdl.photosEnAttente()).toEqual([]);
+  });
+
+  it("une écriture impossible (espace plein) est signalée à l'appelant, rien n'est compté", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile();
+    stockage.echecPhoto = true;
+    await expect(brouillon.garderPhoto(nouvellePhoto("p1"))).rejects.toThrow();
+    expect(brouillon.nombreEnAttente).toBe(0);
+  });
+
+  it("vidage : les étapes partent d'abord, puis chaque photo une fois, retirée du téléphone une fois acceptée", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile("piece-entree-");
+    await brouillon.garderPhoto(nouvellePhoto("p1"));
+    await brouillon.garderPhoto(nouvellePhoto("p2"));
+    const ordre: string[] = [];
+    const issue = await viderFile(
+      brouillon,
+      async (chemin) => void ordre.push(chemin),
+      async (photo: PhotoEnAttente) => void ordre.push(photo.identifiantClient)
+    );
+    expect(issue).toBe("vide");
+    expect(ordre).toEqual(["/edl/piece-entree-", "p1", "p2"]);
+    expect(brouillon.nombreEnAttente).toBe(0);
+    expect(stockage.photos.size).toBe(0);
+  });
+
+  it("vidage : panne réseau sur une photo, elle reste sur le téléphone", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile();
+    await brouillon.garderPhoto(nouvellePhoto("p1"));
+    const issue = await viderFile(
+      brouillon,
+      async () => undefined,
+      async () => {
+        throw new TypeError("Failed to fetch");
+      }
+    );
+    expect(issue).toBe("reseau");
+    expect(stockage.photos.has("p1")).toBe(true);
+    expect(brouillon.attente).toEqual({ etapes: 0, photos: 1 });
+  });
+
+  it("vidage : refus d'une photo, file arrêtée, refus nommé, photo gardée", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile();
+    await brouillon.garderPhoto(nouvellePhoto("p1", "Cuisine"));
+    const issue = await viderFile(
+      brouillon,
+      async () => undefined,
+      async () => {
+        throw new ApiError(409, "État des lieux signé");
+      }
+    );
+    expect(issue).toBe("refus");
+    expect(brouillon.refus).toEqual({ cleEtape: "photo:p1", titre: "Photo (Cuisine)", message: "État des lieux signé" });
+    expect(stockage.photos.has("p1")).toBe(true);
+  });
+
+  it("photo acceptée en direct : retirée du téléphone", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile();
+    const photo = await brouillon.garderPhoto(nouvellePhoto("p1"));
+    await brouillon.photoAcceptee(photo);
+    expect(stockage.photos.size).toBe(0);
+    expect(brouillon.nombreEnAttente).toBe(0);
+  });
+
+  it("compte les photos en attente de tous les comptes, à part des étapes", async () => {
+    const { brouillon, stockage } = await brouillonAvecFile("piece-entree-");
+    await brouillon.garderPhoto(nouvellePhoto("p1"));
+    const autre = await BrouillonLocal.ouvrir(stockage, { ...IDENTITE, utilisateurId: "u2" });
+    await autre.garderPhoto(nouvellePhoto("p2"));
+    expect(await BrouillonLocal.compterEnvoisEnAttente(stockage)).toEqual({ etapes: 1, photos: 2 });
   });
 });

@@ -24,20 +24,44 @@ export interface DocumentMetier {
 // précisément la photo à sa pièce pour la vue de relecture desktop, sans
 // dépendre de cette ligne — voir docs/error-log.md, [2026-08-07] Photos
 // état des lieux non rattachées aux pièces.
-export async function uploaderPhotoEtatDesLieux(
-  etatDesLieuxId: string,
-  fichier: File,
-  pieceType: EtatDesLieuxPieceType,
-  pieceNumero?: number
-): Promise<DocumentMetier> {
+//
+// identifiantClient (UUID v7, décision 12 du 2026-12-12) : créé par le
+// téléphone à la prise de la photo ; renvoyer la même photo (réponse
+// perdue, file d'envoi du brouillon) rend le document déjà créé.
+export interface PhotoAEnvoyer {
+  identifiantClient: string;
+  etatDesLieuxId: string;
+  pieceType: string;
+  pieceNumero: number | null;
+  nomFichier: string;
+  fichier: Blob;
+}
+
+// Une photo en taille d'origine peut être lourde : délai bien plus long
+// que pour une étape. Au-delà, traité comme une panne réseau (photo gardée
+// sur le téléphone, renvoyée plus tard sans doublon).
+export const DELAI_ENVOI_PHOTO_MS = 120_000;
+
+export async function envoyerPhoto(photo: PhotoAEnvoyer): Promise<void> {
   const formData = new FormData();
-  formData.append("fichier", fichier);
+  formData.append("fichier", photo.fichier, photo.nomFichier);
   formData.append("entiteType", "etat_des_lieux");
-  formData.append("entiteId", etatDesLieuxId);
+  formData.append("entiteId", photo.etatDesLieuxId);
   formData.append("categorie", "photo");
-  formData.append("etatDesLieuxPieceType", pieceType);
-  if (pieceNumero !== undefined) {
-    formData.append("etatDesLieuxPieceNumero", String(pieceNumero));
+  formData.append("etatDesLieuxPieceType", photo.pieceType);
+  if (photo.pieceNumero !== null) {
+    formData.append("etatDesLieuxPieceNumero", String(photo.pieceNumero));
   }
-  return authenticatedFetch<DocumentMetier>("/documents", { method: "POST", body: formData });
+  formData.append("identifiantClient", photo.identifiantClient);
+  const controleur = new AbortController();
+  const minuteur = setTimeout(() => controleur.abort(), DELAI_ENVOI_PHOTO_MS);
+  try {
+    await authenticatedFetch<DocumentMetier>("/documents", {
+      method: "POST",
+      body: formData,
+      signal: controleur.signal
+    });
+  } finally {
+    clearTimeout(minuteur);
+  }
 }

@@ -1,11 +1,16 @@
-import type { BrouillonEtatDesLieux } from "./brouillon";
+import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import type { StockageBrouillons } from "./brouillon-local";
 
 // IndexedDB plutôt que localStorage : plus de place, et les photos (Blob)
 // y seront gardées aussi. Petite couche maison, sans dépendance.
 export const NOM_BASE_LOCALE = "briky-mobile";
-const VERSION_BASE_LOCALE = 1;
+// 2 (2026-12-12) : magasin « photos » (photos en attente d'envoi, une par
+// enregistrement, rangées par clé de brouillon).
+const VERSION_BASE_LOCALE = 2;
 const MAGASIN_BROUILLONS = "brouillons";
+const MAGASIN_PHOTOS = "photos";
+const INDEX_PHOTOS_PAR_CLE = "par_cle";
+type Magasin = typeof MAGASIN_BROUILLONS | typeof MAGASIN_PHOTOS;
 
 let baseOuverte: Promise<IDBDatabase> | null = null;
 
@@ -23,6 +28,10 @@ function ouvrirBase(): Promise<IDBDatabase> {
       const base = requete.result;
       if (!base.objectStoreNames.contains(MAGASIN_BROUILLONS)) {
         base.createObjectStore(MAGASIN_BROUILLONS, { keyPath: "cle" });
+      }
+      if (!base.objectStoreNames.contains(MAGASIN_PHOTOS)) {
+        const photos = base.createObjectStore(MAGASIN_PHOTOS, { keyPath: "identifiantClient" });
+        photos.createIndex(INDEX_PHOTOS_PAR_CLE, "cle");
       }
     };
     requete.onsuccess = () => {
@@ -53,19 +62,20 @@ function ouvrirBase(): Promise<IDBDatabase> {
 
 async function avecMagasin<T>(
   mode: IDBTransactionMode,
-  action: (magasin: IDBObjectStore) => IDBRequest<T>
+  action: (magasin: IDBObjectStore) => IDBRequest<T>,
+  nomMagasin: Magasin = MAGASIN_BROUILLONS
 ): Promise<T> {
   const base = await ouvrirBase();
   let transaction: IDBTransaction;
   try {
-    transaction = base.transaction(MAGASIN_BROUILLONS, mode);
+    transaction = base.transaction(nomMagasin, mode);
   } catch (erreur) {
     // Connexion devenue inutilisable sans événement close : la suivante
     // repartira d'une connexion neuve.
     baseOuverte = null;
     throw erreur;
   }
-  const requete = action(transaction.objectStore(MAGASIN_BROUILLONS));
+  const requete = action(transaction.objectStore(nomMagasin));
   // La transaction doit être terminée (oncomplete) pour que l'écriture
   // soit réellement acquise, pas seulement la requête.
   const [resultat] = await Promise.all([
@@ -94,5 +104,22 @@ export const stockageIndexedDb: StockageBrouillons = {
   },
   async effacer(cle) {
     await avecMagasin("readwrite", (magasin) => magasin.delete(cle));
+  },
+  // Le fichier (Blob) est gardé tel quel, en taille d'origine (décision 11).
+  async ajouterPhoto(photo: PhotoEnAttente) {
+    await avecMagasin("readwrite", (magasin) => magasin.put(photo), MAGASIN_PHOTOS);
+  },
+  async photosDe(cle) {
+    return avecMagasin<unknown[]>(
+      "readonly",
+      (magasin) => magasin.index(INDEX_PHOTOS_PAR_CLE).getAll(cle),
+      MAGASIN_PHOTOS
+    );
+  },
+  async retirerPhoto(identifiantClient) {
+    await avecMagasin("readwrite", (magasin) => magasin.delete(identifiantClient), MAGASIN_PHOTOS);
+  },
+  async compterPhotos() {
+    return avecMagasin<number>("readonly", (magasin) => magasin.count(), MAGASIN_PHOTOS);
   }
 };

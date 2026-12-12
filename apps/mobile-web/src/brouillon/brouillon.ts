@@ -63,6 +63,46 @@ export interface RefusEnvoi {
   message: string;
 }
 
+// Photo prise sur le téléphone et pas encore acceptée par le serveur
+// (décision 11 : taille d'origine, même hors connexion). Rangée à part du
+// brouillon (magasin « photos »), un enregistrement par photo, complet à
+// lui seul : une photo écrite est en attente, sans autre écriture à
+// réussir. identifiantClient (UUID v7) part avec l'envoi : le serveur rend
+// le document déjà créé si l'envoi est rejoué (décision 12).
+export interface PhotoEnAttente {
+  identifiantClient: string;
+  // Clé du brouillon (compte et état des lieux).
+  cle: string;
+  etatDesLieuxId: string;
+  pieceType: string;
+  pieceNumero: number | null;
+  // Nom de l'étape (« Séjour », « Chambre 2 »…), pour le bandeau.
+  titre: string;
+  nomFichier: string;
+  fichier: Blob;
+  priseLe: string;
+}
+
+export type NouvellePhoto = Pick<PhotoEnAttente, "identifiantClient" | "pieceType" | "pieceNumero" | "titre" | "nomFichier" | "fichier">;
+
+export function photoUtilisable(valeur: unknown, cle: string): valeur is PhotoEnAttente {
+  return (
+    estObjet(valeur) &&
+    valeur["cle"] === cle &&
+    typeof valeur["identifiantClient"] === "string" &&
+    typeof valeur["pieceType"] === "string" &&
+    typeof valeur["nomFichier"] === "string" &&
+    valeur["fichier"] instanceof Blob
+  );
+}
+
+// Ce qui attend d'être envoyé : étapes de saisie et photos, comptées à part
+// pour l'affichage.
+export interface Attente {
+  etapes: number;
+  photos: number;
+}
+
 export interface BrouillonEtatDesLieux {
   cle: string;
   format: number;
@@ -131,8 +171,13 @@ export function nouveauBrouillon(identite: IdentiteBrouillon, indexEtape: number
 }
 
 // null : plus rien à garder, le brouillon doit être effacé.
+// Un refus en cours (une photo refusée, sans aucune saisie) se garde aussi.
 export function seulementSiUtile(brouillon: BrouillonEtatDesLieux): BrouillonEtatDesLieux | null {
-  return Object.keys(brouillon.saisies).length === 0 && Object.keys(brouillon.envois).length === 0 ? null : brouillon;
+  return Object.keys(brouillon.saisies).length === 0 &&
+    Object.keys(brouillon.envois).length === 0 &&
+    brouillon.refus === null
+    ? null
+    : brouillon;
 }
 
 export function sansCle<T>(enregistrements: Record<string, T>, cle: string): Record<string, T> {

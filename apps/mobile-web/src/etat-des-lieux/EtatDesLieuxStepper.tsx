@@ -15,7 +15,7 @@ import { classerEchec } from "../brouillon/file-envoi";
 import type { PersistanceEtape } from "../brouillon/use-etat-persistant";
 import { useFileEnvoi } from "../brouillon/use-file-envoi";
 import { ApiError } from "../lib/authenticated-fetch";
-import { BandeauEnvoi, libelleEtapes } from "./BandeauEnvoi";
+import { BandeauEnvoi, libelleAttente } from "./BandeauEnvoi";
 import { ChampsEntreeVidesAvertissement } from "./ChampsEntreeVidesAvertissement";
 import { ClesStepScreen } from "./ClesStepScreen";
 import { CompteursStepScreen } from "./CompteursStepScreen";
@@ -276,13 +276,16 @@ export function EtatDesLieuxStepper({
               etatDesLieuxId={donnees.id}
               pieceType={pieceTypePourEtape(etape)!}
               {...(etape.numero !== undefined && { pieceNumero: etape.numero })}
+              titre={etape.titre}
+              brouillon={brouillon}
+              onMiseEnFile={lancerVidage}
             />
           </div>
         )}
 
         {signatureBloquee && (
           <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            Signature impossible tant que des étapes attendent d'être envoyées ({libelleEtapes(etatFile.enAttente)}). Le
+            Signature impossible tant que des étapes attendent d'être envoyées ({libelleAttente(etatFile.attente)}). Le
             document signé doit contenir toute la saisie : attendez « Tout est envoyé ».
           </p>
         )}

@@ -70,6 +70,31 @@ export interface Backend {
   // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
   // toujours insérée ; un id neuf fourni par le téléphone est gardé.
   cles: (LigneCleEnvoyee & { id: string })[];
+  // Chaque POST /documents reçu (accepté ou non), et les photos acceptées.
+  tentativesPhotos: PhotoRecue[];
+  photos: PhotoRecue[];
+  prochaineReponsePhoto: { status: number; message?: string } | null;
+}
+
+export interface PhotoRecue {
+  identifiantClient: string | null;
+  pieceType: string | null;
+  octets: number;
+}
+
+// Lecture minimale du corps multipart envoyé par le téléphone.
+function lirePhoto(corps: Buffer): PhotoRecue {
+  const texte = corps.toString("latin1");
+  const champ = (nom: string): string | null =>
+    new RegExp(`name="${nom}"\\r\\n\\r\\n([^\\r]*)\\r\\n`).exec(texte)?.[1] ?? null;
+  const fichier = /name="fichier"[^\r]*\r\n(?:[^\r]+\r\n)*\r\n/.exec(texte);
+  let octets = 0;
+  if (fichier) {
+    const debut = fichier.index + fichier[0].length;
+    const fin = texte.indexOf("\r\n--", debut);
+    octets = fin - debut;
+  }
+  return { identifiantClient: champ("identifiantClient"), pieceType: champ("etatDesLieuxPieceType"), octets };
 }
 
 export async function simulerBackend(page: Page): Promise<Backend> {
@@ -79,7 +104,10 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     coupure: false,
     coupureApres: null,
     retenirProchainPatch: null,
-    cles: []
+    cles: [],
+    tentativesPhotos: [],
+    photos: [],
+    prochaineReponsePhoto: null
   };
   await page.route("http://localhost:3000/**", async (route) => {
     const requete = route.request();
@@ -138,6 +166,20 @@ export async function simulerBackend(page: Page): Promise<Backend> {
         entreeSignee: false,
         sortieSignee: false
       });
+    }
+    if (methode === "POST" && pathname === "/documents") {
+      if (backend.coupure) {
+        return route.abort("internetdisconnected");
+      }
+      const photo = lirePhoto(requete.postDataBuffer() ?? Buffer.alloc(0));
+      backend.tentativesPhotos.push(photo);
+      if (backend.prochaineReponsePhoto) {
+        const { status, message } = backend.prochaineReponsePhoto;
+        backend.prochaineReponsePhoto = null;
+        return json(route, { statusCode: status, message: message ?? `Erreur ${status}` }, status);
+      }
+      backend.photos.push(photo);
+      return json(route, { id: `doc-${backend.photos.length}`, entiteType: "etat_des_lieux", entiteId: "edl-1" }, 201);
     }
     if (methode === "PATCH" && pathname.startsWith("/etats-des-lieux/edl-1/")) {
       if (backend.coupure) {
@@ -212,6 +254,40 @@ export async function brouillonsEnregistres(page: Page): Promise<BrouillonLu[]> 
         lecture.onsuccess = () => {
           base.close();
           resolve(lecture.result);
+        };
+      };
+    });
+  }, BASE_LOCALE);
+}
+
+// Photos encore gardées sur le téléphone (magasin « photos »), sans jamais
+// créer la base.
+export async function photosEnregistrees(page: Page): Promise<{ identifiantClient: string; taille: number }[]> {
+  return page.evaluate(async (nomBase) => {
+    const bases = await indexedDB.databases();
+    if (!bases.some((b) => b.name === nomBase)) {
+      return [];
+    }
+    return new Promise((resolve, reject) => {
+      const ouverture = indexedDB.open(nomBase);
+      ouverture.onerror = () => reject(ouverture.error);
+      ouverture.onsuccess = () => {
+        const base = ouverture.result;
+        if (!base.objectStoreNames.contains("photos")) {
+          base.close();
+          resolve([]);
+          return;
+        }
+        const lecture = base.transaction("photos", "readonly").objectStore("photos").getAll();
+        lecture.onerror = () => reject(lecture.error);
+        lecture.onsuccess = () => {
+          base.close();
+          resolve(
+            (lecture.result as { identifiantClient: string; fichier: Blob }[]).map((p) => ({
+              identifiantClient: p.identifiantClient,
+              taille: p.fichier.size
+            }))
+          );
         };
       };
     });

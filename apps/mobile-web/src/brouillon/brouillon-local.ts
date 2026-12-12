@@ -5,12 +5,16 @@ import {
   envoisDansLOrdre,
   indexDeReprise,
   nouveauBrouillon,
+  photoUtilisable,
   sansCle,
   seulementSiUtile,
+  type Attente,
   type BrouillonEtatDesLieux,
   type EnvoiEnAttente,
   type IdentiteBrouillon,
   type ModeSaisie,
+  type NouvellePhoto,
+  type PhotoEnAttente,
   type RefusEnvoi
 } from "./brouillon";
 
@@ -19,6 +23,10 @@ export interface StockageBrouillons {
   lireTous(): Promise<unknown[]>;
   ecrire(brouillon: BrouillonEtatDesLieux): Promise<void>;
   effacer(cle: string): Promise<void>;
+  ajouterPhoto(photo: PhotoEnAttente): Promise<void>;
+  photosDe(cle: string): Promise<unknown[]>;
+  retirerPhoto(identifiantClient: string): Promise<void>;
+  compterPhotos(): Promise<number>;
 }
 
 export type NouvelEnvoi = Pick<EnvoiEnAttente, "cleEtape" | "titre" | "ordre" | "chemin" | "corps">;
@@ -34,14 +42,18 @@ export class BrouillonLocal {
   private enEchec = false;
   private readonly abonnes = new Set<() => void>();
 
+  private photos: PhotoEnAttente[];
+
   private constructor(
     private readonly stockage: StockageBrouillons,
     private readonly identite: IdentiteBrouillon,
     private readonly maintenant: () => Date,
-    initial: BrouillonEtatDesLieux | null
+    initial: BrouillonEtatDesLieux | null,
+    photos: PhotoEnAttente[]
   ) {
     this.courant = initial;
     this.indexCourant = initial?.indexEtape ?? 0;
+    this.photos = photos;
   }
 
   static async ouvrir(
@@ -49,16 +61,23 @@ export class BrouillonLocal {
     identite: IdentiteBrouillon,
     maintenant: () => Date = () => new Date()
   ): Promise<BrouillonLocal> {
-    const lu = await stockage.lire(cleBrouillon(identite.utilisateurId, identite.etatDesLieuxId));
-    return new BrouillonLocal(stockage, identite, maintenant, brouillonUtilisable(lu, identite) ? lu : null);
+    const cle = cleBrouillon(identite.utilisateurId, identite.etatDesLieuxId);
+    const lu = await stockage.lire(cle);
+    const photos = (await stockage.photosDe(cle))
+      .filter((p): p is PhotoEnAttente => photoUtilisable(p, cle))
+      .sort((a, b) => a.priseLe.localeCompare(b.priseLe));
+    return new BrouillonLocal(stockage, identite, maintenant, brouillonUtilisable(lu, identite) ? lu : null, photos);
   }
 
-  // Envois d'étape en attente sur ce téléphone, tous comptes confondus
+  // Étapes et photos en attente sur ce téléphone, tous comptes confondus
   // (avertissement à l'écran de connexion : le compte n'est pas encore
   // connu).
-  static async compterEnvoisEnAttente(stockage: StockageBrouillons): Promise<number> {
+  static async compterEnvoisEnAttente(stockage: StockageBrouillons): Promise<Attente> {
     const tous = await stockage.lireTous();
-    return tous.filter(brouillonDuFormat).reduce((total, b) => total + Object.keys(b.envois).length, 0);
+    return {
+      etapes: tous.filter(brouillonDuFormat).reduce((total, b) => total + Object.keys(b.envois).length, 0),
+      photos: await stockage.compterPhotos()
+    };
   }
 
   // Vrai si la dernière écriture dans le téléphone a échoué (stockage plein,
@@ -68,7 +87,51 @@ export class BrouillonLocal {
   }
 
   get nombreEnAttente(): number {
-    return this.courant ? Object.keys(this.courant.envois).length : 0;
+    const { etapes, photos } = this.attente;
+    return etapes + photos;
+  }
+
+  get attente(): Attente {
+    return { etapes: this.courant ? Object.keys(this.courant.envois).length : 0, photos: this.photos.length };
+  }
+
+  // Photo prise sur le téléphone : écrite dans le téléphone AVANT tout
+  // envoi. Une écriture impossible (espace plein) est rendue à l'appelant,
+  // qui tente alors l'envoi direct.
+  async garderPhoto(nouvelle: NouvellePhoto): Promise<PhotoEnAttente> {
+    const photo: PhotoEnAttente = {
+      ...nouvelle,
+      cle: cleBrouillon(this.identite.utilisateurId, this.identite.etatDesLieuxId),
+      etatDesLieuxId: this.identite.etatDesLieuxId,
+      priseLe: this.horodatage()
+    };
+    await this.stockage.ajouterPhoto(photo);
+    this.photos = [...this.photos, photo];
+    this.prevenir();
+    return photo;
+  }
+
+  photosEnAttente(): PhotoEnAttente[] {
+    return this.photos;
+  }
+
+  // Le serveur a la photo : elle quitte le téléphone. Un effacement local
+  // manqué n'a pas de conséquence : renvoyée à la prochaine ouverture, le
+  // serveur rend le même document (identifiant client).
+  async photoAcceptee(photo: PhotoEnAttente): Promise<void> {
+    await this.abandonnerPhoto(photo);
+  }
+
+  // Photo refusée par le serveur à l'envoi direct : l'utilisateur en est
+  // averti à l'écran (comme avant le brouillon), elle n'est pas gardée.
+  async abandonnerPhoto(photo: PhotoEnAttente): Promise<void> {
+    this.photos = this.photos.filter((p) => p.identifiantClient !== photo.identifiantClient);
+    this.prevenir();
+    try {
+      await this.stockage.retirerPhoto(photo.identifiantClient);
+    } catch {
+      // voir ci-dessus
+    }
   }
 
   get refus(): RefusEnvoi | null {
@@ -179,16 +242,15 @@ export class BrouillonLocal {
     );
   }
 
-  marquerRefus(envoi: EnvoiEnAttente, message: string): void {
-    if (!this.courant) {
-      return;
-    }
-    this.remplacer({ ...this.courant, refus: { cleEtape: envoi.cleEtape, titre: envoi.titre, message } });
+  // Une photo refusée peut l'être sans aucune saisie en cours : la fiche
+  // est alors créée pour garder le refus.
+  marquerRefus(envoi: Pick<EnvoiEnAttente, "cleEtape" | "titre">, message: string): void {
+    this.remplacer({ ...this.base(), refus: { cleEtape: envoi.cleEtape, titre: envoi.titre, message } });
   }
 
   leverRefus(): void {
     if (this.courant?.refus) {
-      this.remplacer({ ...this.courant, refus: null });
+      this.remplacer(seulementSiUtile({ ...this.courant, refus: null }));
     }
   }
 
@@ -214,6 +276,10 @@ export class BrouillonLocal {
   private remplacer(suivant: BrouillonEtatDesLieux | null): void {
     this.courant = suivant ? { ...suivant, misAJourLe: this.horodatage() } : null;
     this.persister();
+    this.prevenir();
+  }
+
+  private prevenir(): void {
     for (const abonne of this.abonnes) {
       abonne();
     }

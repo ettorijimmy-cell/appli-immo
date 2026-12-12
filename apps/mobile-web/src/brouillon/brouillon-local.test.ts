@@ -1,32 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BrouillonLocal, type StockageBrouillons } from "./brouillon-local";
-import { FORMAT_BROUILLON, cleBrouillon, type BrouillonEtatDesLieux } from "./brouillon";
-
-class StockageMemoire implements StockageBrouillons {
-  readonly contenu = new Map<string, unknown>();
-  ecritures = 0;
-  echecEcriture = false;
-
-  async lire(cle: string): Promise<unknown> {
-    return structuredClone(this.contenu.get(cle) ?? null);
-  }
-
-  async lireTous(): Promise<unknown[]> {
-    return [...this.contenu.values()].map((v) => structuredClone(v));
-  }
-
-  async ecrire(brouillon: BrouillonEtatDesLieux): Promise<void> {
-    this.ecritures++;
-    if (this.echecEcriture) {
-      throw new Error("quota dépassé");
-    }
-    this.contenu.set(brouillon.cle, structuredClone(brouillon));
-  }
-
-  async effacer(cle: string): Promise<void> {
-    this.contenu.delete(cle);
-  }
-}
+import { BrouillonLocal } from "./brouillon-local";
+import { FORMAT_BROUILLON, cleBrouillon } from "./brouillon";
+import { StockageMemoire } from "./stockage-memoire";
 
 const IDENTITE = { utilisateurId: "u1", etatDesLieuxId: "edl1", bailId: "bail1" };
 const CLE = cleBrouillon("u1", "edl1");

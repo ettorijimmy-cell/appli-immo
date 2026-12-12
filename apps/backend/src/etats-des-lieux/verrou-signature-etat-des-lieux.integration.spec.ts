@@ -1731,4 +1731,100 @@ describe("Verrou de signature — submitX()/updateHeader()/photos (intégration 
       ).rejects.toThrow(ConflictException);
     });
   });
+
+  // Décision 12 (2026-12-12) : une photo prise sur le téléphone porte un
+  // identifiant client (UUID v7) ; la renvoyer (réponse perdue, file
+  // d'envoi) rend le document déjà créé, jamais un doublon.
+  describe("photos : identifiant client contre les doublons au rejeu", () => {
+    const fichier = {
+      originalname: "piece.jpg",
+      mimetype: "image/jpeg",
+      buffer: Buffer.from("contenu factice"),
+      size: 16
+    } as Express.Multer.File;
+
+    function photo(etatDesLieuxId: string, identifiantClient?: string) {
+      return avecContexte(() =>
+        documentsService.upload(
+          {
+            entiteType: "etat_des_lieux",
+            entiteId: etatDesLieuxId,
+            categorie: "photo",
+            etatDesLieuxPieceType: "sejour",
+            ...(identifiantClient !== undefined && { identifiantClient })
+          },
+          fichier
+        )
+      );
+    }
+
+    async function photosDe(etatDesLieuxId: string) {
+      return db.select().from(documents).where(eq(documents.entiteId, etatDesLieuxId));
+    }
+
+    it("rejouer le même envoi rend le même document, une seule ligne", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const identifiantClient = uuidv7();
+      const premier = await photo(etatDesLieuxId, identifiantClient);
+      const second = await photo(etatDesLieuxId, identifiantClient);
+      expect(second.id).toBe(premier.id);
+      const lignes = await photosDe(etatDesLieuxId);
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]?.identifiantClient).toBe(identifiantClient);
+    });
+
+    it("sans identifiant client : rien ne change, deux envois font deux photos", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      await photo(etatDesLieuxId);
+      await photo(etatDesLieuxId);
+      const lignes = await photosDe(etatDesLieuxId);
+      expect(lignes).toHaveLength(2);
+      expect(lignes.every((l) => l.identifiantClient === null)).toBe(true);
+    });
+
+    it("rejeu après la sortie signée : le document déjà créé est rendu ; une photo nouvelle reste refusée (409)", async () => {
+      const { etatDesLieuxId, titulaire } = await creerDossier(userId);
+      const identifiantClient = uuidv7();
+      const premier = await photo(etatDesLieuxId, identifiantClient);
+      await signerEntree(etatDesLieuxId, titulaire.id);
+      await signerSortie(etatDesLieuxId, titulaire.id);
+      expect((await photo(etatDesLieuxId, identifiantClient)).id).toBe(premier.id);
+      await expect(photo(etatDesLieuxId, uuidv7())).rejects.toThrow(ConflictException);
+    });
+
+    it("le même identifiant sur un autre état des lieux n'est jamais confondu", async () => {
+      const dossierA = await creerDossier(userId);
+      const dossierB = await creerDossier(userId);
+      const identifiantClient = uuidv7();
+      const a = await photo(dossierA.etatDesLieuxId, identifiantClient);
+      const b = await photo(dossierB.etatDesLieuxId, identifiantClient);
+      expect(b.id).not.toBe(a.id);
+      expect(b.entiteId).toBe(dossierB.etatDesLieuxId);
+    });
+
+    it("le même identifiant pour une autre pièce : conflit (409), jamais le document d'une autre pièce", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      const identifiantClient = uuidv7();
+      await photo(etatDesLieuxId, identifiantClient);
+      await expect(
+        avecContexte(() =>
+          documentsService.upload(
+            {
+              entiteType: "etat_des_lieux",
+              entiteId: etatDesLieuxId,
+              categorie: "photo",
+              etatDesLieuxPieceType: "cuisine",
+              identifiantClient
+            },
+            fichier
+          )
+        )
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it("un identifiant client qui n'est pas un UUID v7 est refusé (400)", async () => {
+      const { etatDesLieuxId } = await creerDossier(userId);
+      await expect(photo(etatDesLieuxId, randomUUID())).rejects.toThrow(BadRequestException);
+    });
+  });
 });

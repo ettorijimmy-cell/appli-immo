@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { envoyerPhoto } from "../api/documents";
 import { envoyerEtape } from "../api/etats-des-lieux";
-import type { RefusEnvoi } from "./brouillon";
+import type { Attente, RefusEnvoi } from "./brouillon";
 import type { BrouillonLocal } from "./brouillon-local";
 import { viderFile } from "./file-envoi";
 
@@ -12,19 +13,22 @@ const DUREE_TOUT_ENVOYE_MS = 4_000;
 
 export interface EtatFileEnvoi {
   enAttente: number;
+  attente: Attente;
   envoiEnCours: boolean;
   toutEnvoye: boolean;
   refus: RefusEnvoi | null;
 }
 
+const AUCUNE_ATTENTE: Attente = { etapes: 0, photos: 0 };
+
 // Vidage de la file d'envoi du brouillon : à l'ouverture, au retour du
 // réseau, au retour de l'application au premier plan, et toutes les
-// 30 secondes tant qu'il reste des étapes en attente.
+// 30 secondes tant qu'il reste des étapes ou des photos en attente.
 export function useFileEnvoi(
   brouillon: BrouillonLocal | null,
   apresVidage: () => void
 ): { etat: EtatFileEnvoi; lancerVidage: () => void; reessayer: () => void } {
-  const [enAttente, setEnAttente] = useState(() => brouillon?.nombreEnAttente ?? 0);
+  const [attente, setAttente] = useState<Attente>(() => brouillon?.attente ?? AUCUNE_ATTENTE);
   const [refus, setRefus] = useState<RefusEnvoi | null>(() => brouillon?.refus ?? null);
   const [envoiEnCours, setEnvoiEnCours] = useState(false);
   const [toutEnvoye, setToutEnvoye] = useState(false);
@@ -36,7 +40,7 @@ export function useFileEnvoi(
       return;
     }
     const actualiser = (): void => {
-      setEnAttente(brouillon.nombreEnAttente);
+      setAttente(brouillon.attente);
       setRefus(brouillon.refus);
     };
     actualiser();
@@ -49,7 +53,7 @@ export function useFileEnvoi(
     }
     setEnvoiEnCours(true);
     setToutEnvoye(false);
-    void viderFile(brouillon, envoyerEtape).then((issue) => {
+    void viderFile(brouillon, envoyerEtape, envoyerPhoto).then((issue) => {
       if (issue === "occupe") {
         return;
       }
@@ -94,5 +98,9 @@ export function useFileEnvoi(
     lancerVidage();
   }, [brouillon, lancerVidage]);
 
-  return { etat: { enAttente, envoiEnCours, toutEnvoye, refus }, lancerVidage, reessayer };
+  return {
+    etat: { enAttente: attente.etapes + attente.photos, attente, envoiEnCours, toutEnvoye, refus },
+    lancerVidage,
+    reessayer
+  };
 }

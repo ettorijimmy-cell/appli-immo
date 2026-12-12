@@ -199,7 +199,13 @@ export const documents = pgTable(
     // prédicat d'index partiel ne peut donc pas comparer directement
     // `categorie` à ces 2 valeurs tout juste ajoutées. Un booléen simple
     // n'a pas ce problème.
-    estEtatDesLieuxFige: boolean("est_etat_des_lieux_fige").notNull().default(false)
+    estEtatDesLieuxFige: boolean("est_etat_des_lieux_fige").notNull().default(false),
+    // Brouillon local du téléphone (décision 12, 2026-12-12) : UUID v7 créé
+    // par le téléphone au moment de la prise de photo. Un envoi rejoué
+    // (réponse perdue, file d'envoi) avec le même identifiant pour la même
+    // entité rend le document déjà créé, jamais un doublon. Null pour tout
+    // document envoyé sans (desktop, lignes antérieures).
+    identifiantClient: uuid("identifiant_client")
   },
   (table) => [
     // Chantier PDF étape 4 (2026-10-27) : au plus UNE ligne par (état des
@@ -216,6 +222,12 @@ export const documents = pgTable(
     uniqueIndex("documents_etat_des_lieux_fige_unique")
       .on(table.entiteId, table.categorie, table.etatDesLieuxPhase)
       .where(sql`${table.estEtatDesLieuxFige}`),
+    // Décision 12 : un identifiant client au plus une fois par entité. C'est
+    // cet index qui tranche deux envois simultanés du même identifiant
+    // (insert ... on conflict do nothing), jamais un SELECT préalable seul.
+    uniqueIndex("documents_identifiant_client_unique")
+      .on(table.entiteType, table.entiteId, table.identifiantClient)
+      .where(sql`${table.identifiantClient} IS NOT NULL`),
     // Garantit par la base, pas seulement par applicatif, que le booléen
     // ci-dessus reste cohérent avec categorie — sans cette CHECK, un bug
     // futur pourrait poser est_etat_des_lieux_fige=true sur une catégorie

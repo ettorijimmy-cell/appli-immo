@@ -29,6 +29,7 @@ import {
 import { OrganisationResolutionService } from "../organisation-resolution/organisation-resolution.service";
 import {
   DOCUMENT_ENTITE_TYPES,
+  UUID_V7,
   type CreateDocumentDto,
   type DocumentCandidatRole,
   type DocumentCategorie,
@@ -125,6 +126,19 @@ export class DocumentsService {
     await this.verifierEntiteExiste(dto.entiteType, dto.entiteId);
     this.verifierPieceValideSelonEntiteType(dto.entiteType, dto.etatDesLieuxPieceType, dto.etatDesLieuxPieceNumero);
     this.verifierCandidatRoleSelonEntiteType(dto.entiteType, dto.candidatRole);
+    // Rejeu d'un envoi déjà accepté (décision 12, brouillon local du
+    // téléphone) : le document existant est rendu tel quel. Avant le verrou
+    // de signature : un envoi accepté avant la signature reste un succès
+    // s'il est rejoué après (réponse perdue).
+    if (dto.identifiantClient !== undefined) {
+      if (!UUID_V7.test(dto.identifiantClient)) {
+        throw new BadRequestException("L'identifiant client d'un document doit être un UUID v7.");
+      }
+      const existant = await this.documentDejaEnvoye(dto);
+      if (existant) {
+        return existant;
+      }
+    }
     // Verrou de signature (chantier Signatures, 2026-10-25) : plus aucun
     // document ne peut être ajouté à un état des lieux signé en sortie —
     // voir verrou-photos-etat-des-lieux.ts (fonction pure, aucune
@@ -141,28 +155,71 @@ export class DocumentsService {
     const cheminStockage = construireCheminStockage(dto.entiteType, dto.entiteId, documentId);
     await this.storage.enregistrer(contenu, cheminStockage);
 
-    const [document] = await this.db
-      .insert(documents)
-      .values({
-        id: documentId,
-        entiteType: dto.entiteType,
-        entiteId: dto.entiteId,
-        categorie: dto.categorie,
-        dateExpiration: dto.dateExpiration ?? null,
-        nomFichier,
-        mimeType,
-        tailleOctets,
-        cheminStockage,
-        etatDesLieuxPieceType: dto.etatDesLieuxPieceType ?? null,
-        etatDesLieuxPieceNumero: dto.etatDesLieuxPieceNumero ?? null,
-        etatDesLieuxPhase,
-        candidatRole: dto.candidatRole ?? null
-      })
-      .returning();
+    const insertion = this.db.insert(documents).values({
+      id: documentId,
+      entiteType: dto.entiteType,
+      entiteId: dto.entiteId,
+      categorie: dto.categorie,
+      dateExpiration: dto.dateExpiration ?? null,
+      nomFichier,
+      mimeType,
+      tailleOctets,
+      cheminStockage,
+      etatDesLieuxPieceType: dto.etatDesLieuxPieceType ?? null,
+      etatDesLieuxPieceNumero: dto.etatDesLieuxPieceNumero ?? null,
+      etatDesLieuxPhase,
+      candidatRole: dto.candidatRole ?? null,
+      identifiantClient: dto.identifiantClient ?? null
+    });
+    // Deux envois simultanés du même identifiant client : l'index unique
+    // documents_identifiant_client_unique tranche, le perdant rend le
+    // document du gagnant (son blob, déjà écrit, reste sans ligne : jamais
+    // lu ni listé).
+    const [document] =
+      dto.identifiantClient !== undefined
+        ? await insertion.onConflictDoNothing().returning()
+        : await insertion.returning();
     if (!document) {
+      const gagnant = dto.identifiantClient !== undefined ? await this.documentDejaEnvoye(dto) : null;
+      if (gagnant) {
+        return gagnant;
+      }
       throw new Error("Échec de l'enregistrement du document");
     }
     return this.versDto(document);
+  }
+
+  // Document déjà créé par un envoi portant le même identifiant client pour
+  // la même entité. Le même identifiant pour une autre pièce ou une autre
+  // catégorie est une erreur du client : conflit, jamais le document d'une
+  // autre pièce.
+  private async documentDejaEnvoye(dto: CreateDocumentDto) {
+    if (dto.identifiantClient === undefined) {
+      return null;
+    }
+    const [existant] = await this.db
+      .select()
+      .from(documents)
+      .where(
+        and(
+          eq(documents.entiteType, dto.entiteType),
+          eq(documents.entiteId, dto.entiteId),
+          eq(documents.identifiantClient, dto.identifiantClient)
+        )
+      )
+      .limit(1);
+    if (!existant) {
+      return null;
+    }
+    const memeContenu =
+      existant.categorie === dto.categorie &&
+      existant.etatDesLieuxPieceType === (dto.etatDesLieuxPieceType ?? null) &&
+      existant.etatDesLieuxPieceNumero === (dto.etatDesLieuxPieceNumero ?? null) &&
+      existant.candidatRole === (dto.candidatRole ?? null);
+    if (!memeContenu) {
+      throw new ConflictException("Cet identifiant client désigne déjà un autre document de cette fiche.");
+    }
+    return this.versDto(existant);
   }
 
   // Versioning (docs/backlog.md, dette technique) : crée la nouvelle version

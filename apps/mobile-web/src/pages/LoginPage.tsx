@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { BrouillonLocal } from "../brouillon/brouillon-local";
 import { stockageIndexedDb } from "../brouillon/stockage-indexeddb";
-import { libelleEtapes } from "../etat-des-lieux/BandeauEnvoi";
+import type { Attente } from "../brouillon/brouillon";
+import { libelleAttente } from "../etat-des-lieux/BandeauEnvoi";
 
 export function LoginPage(): React.JSX.Element {
   const { login } = useAuth();
@@ -13,14 +14,14 @@ export function LoginPage(): React.JSX.Element {
   // Étapes gardées sur ce téléphone et pas encore envoyées (décision 10 :
   // jamais effacées à la déconnexion, mais signalées). Le compte n'est
   // pas connu avant la connexion : tous comptes confondus.
-  const [envoisEnAttente, setEnvoisEnAttente] = useState(0);
+  const [attente, setAttente] = useState<Attente>({ etapes: 0, photos: 0 });
 
   useEffect(() => {
     let actif = true;
     BrouillonLocal.compterEnvoisEnAttente(stockageIndexedDb)
-      .then((nombre) => {
+      .then((enAttente) => {
         if (actif) {
-          setEnvoisEnAttente(nombre);
+          setAttente(enAttente);
         }
       })
       .catch(() => undefined);
@@ -57,9 +58,9 @@ export function LoginPage(): React.JSX.Element {
       >
         <h1 className="text-center text-xl font-semibold text-slate-900">État des lieux</h1>
 
-        {envoisEnAttente > 0 && (
+        {attente.etapes + attente.photos > 0 && (
           <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-            Des saisies d'état des lieux attendent d'être envoyées depuis ce téléphone ({libelleEtapes(envoisEnAttente)}).
+            Des saisies d'état des lieux attendent d'être envoyées depuis ce téléphone ({libelleAttente(attente)}).
             Reconnectez-vous avec le même compte : elles partiront à l'ouverture de l'état des lieux.
           </p>
         )}

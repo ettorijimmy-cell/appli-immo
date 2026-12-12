@@ -1,4 +1,5 @@
 import { ApiError } from "../lib/authenticated-fetch";
+import type { PhotoEnAttente } from "./brouillon";
 import type { BrouillonLocal } from "./brouillon-local";
 
 // Nature d'un échec d'envoi :
@@ -27,14 +28,28 @@ export function classerEchec(erreur: unknown): NatureEchec {
 export type IssueVidage = "vide" | NatureEchec | "occupe";
 
 export type EnvoyerEtape = (chemin: string, corps: unknown) => Promise<void>;
+export type EnvoyerPhoto = (photo: PhotoEnAttente) => Promise<void>;
+
+async function sansEnvoiDePhoto(): Promise<void> {
+  throw new Error("Aucun envoi de photo fourni à viderFile");
+}
+
+function messageRefus(erreur: unknown): string {
+  return erreur instanceof ApiError ? erreur.message : "Envoi refusé par le serveur";
+}
 
 const vidagesEnCours = new WeakSet<BrouillonLocal>();
 
 // Envoie les étapes en attente une par une, dans l'ordre du parcours, la
-// suivante seulement après la réponse de la précédente. S'arrête au
-// premier échec ; un refus est mémorisé et bloque la file jusqu'à ce que
-// l'utilisateur corrige l'étape (ou demande un nouvel essai).
-export async function viderFile(brouillon: BrouillonLocal, envoyer: EnvoyerEtape): Promise<IssueVidage> {
+// suivante seulement après la réponse de la précédente, puis les photos
+// une par une. S'arrête au premier échec ; un refus est mémorisé et bloque
+// la file jusqu'à ce que l'utilisateur corrige l'étape (ou demande un
+// nouvel essai).
+export async function viderFile(
+  brouillon: BrouillonLocal,
+  envoyer: EnvoyerEtape,
+  envoyerPhoto: EnvoyerPhoto = sansEnvoiDePhoto
+): Promise<IssueVidage> {
   if (vidagesEnCours.has(brouillon)) {
     return "occupe";
   }
@@ -45,22 +60,36 @@ export async function viderFile(brouillon: BrouillonLocal, envoyer: EnvoyerEtape
         return "refus";
       }
       const [envoi] = brouillon.envoisEnAttente();
-      if (!envoi) {
+      if (envoi) {
+        try {
+          await envoyer(envoi.chemin, envoi.corps);
+        } catch (erreur) {
+          const nature = classerEchec(erreur);
+          if (nature === "refus") {
+            brouillon.marquerRefus(envoi, messageRefus(erreur));
+          }
+          return nature;
+        }
+        brouillon.envoiAccepte(envoi);
+        continue;
+      }
+      const [photo] = brouillon.photosEnAttente();
+      if (!photo) {
         return "vide";
       }
       try {
-        await envoyer(envoi.chemin, envoi.corps);
+        await envoyerPhoto(photo);
       } catch (erreur) {
         const nature = classerEchec(erreur);
         if (nature === "refus") {
           brouillon.marquerRefus(
-            envoi,
-            erreur instanceof ApiError ? erreur.message : "Envoi refusé par le serveur"
+            { cleEtape: `photo:${photo.identifiantClient}`, titre: `Photo (${photo.titre})` },
+            messageRefus(erreur)
           );
         }
         return nature;
       }
-      brouillon.envoiAccepte(envoi);
+      await brouillon.photoAcceptee(photo);
     }
   } finally {
     vidagesEnCours.delete(brouillon);

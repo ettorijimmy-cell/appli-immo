@@ -589,6 +589,13 @@
       "when": 1797001886544,
       "tag": "0083_magical_carlie_cooper",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797111789364,
+      "tag": "0084_cool_wallop",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,7 @@ import {
 import { TOKEN_STORAGE_KEY } from "../auth/auth-events";
 import { utilisateurDepuisJeton } from "../auth/jeton";
 import { BrouillonLocal } from "../brouillon/brouillon-local";
+import { demanderStockagePersistant } from "../brouillon/espace-stockage";
 import { stockageIndexedDb } from "../brouillon/stockage-indexeddb";
 import { EtatDesLieuxStepper } from "../etat-des-lieux/EtatDesLieuxStepper";
 import { RemiseEtatDesLieuxPanel } from "../etat-des-lieux/RemiseEtatDesLieuxPanel";
@@ -308,6 +309,9 @@ async function ouvrirBrouillonLocal(etatDesLieuxId: string, bailId: string): Pro
   if (!utilisateurId) {
     return null;
   }
+  // Décision 11 : demander au navigateur de ne pas effacer de lui-même les
+  // saisies et photos gardées sur le téléphone.
+  demanderStockagePersistant();
   try {
     return await BrouillonLocal.ouvrir(stockageIndexedDb, { utilisateurId, etatDesLieuxId, bailId });
   } catch {

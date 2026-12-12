@@ -1,7 +1,17 @@
+import type { Attente } from "../brouillon/brouillon";
 import type { EtatFileEnvoi } from "../brouillon/use-file-envoi";
 
-export function libelleEtapes(nombre: number): string {
-  return `${nombre} étape${nombre > 1 ? "s" : ""}`;
+function pluriel(nombre: number, mot: string): string {
+  return `${nombre} ${mot}${nombre > 1 ? "s" : ""}`;
+}
+
+// « 1 étape », « 2 photos », « 1 étape et 2 photos ».
+export function libelleAttente({ etapes, photos }: Attente): string {
+  const parties = [
+    ...(etapes > 0 || photos === 0 ? [pluriel(etapes, "étape")] : []),
+    ...(photos > 0 ? [pluriel(photos, "photo")] : [])
+  ];
+  return parties.join(" et ");
 }
 
 // État de la file d'envoi du brouillon local, sous la barre de
@@ -21,7 +31,7 @@ export function BandeauEnvoi({
           Envoi refusé pour « {etat.refus.titre} » : {etat.refus.message}
         </p>
         <p className="mt-1">
-          La saisie reste sur le téléphone ({libelleEtapes(etat.enAttente)} en attente). Corrigez l'étape puis appuyez
+          La saisie reste sur le téléphone ({libelleAttente(etat.attente)} en attente). Corrigez l'étape puis appuyez
           sur « Suivant », ou réessayez l'envoi.
         </p>
         <button type="button" onClick={onReessayer} className="mt-1 text-sm font-medium underline underline-offset-2">
@@ -34,8 +44,8 @@ export function BandeauEnvoi({
     return (
       <p data-testid="bandeau-envoi" role="status" className="mt-2 rounded-md bg-amber-50 p-2 text-sm text-amber-900">
         {etat.envoiEnCours
-          ? `Envoi en cours… (${libelleEtapes(etat.enAttente)})`
-          : `Enregistré sur le téléphone, en attente d'envoi : ${libelleEtapes(etat.enAttente)}`}
+          ? `Envoi en cours… (${libelleAttente(etat.attente)})`
+          : `Enregistré sur le téléphone, en attente d'envoi : ${libelleAttente(etat.attente)}`}
       </p>
     );
   }

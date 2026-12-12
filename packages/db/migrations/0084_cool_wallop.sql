@@ -1,0 +1,2 @@
+ALTER TABLE "documents" ADD COLUMN "identifiant_client" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "documents_identifiant_client_unique" ON "documents" USING btree ("entite_type","entite_id","identifiant_client") WHERE "documents"."identifiant_client" IS NOT NULL;

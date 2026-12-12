@@ -3770,6 +3770,23 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   montrerait l'ancien état du serveur, renvoyé ensuite par-dessus.
   Format du brouillon passé à 3 (les fiches des formats 1 et 2, jamais
   déployés, sont ignorées).
+- Commit 3 (fait) : photos hors connexion. Chaque photo est d'abord
+  écrite dans le téléphone (IndexedDB version 2, magasin `photos`, un
+  enregistrement complet par photo, fichier en taille d'origine), avec un
+  identifiant client UUID v7, puis envoyée ; sans réseau ou derrière
+  d'autres éléments en attente, elle part avec la file d'envoi, après les
+  étapes. Serveur : colonne `documents.identifiant_client` (migration
+  0084, additive), un rejeu rend le document déjà créé (détail :
+  docs/data-dictionary.md, section `documents`). Une photo refusée à
+  l'envoi direct (état des lieux signé…) est signalée et n'est pas
+  gardée, comme avant ; refusée à l'envoi différé, elle arrête la file
+  (bandeau, « Réessayer l'envoi ») : abandon possible seulement avec le
+  traitement des conflits (commit 4). Avertissement « Espace du
+  téléphone presque plein » quand il reste moins de 50 Mo (ou trois fois
+  la taille de la photo) après la photo (`navigator.storage.estimate`) ;
+  `navigator.storage.persist()` demandé à l'ouverture d'un état des lieux
+  (effet réel sur iPhone : à vérifier à l'essai). L'écran de connexion et
+  le bandeau comptent étapes et photos à part.
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et
