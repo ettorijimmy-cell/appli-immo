@@ -5,8 +5,9 @@ import {
   LONGUEUR_MAX_OBSERVATION_SORTIE,
   observationSortieASoumettre
 } from "core";
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle } from "react";
 import type { EtatInventaire, LigneEquipementDivers, LigneEquipementDiversInput } from "../api/etats-des-lieux";
+import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import { BoutonsEtatInventaire, ChampReplie, ReferenceLectureSeule } from "./ui";
 
@@ -57,9 +58,10 @@ export const EquipementsDiversStepScreen = forwardRef<
     entreeSignee: boolean;
     sortieSignee: boolean;
     onSubmit: (lignes: LigneEquipementDiversInput[]) => Promise<void>;
+    persistance?: PersistanceEtape | undefined;
   }
->(function EquipementsDiversStepScreen({ lignes, mode, entreeSignee, sortieSignee, onSubmit }, ref) {
-  const [etat, setEtat] = useState<LigneEditable[]>(() => initialiser(lignes, mode));
+>(function EquipementsDiversStepScreen({ lignes, mode, entreeSignee, sortieSignee, onSubmit, persistance }, ref) {
+  const [etat, setEtat] = useEtatPersistant<LigneEditable[]>(() => initialiser(lignes, mode), persistance);
 
   useImperativeHandle(ref, () => ({
     submit: async () => {

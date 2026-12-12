@@ -5,8 +5,9 @@ import {
   LONGUEUR_MAX_OBSERVATION_SORTIE,
   observationSortieASoumettre
 } from "core";
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle } from "react";
 import type { LigneCle, LigneCleInput, TypeCle } from "../api/etats-des-lieux";
+import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import { ChampReplie, ReferenceLectureSeule } from "./ui";
 
@@ -83,9 +84,10 @@ export const ClesStepScreen = forwardRef<
     entreeSignee: boolean;
     sortieSignee: boolean;
     onSubmit: (lignes: LigneCleInput[]) => Promise<void>;
+    persistance?: PersistanceEtape | undefined;
   }
->(function ClesStepScreen({ lignes, mode, entreeSignee, sortieSignee, onSubmit }, ref) {
-  const [etat, setEtat] = useState<LigneEditable[]>(() => initialiser(lignes, mode));
+>(function ClesStepScreen({ lignes, mode, entreeSignee, sortieSignee, onSubmit, persistance }, ref) {
+  const [etat, setEtat] = useEtatPersistant<LigneEditable[]>(() => initialiser(lignes, mode), persistance);
 
   useImperativeHandle(ref, () => ({
     submit: async () => {

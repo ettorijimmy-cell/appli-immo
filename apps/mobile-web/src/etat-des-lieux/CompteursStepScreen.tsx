@@ -1,5 +1,6 @@
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle } from "react";
 import type { Compteurs } from "../api/etats-des-lieux";
+import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import { ReferenceLectureSeule } from "./ui";
 
@@ -79,9 +80,10 @@ export const CompteursStepScreen = forwardRef<
     compteurs: Compteurs | null;
     mode: "entree" | "sortie";
     onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+    persistance?: PersistanceEtape | undefined;
   }
->(function CompteursStepScreen({ compteurs, mode, onSubmit }, ref) {
-  const [valeurs, setValeurs] = useState<Record<string, string>>(() => {
+>(function CompteursStepScreen({ compteurs, mode, onSubmit, persistance }, ref) {
+  const [valeurs, setValeurs] = useEtatPersistant<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const [groupe, champs] of [
       ["electricite", CHAMPS_ELECTRICITE],
@@ -94,7 +96,7 @@ export const CompteursStepScreen = forwardRef<
       }
     }
     return initial;
-  });
+  }, persistance);
 
   useImperativeHandle(ref, () => ({
     submit: async () => {

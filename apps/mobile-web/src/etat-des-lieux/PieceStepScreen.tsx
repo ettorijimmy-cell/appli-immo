@@ -1,7 +1,8 @@
 import { LONGUEUR_MAX_OBSERVATION_SORTIE, observationSortieASoumettre } from "core";
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle } from "react";
 import type { PieceRow } from "../api/etats-des-lieux";
 import type { EtatElement } from "../api/etats-des-lieux";
+import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import type { ElementDef } from "./pieces-config";
 import { BoutonsEtatPiece, ChampReplie, ReferenceLectureSeule } from "./ui";
@@ -10,6 +11,11 @@ interface ChampsElement {
   description: string;
   etat: string;
   nombre: string;
+}
+
+interface SaisiePiece {
+  valeurs: Record<string, ChampsElement>;
+  observationsSortie: string;
 }
 
 const LABEL_ETAT: Record<EtatElement, string> = { M: "Mauvais", P: "Passable", B: "Bon", TB: "Très bon" };
@@ -42,10 +48,20 @@ export const PieceStepScreen = forwardRef<
     // la composition de l'appartement a changé depuis.
     ajoutableApresEntree?: boolean;
     onSubmit: (payload: Record<string, unknown>) => Promise<void>;
+    persistance?: PersistanceEtape | undefined;
   }
->(function PieceStepScreen({ elements, row, mode, libelleFixe, ajoutableApresEntree = false, onSubmit }, ref) {
-  const [valeurs, setValeurs] = useState(() => initialiser(elements, row, mode));
-  const [observationsSortie, setObservationsSortie] = useState(row?.observationsSortie ?? "");
+>(function PieceStepScreen(
+  { elements, row, mode, libelleFixe, ajoutableApresEntree = false, onSubmit, persistance },
+  ref
+) {
+  // Un seul état pour toute la saisie de la pièce : c'est lui que garde le
+  // brouillon local.
+  const [saisie, setSaisie] = useEtatPersistant<SaisiePiece>(
+    () => ({ valeurs: initialiser(elements, row, mode), observationsSortie: row?.observationsSortie ?? "" }),
+    persistance
+  );
+  const { valeurs, observationsSortie } = saisie;
+  const setObservationsSortie = (texte: string): void => setSaisie((s) => ({ ...s, observationsSortie: texte }));
 
   useImperativeHandle(ref, () => ({
     submit: async () => {
@@ -84,7 +100,10 @@ export const PieceStepScreen = forwardRef<
   }));
 
   function setChamp(prefix: string, champ: keyof ChampsElement, valeur: string): void {
-    setValeurs((v) => ({ ...v, [prefix]: { ...(v[prefix] as ChampsElement), [champ]: valeur } }));
+    setSaisie((s) => ({
+      ...s,
+      valeurs: { ...s.valeurs, [prefix]: { ...(s.valeurs[prefix] as ChampsElement), [champ]: valeur } }
+    }));
   }
 
   const pieceAjoutee = mode === "sortie" && ajoutableApresEntree && (!row || row.ajouteeApresSignatureEntree === true);

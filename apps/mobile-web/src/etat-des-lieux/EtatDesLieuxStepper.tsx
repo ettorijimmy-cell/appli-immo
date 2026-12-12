@@ -18,6 +18,8 @@ import {
   type ElementInventaireMeuble,
   type EtatDesLieuxComplet
 } from "../api/etats-des-lieux";
+import type { BrouillonLocal } from "../brouillon/brouillon-local";
+import type { PersistanceEtape } from "../brouillon/use-etat-persistant";
 import { ApiError } from "../lib/authenticated-fetch";
 import { ChampsEntreeVidesAvertissement } from "./ChampsEntreeVidesAvertissement";
 import { ClesStepScreen } from "./ClesStepScreen";
@@ -40,19 +42,30 @@ import { RecapStepScreen } from "./RecapStepScreen";
 import { SignatureStepScreen, type BrouillonObservations } from "./SignatureStepScreen";
 import { construireEtapes, pieceTypePourEtape, type Etape } from "./stepper-config";
 
+// Même clé que celle qui monte l'écran de l'étape : une chambre, une salle
+// de bain… a sa propre saisie dans le brouillon.
+function cleEtape(etape: Etape): string {
+  return `${etape.type}-${etape.numero ?? ""}`;
+}
+
 // Le vrai outil de capture (parcours pas-à-pas, décisions actées) :
 // - une étape à la fois, jamais un long formulaire qui scrolle
 // - indicateur de progression global ("Entrée 1/N")
 // - résilience réseau : soumission indépendante à chaque "Suivant",
 //   bloque avec "Réessayer" en cas d'échec, jamais d'avancée silencieuse
 //   sur un état non confirmé enregistré côté serveur
+// - brouillon local (chantier hors connexion, 2026-12-12) : la saisie de
+//   chaque étape est gardée dans le téléphone jusqu'à ce que le serveur
+//   l'accepte, et le parcours reprend à l'étape en cours après une
+//   fermeture ou un rechargement
 export function EtatDesLieuxStepper({
   etatDesLieux,
   appartement,
   typeBail,
   catalogue,
   onSubmitted,
-  onTermine
+  onTermine,
+  brouillon
 }: {
   etatDesLieux: EtatDesLieuxComplet;
   appartement: Appartement;
@@ -60,6 +73,10 @@ export function EtatDesLieuxStepper({
   catalogue: ElementInventaireMeuble[];
   onSubmitted: () => Promise<EtatDesLieuxComplet | null>;
   onTermine: (phase: "entree" | "sortie") => void;
+  // Brouillon local (chantier hors connexion) : null sans compte
+  // identifiable ou sans stockage disponible, le parcours marche alors
+  // exactement comme avant.
+  brouillon: BrouillonLocal | null;
 }): React.JSX.Element {
   const etapes = construireEtapes(appartement, typeBail);
   // Une entrée établie sur papier ne se signe jamais sur le téléphone : le
@@ -67,7 +84,9 @@ export function EtatDesLieuxStepper({
   // à jour.
   const mode: "entree" | "sortie" =
     etatDesLieux.statut === "entree_terminee" || (etatDesLieux.entreePapier ?? null) !== null ? "sortie" : "entree";
-  const [index, setIndex] = useState(0);
+  // Reprise après fermeture : l'étape où l'on était, si une saisie restait
+  // à envoyer ; sinon le début, comme avant.
+  const [index, setIndex] = useState(() => brouillon?.indexDeReprise(etapes.length) ?? 0);
   const [donnees, setDonnees] = useState(etatDesLieux);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,8 +124,13 @@ export function EtatDesLieuxStepper({
   async function handleSuivant(): Promise<void> {
     setError(null);
     setIsSubmitting(true);
+    const cle = cleEtape(etape as Etape);
+    const saisieEnvoyee = brouillon?.instantane(cle);
     try {
       await handleRef.current?.submit();
+      // Le serveur a accepté l'étape : sa saisie n'a plus à rester dans le
+      // téléphone (sauf si elle a changé pendant l'envoi).
+      brouillon?.confirmerEtape(cle, saisieEnvoyee);
       if (index === etapes.length - 1) {
         // La signature est acquise : un rechargement en échec ne doit
         // jamais laisser croire le contraire ni la faire rejouer.
@@ -117,7 +141,8 @@ export function EtatDesLieuxStepper({
       if (fraiches) {
         setDonnees(fraiches);
       }
-      setIndex((i) => i + 1);
+      brouillon?.allerA(index + 1);
+      setIndex(index + 1);
     } catch (err) {
       if (index === etapes.length - 1 && (await signatureDejaAcquise())) {
         onTermine(mode);
@@ -131,8 +156,20 @@ export function EtatDesLieuxStepper({
 
   function handlePrecedent(): void {
     setError(null);
-    setIndex((i) => Math.max(0, i - 1));
+    const precedent = Math.max(0, index - 1);
+    brouillon?.allerA(precedent);
+    setIndex(precedent);
   }
+
+  // Saisie gardée dans le téléphone pour cette étape et cette phase, et
+  // enregistrement de chaque changement. Sans brouillon (aucun compte
+  // identifiable), les écrans fonctionnent comme avant.
+  const persistance: PersistanceEtape | undefined = brouillon
+    ? {
+        etatInitial: brouillon.saisie(cleEtape(etape), mode),
+        enregistrer: (etat) => brouillon.enregistrerSaisie(cleEtape(etape), mode, etat)
+      }
+    : undefined;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col">
@@ -170,7 +207,7 @@ export function EtatDesLieuxStepper({
           <ChampsEntreeVidesAvertissement donnees={donnees} appartement={appartement} />
         )}
 
-        {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations)}
+        {renderEtape(etape, donnees, mode, catalogue, handleRef, setEtapeEstPrete, brouillonObservations, persistance)}
 
         {error && (
           <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3">
@@ -210,9 +247,10 @@ function renderEtape(
   catalogue: ElementInventaireMeuble[],
   ref: React.RefObject<EtapeHandle>,
   onEtapeEstPreteChange: (pret: boolean) => void,
-  brouillonObservations: React.MutableRefObject<BrouillonObservations>
+  brouillonObservations: React.MutableRefObject<BrouillonObservations>,
+  persistance: PersistanceEtape | undefined
 ): React.JSX.Element {
-  const key = `${etape.type}-${etape.numero ?? ""}`;
+  const key = cleEtape(etape);
 
   switch (etape.type) {
     case "piece-entree":
@@ -220,6 +258,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_ENTREE}
           row={donnees.entree}
           mode={mode}
@@ -231,6 +270,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_SEJOUR}
           row={donnees.sejour}
           mode={mode}
@@ -242,6 +282,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_CUISINE}
           row={donnees.cuisine}
           mode={mode}
@@ -254,6 +295,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_CHAMBRE}
           row={row}
           mode={mode}
@@ -270,6 +312,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_SALLE_DE_BAIN}
           row={row}
           mode={mode}
@@ -286,6 +329,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_WC}
           row={row}
           mode={mode}
@@ -300,6 +344,7 @@ function renderEtape(
         <PieceStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           elements={ELEMENTS_AUTRE}
           row={row}
           mode={mode}
@@ -316,6 +361,7 @@ function renderEtape(
         <CompteursStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           compteurs={donnees.compteurs}
           mode={mode}
           onSubmit={(payload) => submitCompteurs(donnees.id, payload).then(() => undefined)}
@@ -326,6 +372,7 @@ function renderEtape(
         <ClesStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           lignes={donnees.cles}
           mode={mode}
           entreeSignee={donnees.entreeSigneeParTous}
@@ -338,6 +385,7 @@ function renderEtape(
         <EquipementsDiversStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           lignes={donnees.equipementsDivers}
           mode={mode}
           entreeSignee={donnees.entreeSigneeParTous}
@@ -350,6 +398,7 @@ function renderEtape(
         <InventaireStepScreen
           key={key}
           ref={ref}
+          persistance={persistance}
           catalogue={catalogue}
           lignes={donnees.inventaire}
           mode={mode}

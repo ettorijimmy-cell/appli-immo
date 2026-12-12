@@ -10,6 +10,10 @@ import {
   type EtatDesLieuxComplet,
   type PhaseEtatDesLieux
 } from "../api/etats-des-lieux";
+import { TOKEN_STORAGE_KEY } from "../auth/auth-events";
+import { utilisateurDepuisJeton } from "../auth/jeton";
+import { BrouillonLocal } from "../brouillon/brouillon-local";
+import { stockageIndexedDb } from "../brouillon/stockage-indexeddb";
 import { EtatDesLieuxStepper } from "../etat-des-lieux/EtatDesLieuxStepper";
 import { RemiseEtatDesLieuxPanel } from "../etat-des-lieux/RemiseEtatDesLieuxPanel";
 import { ApiError } from "../lib/authenticated-fetch";
@@ -107,6 +111,29 @@ export function EtatDesLieuxPage(): React.JSX.Element {
       .catch(() => setError("Impossible de charger l'état des lieux"))
       .finally(() => setIsLoading(false));
   }, [charger]);
+
+  // Brouillon local de cet état des lieux pour le compte connecté, ouvert
+  // avant de monter le parcours (qui reprend à l'étape et avec la saisie
+  // gardées dans le téléphone).
+  const etatDesLieuxId = etatDesLieux?.id ?? null;
+  const [brouillonOuvert, setBrouillonOuvert] = useState<{
+    etatDesLieuxId: string;
+    brouillon: BrouillonLocal | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!etatDesLieuxId || !bailId) {
+      return;
+    }
+    let abandonne = false;
+    void ouvrirBrouillonLocal(etatDesLieuxId, bailId).then((brouillon) => {
+      if (!abandonne) {
+        setBrouillonOuvert({ etatDesLieuxId, brouillon });
+      }
+    });
+    return () => {
+      abandonne = true;
+    };
+  }, [etatDesLieuxId, bailId]);
 
   async function handleCreer(): Promise<void> {
     if (!bailId) {
@@ -245,6 +272,10 @@ export function EtatDesLieuxPage(): React.JSX.Element {
     );
   }
 
+  if (brouillonOuvert?.etatDesLieuxId !== etatDesLieux.id) {
+    return <p className="p-4 text-sm text-slate-500">Chargement…</p>;
+  }
+
   // Le parcours reste monté pendant la remise : y revenir ne perd ni l'étape
   // en cours ni la saisie non validée.
   return (
@@ -262,8 +293,24 @@ export function EtatDesLieuxPage(): React.JSX.Element {
           catalogue={catalogue}
           onSubmitted={charger}
           onTermine={handleTermine}
+          brouillon={brouillonOuvert.brouillon}
         />
       </div>
     </>
   );
+}
+
+// null sans compte identifiable dans le jeton, ou si le téléphone ne permet
+// pas de stocker (IndexedDB indisponible) : le parcours marche alors comme
+// avant, sans brouillon.
+async function ouvrirBrouillonLocal(etatDesLieuxId: string, bailId: string): Promise<BrouillonLocal | null> {
+  const utilisateurId = utilisateurDepuisJeton(localStorage.getItem(TOKEN_STORAGE_KEY));
+  if (!utilisateurId) {
+    return null;
+  }
+  try {
+    return await BrouillonLocal.ouvrir(stockageIndexedDb, { utilisateurId, etatDesLieuxId, bailId });
+  } catch {
+    return null;
+  }
 }

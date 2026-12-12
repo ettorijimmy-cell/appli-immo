@@ -3720,16 +3720,35 @@ l'inventaire de mobilier à liste légale fermée (décret n° 2015-981)
 volontairement différé depuis le module "Édition d'un bail" ci-dessus —
 les deux modules partagent ce même concept de données.
 
-**Brouillon local sur le téléphone (décidé le 2026-12-12, à faire après
-le retrait de PowerSync).** Décisions de Jimmy : la saisie de l'état des
-lieux continue sans réseau, est gardée dans le téléphone, puis envoyée
-au retour du réseau ; les vérifications restent faites par le serveur ;
-avec du réseau, rien ne change ; signatures et envoi au locataire
-exigent du réseau, seule la SAISIE se fait hors connexion. Version
-complète (6 commits, service worker compris), sur tout téléphone, iPhone
-compris. Plusieurs questions de détail attendent encore la réponse de
-Jimmy (création hors ligne, chiffrement du brouillon, taille des photos,
-doublons de photos, contrôle des conflits).
+**Brouillon local sur le téléphone (décidé le 2026-12-12, en cours).**
+Décisions de Jimmy : la saisie de l'état des lieux continue sans réseau,
+est gardée dans le téléphone, puis envoyée au retour du réseau ; les
+vérifications restent faites par le serveur ; avec du réseau, rien ne
+change ; signatures et envoi au locataire exigent du réseau, seule la
+SAISIE se fait hors connexion. Version complète (6 commits, service
+worker compris), sur tout téléphone, iPhone compris. Réponses de détail
+(2026-12-12) : création d'un état des lieux sans réseau interdite (l'ouvrir
+une fois avec du réseau avant la visite) ; pas de chiffrement applicatif
+du brouillon, effacé dès que tout est envoyé et confirmé, rattaché au
+compte, jamais purgé en silence à la déconnexion ; photos en taille
+originale, avertissement si l'espace manque ; identifiant client sur
+`POST /documents` contre les doublons ; conflits détectés sur le
+téléphone seulement ; service worker et manifeste dans ce chantier.
+- Commit 1 (fait) : brouillon dans IndexedDB (`apps/mobile-web/src/brouillon/`,
+  base `briky-mobile`, une fiche par compte et par état des lieux). La
+  saisie de chaque écran (pièces, compteurs, clés, équipements divers,
+  inventaire) y est recopiée à chaque changement et retirée quand le
+  serveur accepte l'étape ; le parcours reprend à l'étape en cours après
+  une fermeture ou un rechargement. Changement visible même avec du
+  réseau : une saisie non envoyée survit à « Précédent ». Pas encore
+  d'envoi différé : sans réseau, « Suivant » bloque toujours sur
+  « Réessayer » (commit 2). Une fiche dont la phase a changé entre-temps
+  (entrée signée sur le desktop) n'est pas restituée mais reste gardée
+  (traitement des conflits : commit 4).
+- **À faire au backlog (SaaS)** : contrôle « version attendue » côté
+  serveur sur les soumissions d'étape (409 si la ligne a changé depuis la
+  lecture), pour fermer la fenêtre de course que la comparaison côté
+  téléphone laisse ouverte (décision 13).
 
 **Schéma validé (2026-08-03), voir docs/data-dictionary.md pour le
 détail complet des tables.** Contenu vérifié contre le texte exact du

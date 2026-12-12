@@ -4,7 +4,7 @@ import {
   LONGUEUR_MAX_OBSERVATION_SORTIE,
   observationSortieASoumettre
 } from "core";
-import { forwardRef, useImperativeHandle, useState } from "react";
+import { forwardRef, useImperativeHandle } from "react";
 import type {
   CategorieInventaire,
   ElementInventaireMeuble,
@@ -12,6 +12,7 @@ import type {
   LigneInventaire,
   LigneInventaireInput
 } from "../api/etats-des-lieux";
+import { useEtatPersistant, type PersistanceEtape } from "../brouillon/use-etat-persistant";
 import type { EtapeHandle } from "./etape-handle";
 import { BoutonsEtatInventaire, ChampReplie, ReferenceLectureSeule } from "./ui";
 
@@ -49,12 +50,13 @@ export const InventaireStepScreen = forwardRef<
     entreeSignee: boolean;
     sortieSignee: boolean;
     onSubmit: (lignes: LigneInventaireInput[]) => Promise<void>;
+    persistance?: PersistanceEtape | undefined;
   }
->(function InventaireStepScreen({ catalogue, lignes, mode, entreeSignee, sortieSignee, onSubmit }, ref) {
+>(function InventaireStepScreen({ catalogue, lignes, mode, entreeSignee, sortieSignee, onSubmit, persistance }, ref) {
   const actives = lignes.filter((l) => l.archivedAt === null);
   const parElementId = new Map(actives.map((l) => [l.elementId, l]));
 
-  const [valeurs, setValeurs] = useState<Record<string, ChampsElement>>(() => {
+  const [valeurs, setValeurs] = useEtatPersistant<Record<string, ChampsElement>>(() => {
     const initial: Record<string, ChampsElement> = {};
     for (const element of catalogue) {
       const existante = parElementId.get(element.id);
@@ -66,7 +68,7 @@ export const InventaireStepScreen = forwardRef<
       };
     }
     return initial;
-  });
+  }, persistance);
 
   useImperativeHandle(ref, () => ({
     submit: async () => {
