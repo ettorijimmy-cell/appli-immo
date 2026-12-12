@@ -679,8 +679,13 @@ les trois parcours ci-dessus).
   voir docs/integrations.md) plus l'IP personnelle actuelle du
   propriétaire pour l'administration ponctuelle (psql direct, migrations
   manuelles) — 6 IP au total, `0.0.0.0/0` n'est plus présent.
+  **Suite (2026-12-12)** : PowerSync retiré ; les 5 IP PowerSync sont à
+  retirer par Jimmy en fin de nettoyage de production, il ne restera
+  que son IP d'administration.
 
-- **Chiffrement local de la base SQLite PowerSync — résolu (2026-08-14).**
+- **Chiffrement local de la base SQLite PowerSync — résolu (2026-08-14) ;
+  sans objet depuis le retrait de PowerSync (2026-12-12), conservé pour
+  une reprise (code au commit `c84f370`).**
   Condition posée le 2026-08-13 (voir historique de conception) avant
   d'étendre la synchronisation au-delà de `scis`, désormais levée :
   `better-sqlite3-multiple-ciphers` remplace `better-sqlite3`
@@ -1890,17 +1895,32 @@ les trois parcours ci-dessus).
   générique). Jamais journalisé : le jeton, une partie du jeton,
   l'en-tête `Authorization`, le secret, le payload.
 
-- **PowerSync — suite (ouvert, 2026-10-22).** Chantier de déploiement
-  terminé — config complète (32 streams) déployée dans le dashboard
-  PowerSync, confirmée par connexion réelle depuis l'appli desktop
-  packagée (voir `docs/powersync-sync-streams.yaml` pour le détail par
-  stream). Reste à traiter :
-  - (a) Faire lire la base locale par les écrans desktop. Aujourd'hui ils
-    lisent systématiquement via le backend (API REST), jamais directement
-    `powersync.db` — alors que c'est tout l'intérêt du mode offline-first
-    pour lequel PowerSync a été mis en place.
-  - (b) Écritures hors ligne, éventuellement — dépend de (a), et d'un
-    choix de stratégie de résolution de conflit non tranché à ce jour.
+- **PowerSync — suite : clos, abandonné (2026-12-12).** PowerSync est
+  retiré de Briky (décisions de Jimmy du 2026-12-12, chantier « hors
+  connexion » ; code retiré par `ccd7687` pour le desktop et `5c6a121`
+  pour le backend ; trace et reprise : docs/integrations.md,
+  « PowerSync — retiré »). Les points (a) et (b) ci-dessous sont
+  **abandonnés**, pas reportés : le desktop reste en ligne, et le seul
+  hors-ligne prévu est le brouillon local de l'état des lieux sur le
+  téléphone (sans PowerSync). Le reste de cette entrée est historique ;
+  le yaml cité est désormais `docs/archive/powersync-sync-streams.yaml`.
+  Nettoyage de production (instance PowerSync Cloud, slot de
+  réplication, publication, `powersync_role`, IP autorisées, variables)
+  fait par Jimmy lui-même, puis suppression de
+  `apps/backend/scripts/powersync-publication.ts` dans un dernier commit.
+
+  Historique (2026-10-22) : chantier de déploiement terminé — config
+  complète (32 streams) déployée dans le dashboard PowerSync, confirmée
+  par connexion réelle depuis l'appli desktop packagée (voir
+  `docs/powersync-sync-streams.yaml` pour le détail par stream). Restait
+  à traiter :
+  - (a) **Abandonné le 2026-12-12.** Faire lire la base locale par les
+    écrans desktop. Ils lisaient systématiquement via le backend (API
+    REST), jamais directement `powersync.db` — c'est ce constat qui a
+    conduit au retrait.
+  - (b) **Abandonné le 2026-12-12.** Écritures hors ligne,
+    éventuellement — dépendait de (a), et d'un choix de stratégie de
+    résolution de conflit jamais tranché.
   - Vérifier les streams déployés mais jamais testés avec des données
     réelles, faute de données en production à ce jour : `locataires`,
     `bail_locataires`, `garants`, `paiements`, `versements`,
@@ -2194,7 +2214,7 @@ d'intégration et mobile-web.
 
 | Parcours | Fichier | Ce qui est vérifié |
 |---|---|---|
-| 1. Connexion et navigation | `connexion.spec.ts` | identifiants faux, puis justes ; PowerSync en échec sans bloquer ; navigation par la barre latérale depuis une fiche profonde |
+| 1. Connexion et navigation | `connexion.spec.ts` | identifiants faux, puis justes ; aucune demande de jeton PowerSync (retiré le 2026-12-12) ; navigation par la barre latérale depuis une fiche profonde |
 | 2. Encaissement | `encaissement.spec.ts` | montant avec virgule ; 0 et négatif refusés ; impayé → partiel → payé |
 | 3. Annulation et archivage | `annulation-archivage.spec.ts` | annulation d'un versement confirmée, statut recalculé ; refus quand un remboursement existe |
 | 4. Résiliation | `resiliation.spec.ts` | « Annuler » sans effet, date future refusée, échéances archivées ou gardées, trop-perçu |
@@ -2306,10 +2326,11 @@ moins de 3 s pour le test lui-même, avec les builds en cache.
   - le vrai preload (pas la simulation) ;
   - la connexion par l'écran, puis Finances (Comptabilité, puis
     Transactions) ;
-  - la base `powersync.db` et sa clé `powersync-key.enc` créées dans le
-    dossier de test ;
-  - l'échec attendu de la synchronisation PowerSync, sans blocage ;
   - la déconnexion, puis une fermeture propre (code 0) ;
+  - depuis le retrait de PowerSync (2026-12-12) : le preload n'expose
+    que `shell` et `documents`, aucun fichier `powersync*` n'est créé
+    dans le dossier de test (à aucun niveau), aucune demande de jeton
+    PowerSync ne part vers le backend ;
   - `%APPDATA%\Briky` identique avant et après, par un instantané en
     lecture seule (noms, tailles, dates de modification).
 
@@ -2319,12 +2340,16 @@ moins de 3 s pour le test lui-même, avec les builds en cache.
 
 **Limites de l'essai** :
 - **Ce qu'il ne prouve pas** : l'installeur (electron-builder, asar,
-  `isPackaged`), une vraie synchronisation PowerSync, l'ouverture d'un
-  `.docx` dans Word, Linux.
-- **Échec PowerSync attendu** : le backend de test émet un jeton vers
-  `http://127.0.0.1:9`, port que `fetch` refuse (« bad port »). Les trois
-  lignes de cette erreur sont tolérées explicitement. Le SDK réessaie en
-  arrière-plan, sans erreur dans le renderer.
+  `isPackaged`), l'ouverture d'un `.docx` dans Word, Linux.
+- **Fichiers `powersync*` existants** : le dossier de test doit être vide
+  au départ (garde-fou de `dossier-test.ts`), l'essai ne peut donc pas
+  montrer qu'un ancien `powersync.db` est laissé intact. C'est garanti
+  par l'absence de tout code qui y touche (plus aucune mention de
+  PowerSync dans `apps/desktop/src` hors commentaires).
+- **Échec PowerSync attendu** (jusqu'au 2026-12-12, historique) : le
+  backend de test émettait un jeton vers `http://127.0.0.1:9`, port que
+  `fetch` refuse ; trois lignes d'erreur étaient tolérées. Plus aucune
+  ligne n'est tolérée hors la sonde du test.
 - **Sortie du processus principal** : elle n'est lue qu'après le
   lancement. Ce qu'Electron écrit pendant le lancement n'arrive pas
   jusqu'au test : le démarrage est contrôlé par ses effets (chemins,
@@ -3689,6 +3714,17 @@ Porte, en plus de son objet propre (constat d'entrée/sortie par pièce),
 l'inventaire de mobilier à liste légale fermée (décret n° 2015-981)
 volontairement différé depuis le module "Édition d'un bail" ci-dessus —
 les deux modules partagent ce même concept de données.
+
+**Brouillon local sur le téléphone (décidé le 2026-12-12, à faire après
+le retrait de PowerSync).** Décisions de Jimmy : la saisie de l'état des
+lieux continue sans réseau, est gardée dans le téléphone, puis envoyée
+au retour du réseau ; les vérifications restent faites par le serveur ;
+avec du réseau, rien ne change ; signatures et envoi au locataire
+exigent du réseau, seule la SAISIE se fait hors connexion. Version
+complète (6 commits, service worker compris), sur tout téléphone, iPhone
+compris. Plusieurs questions de détail attendent encore la réponse de
+Jimmy (création hors ligne, chiffrement du brouillon, taille des photos,
+doublons de photos, contrôle des conflits).
 
 **Schéma validé (2026-08-03), voir docs/data-dictionary.md pour le
 détail complet des tables.** Contenu vérifié contre le texte exact du

@@ -1,3 +1,10 @@
+# ARCHIVE — PowerSync retiré de Briky le 2026-12-12 (décisions de Jimmy,
+# chantier « hors connexion »). Ce fichier n'est plus maintenu : le schéma
+# Postgres continue d'évoluer sans lui. Dernier commit avec PowerSync en
+# place : c84f370. Pour une reprise, voir docs/integrations.md,
+# « PowerSync — retiré ». Le texte ci-dessous est conservé tel qu'il était
+# au retrait.
+#
 # Source de vérité versionnée pour les Sync Streams PowerSync de ce projet.
 #
 # Ce fichier N'EST PAS lu ni exécuté automatiquement par PowerSync — la

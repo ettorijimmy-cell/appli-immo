@@ -51,7 +51,7 @@ export const preavisMotifFinEnum = pgEnum("preavis_motif_fin", ["corrige", "annu
 // - aucune suppression ni vidage de la table ;
 // - une ligne n'est jamais modifiée, sauf pour être archivée une fois
 //   (archived_at et motif_fin posés ensemble).
-// Hors publication et hors PowerSync, lue en REST uniquement. Voir
+// Lue en REST uniquement (PowerSync retiré le 2026-12-12). Voir
 // docs/data-dictionary.md.
 export const bailPreavis = pgTable(
   "bail_preavis",

@@ -16,6 +16,10 @@ import { sql } from "drizzle-orm";
 // essais (jamais par défaut).
 //
 // Lancé par Jimmy lui-même contre la production, jamais par Claude.
+//
+// PowerSync retiré le 2026-12-12 : ce script reste seulement pour relire
+// la publication (sans --apply) pendant le nettoyage de production ; il
+// sera supprimé ensuite. Ne plus jamais lancer --apply.
 
 const HOTE_PROD = "212.47.241.9";
 const PORT_PROD = "17700";
@@ -25,7 +29,7 @@ const NOM_PUBLICATION = "powersync";
 // Liste attendue, ÉCRITE EN DUR (pas calculée à partir d'une lecture) :
 // la publication actuelle en production (33 tables, lue le 2026-10-18)
 // + bien, bien_immeuble_detail, tache, depense, sinistre (streams/
-// branches décidés le 2026-10-18 — voir docs/powersync-sync-streams.yaml)
+// branches décidés le 2026-10-18 — voir docs/archive/powersync-sync-streams.yaml)
 // − comptes_bancaires_sci (aucun stream ne l'utilise, décision 2026-10-18).
 // Toute évolution future de cette liste doit être éditée ici à la main,
 // jamais dérivée automatiquement d'une lecture de pg_publication_tables.

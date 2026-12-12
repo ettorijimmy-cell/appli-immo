@@ -8,7 +8,10 @@ Il est volontairement synthétique — le détail complet est dans /docs.
 Logiciel desktop de gestion locative (SCI, immeubles, appartements, locataires,
 baux, paiements, documents). Usage personnel actuel (~20 logements, plusieurs
 SCI), conçu dès le départ pour une évolution SaaS future (particuliers et
-syndics). Architecture offline-first avec synchronisation cloud.
+syndics). Le desktop travaille en ligne, directement contre le backend
+(la synchronisation PowerSync a été retirée le 2026-12-12). Hors
+connexion : seule la saisie de l'état des lieux sur le téléphone est
+prévue (brouillon local, chantier en cours, docs/backlog.md).
 
 - Spécification complète : docs/app-spec.md
 - Modèle de données détaillé : docs/data-dictionary.md
@@ -19,9 +22,12 @@ syndics). Architecture offline-first avec synchronisation cloud.
 
 - Desktop : Electron + React + TypeScript + Tailwind CSS + shadcn/ui
 - Backend : NestJS (Node.js/TypeScript), organisé en monolithe modulaire
-- Base locale : SQLite chiffrée, gérée par PowerSync (ne pas gérer la sync à la main)
+- Base locale : aucune. Le desktop lit et écrit tout par l'API REST du
+  backend. PowerSync (SQLite locale chiffrée) a été retiré le 2026-12-12,
+  aucun écran ne s'en servait ; reprise possible : docs/integrations.md,
+  « PowerSync — retiré »
 - Base cloud : PostgreSQL managé (Scaleway, région Paris) — source de vérité
-- ORM : Drizzle — utilisé UNIQUEMENT côté Postgres/backend, jamais côté SQLite local
+- ORM : Drizzle — utilisé UNIQUEMENT côté Postgres/backend
 - Stockage documents : Scaleway Object Storage (S3-compatible), chiffré
 - IA : SDK TypeScript Anthropic, appelé UNIQUEMENT depuis apps/backend
 - Emails : Gmail API (OAuth2, compte de l'utilisateur)
@@ -154,13 +160,11 @@ le Postgres de dev (port 5433) : ports et bases de données distincts.
   apps/desktop. Toujours passer par apps/backend (voir docs/app-spec.md,
   section Sécurité).
 - Ne jamais déchiffrer un champ chiffré applicativement (IBAN, BIC, pièce
-  d'identité...) côté apps/desktop. Le champ reste chiffré dans la base
-  locale SQLite et dans le payload synchronisé par PowerSync ; seul
-  apps/backend détient la clé (Secret Manager) et peut déchiffrer.
-  L'affichage en clair passe toujours par un endpoint backend authentifié
-  dédié (ex. `GET /scis/:id/comptes-bancaires`), jamais par une lecture
-  directe de la base locale. Même principe que la règle Claude/Gmail
-  ci-dessus.
+  d'identité...) côté apps/desktop. Seul apps/backend détient la clé
+  (Secret Manager) et peut déchiffrer. L'affichage en clair passe
+  toujours par un endpoint backend authentifié dédié (ex.
+  `GET /scis/:id/comptes-bancaires`), jamais par une copie locale des
+  données. Même principe que la règle Claude/Gmail ci-dessus.
 - Ne jamais stocker de secret (clé API, clé de chiffrement, mot de passe) en
   clair dans le code ou dans un fichier de config versionné.
 - Avant de corriger un bug, vérifier s'il est déjà documenté dans

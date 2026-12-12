@@ -9,9 +9,10 @@ class RollbackSignal extends Error {}
 // annuler tout ce qu'il écrit (y compris des DELETE sans condition, voir
 // bail-document-docx.integration.spec.ts) — si ce ROLLBACK n'aboutit jamais
 // (process interrompu avant afterEach), l'écriture reste définitive. Un vrai
-// cas de perte de donnée sur indices_irl a été constaté en cours de chantier
-// PowerSync (cause exacte non confirmée), voir docs/backlog.md. Garde-fou
-// fail-loudly, même principe que ENCRYPTION_KEY/JWT_SECRET côté backend.
+// cas de perte de donnée sur indices_irl a été constaté pendant le chantier
+// PowerSync, en 2026 (cause exacte non confirmée), voir docs/backlog.md.
+// Garde-fou fail-loudly, même principe que ENCRYPTION_KEY/JWT_SECRET côté
+// backend.
 const HOTE_SCALEWAY_INTERDIT = "212.47.241.9";
 
 function refuserBaseDeProduction(): void {

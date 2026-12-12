@@ -20,9 +20,9 @@ export const immeubleRegimeJuridiqueEnum = pgEnum("immeuble_regime_juridique", [
 // n'expose plus que findAll/findById). Conservée pour que les documents
 // historiques déjà rattachés à une ligne de cette table
 // (documents.entite_type = 'immeuble') restent consultables — voir
-// documents.service.ts (verifierEntiteExiste) et le stream `immeubles`
-// dans docs/powersync-sync-streams.yaml (requêtes mises à jour vers
-// immeubles_legacy).
+// documents.service.ts (verifierEntiteExiste). (Historique : le stream
+// PowerSync `immeubles`, docs/archive/powersync-sync-streams.yaml, lisait
+// immeubles_legacy ; PowerSync retiré le 2026-12-12.)
 export const immeublesLegacy = pgTable("immeubles_legacy", {
   ...auditColumns,
   // FK directe vers scis, pas de table de liaison — contrairement à

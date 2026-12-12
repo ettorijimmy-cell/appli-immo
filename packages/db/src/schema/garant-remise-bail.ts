@@ -23,7 +23,7 @@ export const garantRemiseBailModeEnum = pgEnum("garant_remise_bail_mode", [
 // (drizzle-kit ne gère pas les triggers) :
 // - aucune suppression ni vidage de la table ;
 // - une ligne n'est jamais modifiée, sauf pour être archivée une fois.
-// Hors publication et hors PowerSync, lue en REST uniquement. Voir
+// Lue en REST uniquement (PowerSync retiré le 2026-12-12). Voir
 // docs/data-dictionary.md.
 export const garantRemiseBail = pgTable(
   "garant_remise_bail",

@@ -33,14 +33,12 @@ docs/data-dictionary.md.
 
 ## 3. Architecture technique
 
-**Pattern retenu : local-first avec synchronisation cloud managée.**
+**Pattern retenu (depuis le 2026-12-12) : client en ligne, API REST.**
 
-- Poste de travail (Windows, Electron) : base locale SQLite chiffrée,
-  source de vérité pendant l'usage hors ligne
-- Synchronisation gérée par PowerSync (pas de moteur de sync développé
-  maison) vers un backend cloud
+- Poste de travail (Windows, Electron) : aucune base locale, tout passe
+  par l'API REST du backend
 - Backend cloud (NestJS, monolithe modulaire) : PostgreSQL managé
-  (Scaleway) comme source de vérité côté cloud
+  (Scaleway), seule source de vérité
 - Documents stockés sur Scaleway Object Storage, chiffrés
 - Toute la logique métier vit dans un package partagé (packages/core),
   utilisé identiquement en local et côté cloud — pas de duplication de
@@ -50,8 +48,21 @@ Le détail du raisonnement (comparatif Electron/Tauri, choix de PowerSync,
 choix de Scaleway) reste disponible dans l'historique de conception du
 projet si besoin de le retracer.
 
+**PowerSync retiré (2026-12-12).** Le pattern initial était local-first :
+base SQLite chiffrée sur le poste, synchronisée par PowerSync avec
+Postgres. La synchronisation a fonctionné (32 streams), mais aucun
+écran n'a jamais lu la base locale : tout passait déjà par l'API REST.
+Retirée pour réduire la surface (copie locale de données personnelles,
+rôle de réplication en production, démarrage bloqué si `safeStorage`
+manquait). Le hors-ligne se limite désormais au brouillon local de
+l'état des lieux sur le téléphone (décisions de Jimmy du 2026-12-12,
+docs/backlog.md). Reprise : docs/integrations.md, « PowerSync —
+retiré ».
+
 **Accès mobile (module État des lieux, 2026-08-03) : page web légère,
-API REST directe sur `apps/backend`, pas de SDK PowerSync web.** Le
+API REST directe sur `apps/backend`, pas de SDK PowerSync web.**
+(Historique : raisonnement tenu quand PowerSync était encore en place ;
+le brouillon local décidé le 2026-12-12 le complète sans PowerSync.) Le
 besoin d'une saisie sur téléphone pendant la visite d'un logement a
 posé la question d'étendre l'architecture locale-first au mobile.
 Deux options existaient : (A) une page web mobile simple, sans base
@@ -228,12 +239,12 @@ connexion Gmail OAuth2 → envoi automatique de quittances → relances impayés
 
 ## 6. Sécurité (résumé — détail dans docs/integrations.md pour la config)
 
-- Chiffrement au repos : base locale (SQLite via PowerSync), base cloud
-  (Postgres géré Scaleway) + chiffrement applicatif sur les champs sensibles
-  (IBAN, pièce d'identité), documents chiffrés côté stockage
+- Chiffrement au repos : base cloud (Postgres géré Scaleway) + chiffrement
+  applicatif sur les champs sensibles (IBAN, pièce d'identité), documents
+  chiffrés côté stockage. Plus de base locale sur le poste depuis le
+  retrait de PowerSync (2026-12-12) ; l'ancienne base SQLite était
+  chiffrée, avec une clé protégée par `safeStorage` d'Electron
 - Chiffrement en transit : TLS systématique sur tous les échanges
-- Clé de chiffrement locale protégée par le trousseau Windows via
-  `safeStorage` d'Electron — pas de mot de passe maître à ressaisir
 - Authentification : JWT + Argon2, construits dans NestJS, pas de service
   d'auth tiers en MVP
 - Electron durci : `contextIsolation: true`, `nodeIntegration: false`,

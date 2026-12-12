@@ -20,7 +20,7 @@ export const etatDesLieuxEnvoiStatutEnum = pgEnum("etat_des_lieux_envoi_statut",
 // Preuve de remise de l'état des lieux (décret n° 2016-382, art. 3, 3°) :
 // une ligne par tentative et par destinataire, jamais supprimée (trigger
 // etat_des_lieux_envoi_sans_suppression, posé à la main dans la migration).
-// Hors publication et hors PowerSync, lue en REST uniquement. Les valeurs
+// Lue en REST uniquement (PowerSync retiré le 2026-12-12). Les valeurs
 // sont copiées à l'envoi plutôt que relues : la preuve reste juste si la
 // fiche locataire change ensuite. "envoye" signifie accepté par le serveur
 // SMTP, pas reçu par le destinataire. Voir docs/data-dictionary.md.

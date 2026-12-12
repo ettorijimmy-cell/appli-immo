@@ -20,8 +20,9 @@ export class BailLocatairesService {
   // Contrôle d'appartenance du bail ET du locataire AVANT l'insertion
   // (audit des petites suites, 2026-11-22) : create() insérait le
   // rattachement sans rien vérifier. Un locataire d'une autre organisation
-  // rattaché à son propre bail remontait ensuite par PowerSync (le stream
-  // locataires passe par bail_locataires) ; un bail étranger recevait un
+  // rattaché à son propre bail remontait ensuite dans les lectures par bail
+  // (et, à l'époque, par le stream PowerSync locataires, retiré le
+  // 2026-12-12) ; un bail étranger recevait un
   // locataire. Même jointure que GarantsService.create (baux ->
   // appartements -> bien) ; colonne directe pour le locataire, comme
   // LocatairesService. Même 404 pour « inexistant » et « autre

@@ -14,7 +14,7 @@ déboguer chaque intégration au fil du développement.
 | Documentation | https://www.scaleway.com/en/docs/ |
 | Variables d'environnement | `DATABASE_URL`, `OBJECT_STORAGE_ACCESS_KEY`, `OBJECT_STORAGE_SECRET_KEY`, `OBJECT_STORAGE_BUCKET_NAME` (nommage sans préfixe `SCW_`, réservé par la plateforme — voir docs/error-log.md, [2026-08-11]) |
 | Version PostgreSQL | Production : PostgreSQL 17. Version majeure gérée par Scaleway, indiquée « Up to date » dans la console ; la version mineure n'y est pas affichée. Fin de support annoncée : 2029-11-08. CI, dev et test figés en `postgres:17.11` depuis le 2026-11-08 (commits `231ad53` pour la CI, `1b08a10` pour le dev et le test ; voir CLAUDE.md, section Commandes) |
-| Point de vigilance | La réplication logique (`wal_level=logical`, requise par PowerSync) doit être activée explicitement via les paramètres avancés de l'instance — vérifier à la création, ne pas supposer que c'est actif par défaut |
+| Réplication logique | `wal_level=logical` reste activé en production (décision de Jimmy du 2026-12-12) : inutile depuis le retrait de PowerSync, inoffensif sans slot de réplication, et nécessaire à une éventuelle reprise. Sur une nouvelle instance, il faut l'activer explicitement dans les paramètres avancés ; il n'est pas actif par défaut |
 | Secrets | Stockés via Scaleway Secret Manager, jamais en `.env` versionné |
 
 ## Mobile web — hébergement
@@ -28,17 +28,48 @@ déboguer chaque intégration au fil du développement.
 | Variables d'environnement | `MOBILE_WEB_BASIC_AUTH_ENABLED`/`_USER`/`_PASSWORD` (backend, voir `.env.example`) ; `MOBILE_WEB_BASE_PATH` (build mobile-web uniquement, lue sur `process.env` au build, jamais via un fichier `.env`) |
 | Réversibilité | Chemin de migration vers un conteneur Serverless dédié documenté dans docs/backlog.md, "Hébergement mobile-web" — aucun changement de code mobile-web attendu, vérifié par un vrai build |
 
-## PowerSync — synchronisation
+## PowerSync — retiré
 
-| | |
-|---|---|
-| Usage | Synchronisation SQLite local (Electron) ↔ Postgres cloud |
-| Documentation | https://docs.powersync.com |
-| SDK utilisé | SDK Node.js (processus principal Electron) — pas le SDK web, pas le SDK Tauri |
-| Sync Streams | Définies dans le tableau de bord PowerSync (YAML, `config: edition: 3` / `streams:`) ; mécanisme recommandé par PowerSync pour tout nouveau projet — Sync Rules (terminologie initiale de ce document) est désormais qualifié de legacy. Requête de chaque stream toujours à colonnes explicites, jamais `SELECT *` (voir docs/data-dictionary.md, section Authentification et autorisation) ; en MVP mono-utilisateur, portée par stream : toutes les données rattachées aux organisations de l'utilisateur connecté (`auth.user_id()`) |
-| IPs à autoriser (base source, région EU) | `79.125.70.43`, `18.200.209.88`, `18.234.18.91`, `18.233.128.219`, `34.202.251.156` (+ `2602:817::/44` en IPv6) — voir docs/backlog.md, section Dette technique, pour la restriction des IPs autorisées Scaleway encore ouvertes en 0.0.0.0/0 |
-| Chiffrement local | SQLite3MultipleCiphers activé — voir docs/app-spec.md section Sécurité |
-| Palier tarifaire | Gratuit sous 2 Go de données synchronisées/mois — largement suffisant à l'échelle actuelle, à surveiller si évolution SaaS |
+**PowerSync retiré le 2026-12-12** (décisions de Jimmy, chantier « hors
+connexion »). Briky a utilisé PowerSync Cloud d'août à décembre 2026 :
+SDK Node dans le processus principal Electron, base SQLite locale
+chiffrée par SQLite3MultipleCiphers (clé protégée par `safeStorage`),
+32 Sync Streams. Aucun écran ne lisait la base locale : le desktop
+lisait déjà tout par l'API REST. Retiré pour réduire la surface : copie
+locale de données personnelles, rôle de réplication et IP ouvertes en
+production, démarrage bloqué quand `safeStorage` manquait. Retrait du
+code : commits `ccd7687` (desktop) et `5c6a121` (backend).
+
+**Pour le reprendre** (par exemple pour une version commercialisée) :
+
+- Dernier commit avec PowerSync en place : `c84f370`. Le code y est
+  complet : `apps/desktop/src/main/powersync/` (client, worker, schéma
+  local, clé de chiffrement — dont le contournement non officiel du
+  chiffrement dans le worker, voir docs/backlog.md, « Chiffrement local
+  de la base SQLite PowerSync »), `apps/backend/src/powersync/` (jeton
+  `GET /powersync/token`, HS256 signé avec `jose`), dépendances
+  `@powersync/node` et `better-sqlite3-multiple-ciphers`, réglages de
+  build (`asarUnpack`, entrée `powersync-worker` d'electron-vite).
+- Streams : `docs/archive/powersync-sync-streams.yaml` (figé au
+  retrait ; le schéma Postgres a pu évoluer depuis, le schéma local et
+  les streams sont à réaligner, ce n'est pas un simple revert).
+- Côté base : `wal_level=logical` (laissé actif), publication
+  `powersync` (liste des tables dans
+  `apps/backend/scripts/powersync-publication.ts` au commit `c84f370`),
+  rôle de réplication avec `SELECT` table par table et `REVOKE` sur
+  `journal_audit` (docs/data-dictionary.md), IP de PowerSync Cloud
+  région EU dans les IP autorisées de Scaleway (`79.125.70.43`,
+  `18.200.209.88`, `18.234.18.91`, `18.233.128.219`, `34.202.251.156`,
+  plus `2602:817::/44` en IPv6, liste relevée en 2026, à revérifier).
+- Variables du backend : `POWERSYNC_JWT_SECRET`, `POWERSYNC_JWT_KID`,
+  `POWERSYNC_URL`.
+- Palier gratuit de PowerSync Cloud à l'époque : moins de 2 Go de
+  données synchronisées par mois.
+
+Le nettoyage de production (instance PowerSync Cloud, slot de
+réplication, publication, rôle, IP autorisées, variables) est fait par
+Jimmy lui-même ; tant qu'il n'est pas confirmé, ne pas supposer que ces
+objets ont disparu.
 
 ## API Claude (Anthropic) — IA
 

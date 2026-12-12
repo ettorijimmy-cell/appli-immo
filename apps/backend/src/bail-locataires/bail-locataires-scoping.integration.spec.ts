@@ -220,7 +220,8 @@ describe("BailLocatairesService.archive — contrôle d'appartenance à l'organi
   // Cloisonnement des créations (audit des petites suites, 2026-11-22) :
   // create() insérait le rattachement sans vérifier ni le bail ni le
   // locataire. Un locataire étranger rattaché à son propre bail remontait
-  // ensuite par PowerSync (le stream locataires passe par bail_locataires).
+  // ensuite dans les lectures par bail (et, à l'époque, par le stream
+  // PowerSync locataires, retiré le 2026-12-12).
   describe("create — appartenance du bail et du locataire", () => {
     async function nombreDeLiens(bailId: string): Promise<number> {
       const lignes = await db.select({ id: bailLocataires.id }).from(bailLocataires).where(eq(bailLocataires.bailId, bailId));

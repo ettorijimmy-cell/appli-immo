@@ -22,6 +22,10 @@ que les choix techniques de docs/app-spec.md tiennent toujours.
 **Jalon** : l'application se lance, un utilisateur se connecte, une donnée
 créée hors ligne se synchronise avec le cloud.
 
+> Historique : PowerSync a été retiré le 2026-12-12 (aucun écran ne lisait
+> la base locale). Le desktop travaille en ligne ; voir
+> docs/integrations.md, « PowerSync — retiré ».
+
 ## Trimestre 2 (mois 4-6) — Patrimoine
 
 - Module 1 — SCI

@@ -8,6 +8,14 @@ Règles communes à toutes les tables métier : `id` (UUID v7), `created_at`,
 `updated_at`, `updated_by`, `version`, `archived_at` (nullable). Aucune ligne
 n'est jamais supprimée physiquement.
 
+**PowerSync retiré le 2026-12-12.** Les mentions qui suivent de PowerSync,
+des Sync Streams, de la publication `powersync`, du rôle `powersync_role`
+ou de la base locale `powersync.db` sont historiques : elles décrivent
+l'état d'avant le retrait. Une table « hors publication et hors
+PowerSync » est aujourd'hui simplement lue par l'API, comme toutes les
+autres. Les streams sont figés dans `docs/archive/powersync-sync-streams.yaml` ;
+reprise : docs/integrations.md, « PowerSync — retiré ».
+
 ## Règles transverses des petites suites (2026-11-22 au 2026-12-01)
 
 Commits `ce981f9` à `68997d2` ; détail dans `docs/backlog.md`, section
@@ -1910,7 +1918,7 @@ plutôt que travaillée en silence) : migration Drizzle,
 `DocumentsService.verifierEntiteExiste()` étendu, `documentEntiteTypeEnum`
 mis à jour, et la 7e branche ajoutée aux 4 requêtes du Sync Stream
 PowerSync qui filtrent par `documents.entite_type`
-(`docs/powersync-sync-streams.yaml` : streams `documents`, `diagnostics`,
+(`docs/archive/powersync-sync-streams.yaml` : streams `documents`, `diagnostics`,
 et les deux branches `document_expire`/`document_expire_proche` du
 stream `alertes`).
 
@@ -3481,12 +3489,14 @@ session en douceur, la fenêtre d'impact est nulle en usage interne
 actuel).
 
 **Jeton PowerSync — mécanisme totalement séparé, non concerné.**
+(Historique : endpoint et service supprimés le 2026-12-12, commit
+`5c6a121`.)
 `PowerSyncService.emettreCredentials` (`apps/backend/src/powersync/
-powersync.service.ts`) signe avec `jose` (`SignJWT`), un secret dédié
+powersync.service.ts`) signait avec `jose` (`SignJWT`), un secret dédié
 (`POWERSYNC_JWT_SECRET`, distinct de `JWT_SECRET`), et un payload minimal
 (`sub`/`iss`/`aud`, aucune claim `email`/`organisationId`) — vérifié en
 lisant le code, pas supposé. Rien à changer ici : le scoping PowerSync
-repose sur les Sync Streams (filtrage côté dashboard PowerSync par
+reposait sur les Sync Streams (filtrage côté dashboard PowerSync par
 `request.user_id`), pas sur ce JWT applicatif.
 
 ### Mécanisme centralisé d'accès à `organisationId` (Commit 2, 2026-09-18)
@@ -3848,6 +3858,10 @@ des deux), ou un compte d'appartements vacants incohérent, ce qu'un test
 vérifiant seulement "non vide" aurait laissé passer.
 
 ### Sécurité PowerSync — deux mécanismes de protection distincts, à ne jamais confondre
+
+> Historique : PowerSync retiré le 2026-12-12. Section conservée pour une
+> éventuelle reprise ; ces règles s'appliqueraient de nouveau telles
+> quelles.
 
 Découvert le 2026-08-13 en inspectant directement le fichier SQLite local
 (`powersync.db`) après le premier test réel du Sync Stream `scis`, pas

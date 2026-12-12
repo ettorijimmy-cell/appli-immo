@@ -270,8 +270,8 @@ export class VersementsService {
 
   // reference_rapprochement (libellé brut d'une ligne de relevé bancaire,
   // contenu externe non maîtrisé, packages/db/src/schema/versements.ts)
-  // n'est ni exposé ici ni réplicable par le Sync Stream versements
-  // (docs/backlog.md, chantier PowerSync) — le frontend ne fait que
+  // n'est pas exposé ici (il était aussi exclu du Sync Stream PowerSync
+  // versements, retiré le 2026-12-12) — le frontend ne fait que
   // l'écrire (RapprochementCsvView.tsx) via CreateVersementDto, jamais le
   // relire.
   private versDto(versement: VersementRow) {

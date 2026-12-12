@@ -28,7 +28,7 @@ export interface SignataireEntreePapier {
 // - aucune déclaration (ni correction) si une signature numérique d'entrée
 //   ou une signature de sortie existe ;
 // - aucune signature numérique d'entrée si une déclaration active existe.
-// Hors publication et hors PowerSync, lue en REST uniquement. Voir
+// Lue en REST uniquement (PowerSync retiré le 2026-12-12). Voir
 // docs/data-dictionary.md.
 export const etatDesLieuxEntreePapier = pgTable(
   "etat_des_lieux_entree_papier",

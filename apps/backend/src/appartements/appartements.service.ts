@@ -424,8 +424,8 @@ export class AppartementsService {
   }
 
   // identifiant_fiscal (donnée fiscale nominative, packages/db/src/schema/
-  // appartements.ts) n'est ni exposé ici ni réplicable par le Sync Stream
-  // appartements (docs/backlog.md, chantier PowerSync) — aucun DTO
+  // appartements.ts) n'est pas exposé ici (il était aussi exclu du Sync
+  // Stream PowerSync appartements, retiré le 2026-12-12) — aucun DTO
   // create/update ne permet de le saisir aujourd'hui, et aucun code
   // frontend n'en dépend en lecture.
   private versDto(appartement: AppartementRow) {

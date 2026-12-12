@@ -20,10 +20,9 @@ export const bailSortieEtatDesLieuxEnum = pgEnum("bail_sortie_etat_des_lieux", [
 // en place (contrôle de version), archivée sans désarchivage. Jamais de
 // suppression (trigger posé à la main dans la migration).
 //
-// Hors publication et hors PowerSync (la publication `powersync` liste ses
-// tables une à une) : lue et écrite en REST uniquement. Les délais, le
-// plafond de la provision et la majoration indicative sont calculés par
-// packages/core (baux/restitution-depot.ts), jamais stockés.
+// Lue et écrite en REST uniquement (PowerSync retiré le 2026-12-12). Les
+// délais, le plafond de la provision et la majoration indicative sont
+// calculés par packages/core (baux/restitution-depot.ts), jamais stockés.
 export const bailSortie = pgTable(
   "bail_sortie",
   {
