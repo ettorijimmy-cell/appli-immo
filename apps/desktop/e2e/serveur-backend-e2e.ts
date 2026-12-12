@@ -38,11 +38,6 @@ export function serveurBackendE2e(): ServeurWeb {
     DATABASE_URL: databaseUrl,
     JWT_SECRET: cle(48, "base64url"),
     ENCRYPTION_KEY: cle(32, "base64"),
-    // Endpoint de jeton PowerSync encore présent côté backend (retiré au
-    // commit backend suivant) ; le desktop ne le demande plus.
-    POWERSYNC_JWT_SECRET: cle(32, "base64url"),
-    POWERSYNC_JWT_KID: "e2e",
-    POWERSYNC_URL: "http://127.0.0.1:9/powersync-e2e-injoignable",
     GOTENBERG_URL: "",
     GOOGLE_CLIENT_ID: "",
     GOOGLE_CLIENT_SECRET: "",

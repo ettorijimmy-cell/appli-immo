@@ -51,7 +51,6 @@
     "drizzle-orm": "^0.38.4",
     "express": "^5.2.1",
     "imapflow": "^2.0.3",
-    "jose": "^6.2.8",
     "mailparser": "^3.9.26",
     "multer": "^2.2.0",
     "nodemailer": "^10.0.10",
