@@ -162,6 +162,10 @@ test("file : réouverture avec des étapes en attente, elles partent d'elles-mê
   await suivant(page, "Séjour 2/8");
   await suivant(page, "Cuisine 3/8");
   await expect.poll(async () => Object.keys((await brouillonsEnregistres(page))[0]?.envois ?? {}).length).toBe(2);
+  // File au repos (aucun envoi en route) avant de rendre le réseau : sinon
+  // un envoi lancé par « Suivant » pourrait aboutir pendant le
+  // rechargement, réponse perdue (cas traité à part, brouillon-conflits).
+  await expect(bandeau(page)).toHaveText(/^Enregistré sur le téléphone, en attente d'envoi : 2 étapes/);
 
   backend.coupure = false;
   await page.reload();

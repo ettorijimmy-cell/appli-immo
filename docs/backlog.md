@@ -3811,7 +3811,13 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   pas le serveur avant d'écrire : une modification faite ailleurs depuis
   la dernière lecture n'est pas vue (comme avant le chantier) ; les deux
   relèvent du contrôle « version attendue » côté serveur, ci-dessous.
-  Format du brouillon passé à 4.
+  Format du brouillon passé à 4. Cas relevé par la CI (run 241,
+  2026-12-12) : un envoi accepté par le serveur dont la réponse n'arrive
+  jamais (réseau coupé, appli fermée pendant l'envoi) laisse l'étape en
+  file alors que le serveur l'a ; à la relecture, l'étape a changé depuis
+  la saisie : le choix est demandé (« Garder ma saisie » la renvoie à
+  l'identique). Le message ne prétend plus que c'est forcément
+  l'ordinateur : les deux causes sont indiscernables pour le téléphone.
 - Commit 5 (fait) : sans réseau. Copie locale des données d'ouverture
   (`contexte-local.ts`, IndexedDB version 3, magasin `contextes`, une
   fiche par compte et par bail : bail et logement réduits aux champs du

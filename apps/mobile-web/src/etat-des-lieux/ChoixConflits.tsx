@@ -37,8 +37,13 @@ export function ChoixConflits({
         ) : (
           <div key={conflit.cleEtape} className="space-y-1">
             <p>
-              « {conflit.titre} » a été modifié ailleurs (sur l'ordinateur) depuis votre saisie sur ce téléphone. Rien
-              n'est envoyé tant que vous n'avez pas choisi.
+              {/* Deux causes possibles, indiscernables pour le téléphone :
+                  modification sur l'ordinateur, ou envoi de ce téléphone
+                  arrivé au serveur sans que sa réponse soit reçue (réseau
+                  coupé, application fermée pendant l'envoi). */}
+              « {conflit.titre} » a changé sur le serveur depuis votre saisie sur ce téléphone : modifié sur
+              l'ordinateur, ou envoyé depuis ce téléphone sans que la réponse soit arrivée. Rien n'est envoyé tant que
+              vous n'avez pas choisi.
             </p>
             <div className="flex gap-2">
               <button

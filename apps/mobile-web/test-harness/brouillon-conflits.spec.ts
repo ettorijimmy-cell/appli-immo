@@ -37,7 +37,7 @@ test("saisie reprise alors que l'étape a été modifiée ailleurs : choix deman
   modifierAilleurs(backend, "entree");
 
   await page.reload();
-  await expect(choix(page)).toContainText("« Entrée » a été modifié ailleurs");
+  await expect(choix(page)).toContainText("« Entrée » a changé sur le serveur");
   await expect(boutonEtat(page, "TB")).toHaveClass(SELECTIONNE);
   await expect(page.getByRole("button", { name: "Suivant" })).toBeDisabled();
   expect(backend.patchs).toEqual([]);
@@ -80,7 +80,7 @@ test("étapes en file, modifiées ailleurs entre-temps : rien ne part avant le c
   modifierAilleurs(backend, "entree");
   backend.coupure = false;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(choix(page)).toContainText("« Entrée » a été modifié ailleurs");
+  await expect(choix(page)).toContainText("« Entrée » a changé sur le serveur");
   expect(backend.patchs).toEqual([]);
 
   await page.getByRole("button", { name: "Garder ma saisie du téléphone" }).click();
@@ -145,7 +145,7 @@ test("données relues pendant qu'une étape est affichée : la saisie part de ce
   await expect.poll(async () => (await brouillonsEnregistres(page)).length).toBe(1);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByRole("button", { name: "Suivant" }).click();
-  await expect(choix(page)).toContainText("« Séjour » a été modifié ailleurs");
+  await expect(choix(page)).toContainText("« Séjour » a changé sur le serveur");
   await expect(page.getByText("Séjour 2/8")).toBeVisible();
   expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree"]);
 
@@ -170,13 +170,49 @@ test("même cas sans rien toucher à l'étape affichée : conflit, puis « Garde
   await expect(bandeau(page)).toHaveText(/Tout est envoyé/);
 
   await page.getByRole("button", { name: "Suivant" }).click();
-  await expect(choix(page)).toContainText("« Séjour » a été modifié ailleurs");
+  await expect(choix(page)).toContainText("« Séjour » a changé sur le serveur");
   expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree"]);
 
   await page.getByRole("button", { name: "Garder ma saisie du téléphone" }).click();
   await suivant(page, "Cuisine 3/8");
   await expect(choix(page)).toHaveCount(0);
   expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree", "piece-sejour"]);
+});
+
+test("envoi accepté par le serveur mais réponse perdue (rechargement) : choix demandé, jamais d'écrasement silencieux", async ({
+  page
+}) => {
+  const backend = await simulerBackend(page);
+  await connecter(page, "utilisateur-1");
+  await page.goto("/test-harness/remise.html");
+
+  backend.coupure = true;
+  await boutonEtat(page, "TB").click();
+  await suivant(page, "Séjour 2/8");
+  await expect(bandeau(page)).toHaveText(/^Enregistré sur le téléphone, en attente d'envoi : 1 étape/);
+
+  // Le serveur enregistre l'entrée, mais sa réponse n'arrive jamais : la
+  // page est rechargée avant.
+  let liberer = (): void => undefined;
+  backend.retenirProchainPatch = new Promise<void>((resolve) => {
+    liberer = resolve;
+  });
+  backend.coupure = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => backend.patchs.length).toBe(1);
+  await page.reload();
+
+  // Le téléphone ne sait pas que l'entrée est arrivée ; le serveur a
+  // changé depuis sa saisie : le choix est demandé, sans prétendre que
+  // c'est forcément l'ordinateur.
+  await expect(choix(page)).toContainText("« Entrée » a changé sur le serveur depuis votre saisie sur ce téléphone");
+  await expect(choix(page)).toContainText("réponse");
+  expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree"]);
+
+  await page.getByRole("button", { name: "Garder ma saisie du téléphone" }).click();
+  await expect(bandeau(page)).toHaveText(/Tout est envoyé/);
+  expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree", "piece-entree"]);
+  liberer();
 });
 
 test("étape refusée au moment de l'envoi : « Abandonner ma saisie de cette étape » et la file repart", async ({ page }) => {
