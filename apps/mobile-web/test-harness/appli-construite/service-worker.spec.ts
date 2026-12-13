@@ -89,6 +89,12 @@ test("le cache ne contient que l'appli, jamais une réponse de l'API", async ({ 
   }
 });
 
+test("API à la même origine, comme en production (jamais l'adresse d'un autre backend)", async ({ page }) => {
+  await page.goto(ACCUEIL);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  expect(csp).toMatch(/connect-src 'self'(;|$)/);
+});
+
 test("manifeste lié depuis la page, avec les identifiants (verrou Basic Auth)", async ({ page }) => {
   await page.goto(ACCUEIL);
   const lien = page.locator('link[rel="manifest"]');

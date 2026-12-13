@@ -2562,6 +2562,8 @@ heure de Paris, ces dates donnent la veille :
   manquait dans Finances. Hypothèse non prouvée : course dans
   `FinancesListView.refresh`. Noter chaque échec, en local et en CI. En
   cas de récidive, corriger à part en ignorant les réponses périmées.
+  Instabilité rappelée par Jimmy le 2026-12-13 : à traiter dans un
+  commit dédié.
 - **Parcours à compléter** :
   - parcours 8 : préavis incohérent à `date_fin` vide (rattrapage des
     mois sautés) et choix « date du bail » ;
@@ -3896,6 +3898,50 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   `apps/backend/scripts/essai-mobile-tunnel.ts` (tests unitaires à côté).
   Le backend lancé est le backend de dev ordinaire (tâches planifiées
   comprises, dont la relève des boîtes mail toutes les 10 min).
+- Essai complet de Jimmy en dev par le tunnel (2026-12-13, 22 h 05 à
+  22 h 55, Android et iPhone) : installation, réouverture sans réseau,
+  saisie et photos sans réseau, rechargement par l'appareil photo, envoi au
+  retour du réseau sans doublon, conflit, signature et envoi au locataire :
+  tout a fonctionné, sauf le **défaut 1, corrigé le 2026-12-13** : sans
+  réseau, la liste affichait « Impossible de charger les baux » sans accès
+  aux états des lieux déjà ouverts sur le téléphone (on ne pouvait en
+  rouvrir un sans réseau qu'en laissant l'appli ouverte). Désormais, si la
+  liste du serveur échoue faute de réseau (`classerEchec` = réseau), la
+  liste dit « Sans réseau » et propose les états des lieux gardés sur ce
+  téléphone pour le compte connecté (`src/brouillon/etats-des-lieux-gardes.ts`) :
+  copie d'ouverture (magasin `contextes`) et/ou brouillon en attente
+  (magasins `brouillons`, `photos`), avec logement, phase, « lu le … » et
+  « N étapes et M photos en attente d'envoi » ; un toucher rouvre le
+  parcours depuis la copie. Une saisie en attente sans copie (copie
+  effacée) est listée sans être ouvrable. La copie garde désormais le nom
+  du bien (`bienLibelle`, lu par `GET /biens/:id` à l'ouverture,
+  facultatif : les copies plus anciennes n'affichent que le numéro du
+  logement). Avec du réseau, la liste est inchangée, sauf la mention
+  « … en attente d'envoi sur ce téléphone » sous un bail qui a des
+  éléments en attente ; au retour du réseau (événement `online`), la
+  liste est relue. Tests : appli construite en Chromium et WebKit
+  (`test-harness/appli-construite/liste-hors-reseau.spec.ts`). Ces tests
+  utilisent un **faux backend servi par le `vite preview` de test à la
+  même origine** (`vite.config.e2e.ts`, `faux-backend.ts`) et non
+  `page.route()` : sous WebKit, une fois la page contrôlée par le service
+  worker, Playwright ne voit plus ses appels à l'API (vérifié le
+  2026-12-13). **Build e2e corrigé le même jour** : il lisait lui aussi le
+  `.env.production` (CSP et API vers la production) ; `VITE_API_URL` est
+  vidé pour ce build (`playwright.config.ts`) et un test vérifie
+  `connect-src 'self'`. Faux défaut de l'essai : photos refusées (500,
+  colonne `identifiant_client` absente) parce que la base de dev n'avait
+  pas la migration 0084 ; reparties seules et sans doublon une fois la
+  migration appliquée.
+- **À observer en production** (non faisables par le tunnel, nouvelle
+  adresse à chaque lancement) : effacement des données par iOS après
+  plusieurs jours sans ouvrir l'appli, et mise à jour de l'appli installée
+  au prochain déploiement.
+- **Icône PNG 180×180 pour l'iPhone** (`apple-touch-icon`) : à fournir par
+  Jimmy (fichier binaire, impossible depuis l'outil d'édition) ; l'icône
+  reste aujourd'hui le SVG provisoire.
+- **Verrou Basic redemandé à chaque ouverture depuis l'icône** (Android et
+  iPhone, essais du 2026-12-13) : laissé tel quel ; à revoir si c'est
+  gênant sur le terrain.
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et

@@ -155,12 +155,18 @@ export const stockageIndexedDb: StockageBrouillons = {
   },
   async compterPhotos() {
     return avecMagasin<number>("readonly", (magasin) => magasin.count(), MAGASIN_PHOTOS);
+  },
+  async compterPhotosDe(cle) {
+    return avecMagasin<number>("readonly", (magasin) => magasin.index(INDEX_PHOTOS_PAR_CLE).count(cle), MAGASIN_PHOTOS);
   }
 };
 
 export const contextesIndexedDb: StockageContextes = {
   async lireContexte(cle) {
     return (await avecMagasin<unknown>("readonly", (magasin) => magasin.get(cle), MAGASIN_CONTEXTES)) ?? null;
+  },
+  async lireTousContextes() {
+    return avecMagasin<unknown[]>("readonly", (magasin) => magasin.getAll(), MAGASIN_CONTEXTES);
   },
   async ecrireContexte(contexte: ContexteEtatDesLieux) {
     await avecMagasin("readwrite", (magasin) => magasin.put(contexte), MAGASIN_CONTEXTES);

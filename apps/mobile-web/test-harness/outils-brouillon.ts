@@ -152,6 +152,9 @@ export async function simulerBackend(page: Page): Promise<Backend> {
         archivedAt: null
       });
     }
+    if (pathname === "/biens/bien") {
+      return json(route, { id: "bien", sciId: null, nom: "Résidence Test", adresse: "3 rue de Lyon" });
+    }
     if (pathname === "/appartements/appt") {
       return json(route, {
         id: "appt",

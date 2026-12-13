@@ -14,6 +14,10 @@ export class StockageMemoire implements StockageBrouillons, StockageContextes {
     return structuredClone(this.contextes.get(cle) ?? null);
   }
 
+  async lireTousContextes(): Promise<unknown[]> {
+    return [...this.contextes.values()].map((v) => structuredClone(v));
+  }
+
   async ecrireContexte(contexte: ContexteEtatDesLieux): Promise<void> {
     this.contextes.set(contexte.cle, structuredClone(contexte));
   }
@@ -62,5 +66,9 @@ export class StockageMemoire implements StockageBrouillons, StockageContextes {
 
   async compterPhotos(): Promise<number> {
     return this.photos.size;
+  }
+
+  async compterPhotosDe(cle: string): Promise<number> {
+    return [...this.photos.values()].filter((p) => p.cle === cle).length;
   }
 }

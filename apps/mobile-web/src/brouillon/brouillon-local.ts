@@ -28,6 +28,8 @@ export interface StockageBrouillons {
   photosDe(cle: string): Promise<unknown[]>;
   retirerPhoto(identifiantClient: string): Promise<void>;
   compterPhotos(): Promise<number>;
+  // Photos d'un brouillon, comptées sans relire les fichiers.
+  compterPhotosDe(cle: string): Promise<number>;
 }
 
 export type NouvelEnvoi = Pick<EnvoiEnAttente, "cleEtape" | "titre" | "ordre" | "chemin" | "corps"> & {

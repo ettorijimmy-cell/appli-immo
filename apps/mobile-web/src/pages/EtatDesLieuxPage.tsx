@@ -1,7 +1,7 @@
 import { formaterDateCourteFr, phaseSigneeNumeriquement, phasesDepuisEtatDesLieux } from "core";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getAppartement, getBail, type Appartement, type Bail } from "../api/patrimoine";
+import { getAppartement, getBail, getBien, type Appartement, type Bail } from "../api/patrimoine";
 import {
   createEtatDesLieux,
   getCatalogueInventaire,
@@ -111,7 +111,15 @@ export function EtatDesLieuxPage(): React.JSX.Element {
     const debutLecture = debutDeLecture();
     const bailData = await getBail(bailId);
     const appartementData = await getAppartement(bailData.appartementId);
-    const edl = await getEtatDesLieuxParBail(bailId);
+    const [edl, bienLibelle] = await Promise.all([
+      getEtatDesLieuxParBail(bailId),
+      // Seulement pour la liste sans réseau (copie locale) : un échec
+      // n'empêche jamais d'ouvrir l'état des lieux.
+      getBien(appartementData.bienId).then(
+        (bien) => bien.nom ?? bien.adresse,
+        () => null
+      )
+    ]);
     const catalogueData = edl && bailData.typeBail === "meuble" ? await getCatalogueInventaire() : null;
     setBail(bailData);
     setAppartement(appartementData);
@@ -130,7 +138,8 @@ export function EtatDesLieuxPage(): React.JSX.Element {
         bail: bailData,
         appartement: appartementData,
         etatDesLieux: edl,
-        catalogue: catalogueData ?? []
+        catalogue: catalogueData ?? [],
+        bienLibelle
       }).catch(() => undefined);
     }
     return edl;

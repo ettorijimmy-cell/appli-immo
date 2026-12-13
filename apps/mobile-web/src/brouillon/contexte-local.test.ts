@@ -61,6 +61,13 @@ describe("copie locale des données d'ouverture", () => {
     expect(await contexteGarde(stockage, "u1", "bail1")).toBeNull();
   });
 
+  it("l'adresse du logement est gardée avec la copie (liste sans réseau)", async () => {
+    const stockage = new StockageMemoire();
+    await garderContexte(stockage, "u1", { ...donnees(), bienLibelle: "Résidence Test" });
+    const [garde] = [...stockage.contextes.values()] as Record<string, unknown>[];
+    expect(garde?.["bienLibelle"]).toBe("Résidence Test");
+  });
+
   it("copie d'un autre format ou abîmée : ignorée", async () => {
     const stockage = new StockageMemoire();
     await garderContexte(stockage, "u1", donnees());

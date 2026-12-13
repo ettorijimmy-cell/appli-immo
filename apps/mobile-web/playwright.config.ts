@@ -8,7 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
 // - appli construite (test-harness/appli-construite/*.spec.ts, chantier
 //   hors connexion, 2026-12-12) : l'appli construite comme en production (base /mobile/,
 //   service worker, manifeste), servie par `vite preview`, en Chromium et
-//   en WebKit (moteur de Safari sur iPhone).
+//   en WebKit (moteur de Safari sur iPhone), API simulée par un faux
+//   backend servi à la même origine (pas page.route() : sous WebKit, les
+//   appels d'une page contrôlée par le service worker lui échappent).
 // (Pas « build/ » : ignoré par le .gitignore du dépôt.)
 const BUILD = /appli-construite[\\/].*\.spec\.ts/;
 
@@ -70,10 +72,17 @@ export default defineConfig({
     },
     {
       // Build dédié (dist-e2e, jamais dist : le build livré n'est jamais
-      // touché par les tests).
+      // touché par les tests), construit par vite.config.ts comme en
+      // production ; servi avec le faux backend à la même origine
+      // (vite.config.e2e.ts, test-harness/appli-construite/faux-backend.ts).
       command:
-        "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm exec vite preview --outDir dist-e2e --port 5175 --strictPort",
+        "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm exec vite preview --config vite.config.e2e.ts --outDir dist-e2e --port 5175 --strictPort",
       url: "http://localhost:5175/mobile/",
+      // API relative, comme en production (même origine). Sans cela, Vite
+      // lit le .env.production du dépôt (adresse du backend de production,
+      // prévue pour l'installeur desktop) : l'appli testée appellerait la
+      // production. Une variable vide l'emporte sur les fichiers .env.
+      env: { VITE_API_URL: "" },
       // Jamais réutilisé : un serveur déjà lancé servirait un build
       // périmé (vu le 2026-12-13 : tests passés sur un ancien sw.js).
       reuseExistingServer: false,

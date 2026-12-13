@@ -17,6 +17,11 @@ export interface DonneesContexte {
   appartement: Appartement;
   etatDesLieux: EtatDesLieuxComplet | null;
   catalogue: ElementInventaireMeuble[];
+  // Nom du bien (ou son adresse), pour la liste sans réseau
+  // (etats-des-lieux-gardes.ts). Facultatif : absent des copies gardées
+  // avant le 2026-12-13, sans changer le format (la copie reste lisible,
+  // la liste affiche alors le seul numéro du logement).
+  bienLibelle?: string | null;
 }
 
 export interface ContexteEtatDesLieux extends DonneesContexte {
@@ -29,6 +34,9 @@ export interface ContexteEtatDesLieux extends DonneesContexte {
 
 export interface StockageContextes {
   lireContexte(cle: string): Promise<unknown>;
+  // Toutes les copies du téléphone, tous comptes confondus (filtrées
+  // ensuite par compte).
+  lireTousContextes(): Promise<unknown[]>;
   ecrireContexte(contexte: ContexteEtatDesLieux): Promise<void>;
   effacerContexte(cle: string): Promise<void>;
 }
@@ -72,6 +80,7 @@ export async function garderContexte(
     },
     etatDesLieux: donnees.etatDesLieux,
     catalogue: donnees.catalogue,
+    bienLibelle: donnees.bienLibelle ?? null,
     format: FORMAT_CONTEXTE,
     cle,
     utilisateurId,
@@ -84,26 +93,31 @@ function estObjet(valeur: unknown): valeur is Record<string, unknown> {
   return typeof valeur === "object" && valeur !== null;
 }
 
+// Copie utilisable pour ce compte : du format attendu et complète.
+export function contexteDuCompte(valeur: unknown, utilisateurId: string): valeur is ContexteEtatDesLieux {
+  return (
+    estObjet(valeur) &&
+    valeur["format"] === FORMAT_CONTEXTE &&
+    valeur["utilisateurId"] === utilisateurId &&
+    typeof valeur["bailId"] === "string" &&
+    estObjet(valeur["bail"]) &&
+    estObjet(valeur["appartement"]) &&
+    estObjet(valeur["etatDesLieux"]) &&
+    Array.isArray(valeur["catalogue"]) &&
+    typeof valeur["luLe"] === "string"
+  );
+}
+
 export async function contexteGarde(
   stockage: StockageContextes,
   utilisateurId: string,
   bailId: string
 ): Promise<(DonneesContexte & { luLe: string }) | null> {
   const valeur = await stockage.lireContexte(cleContexte(utilisateurId, bailId));
-  if (
-    !estObjet(valeur) ||
-    valeur["format"] !== FORMAT_CONTEXTE ||
-    valeur["utilisateurId"] !== utilisateurId ||
-    valeur["bailId"] !== bailId ||
-    !estObjet(valeur["bail"]) ||
-    !estObjet(valeur["appartement"]) ||
-    !estObjet(valeur["etatDesLieux"]) ||
-    !Array.isArray(valeur["catalogue"]) ||
-    typeof valeur["luLe"] !== "string"
-  ) {
+  if (!contexteDuCompte(valeur, utilisateurId) || valeur.bailId !== bailId) {
     return null;
   }
-  const contexte = valeur as unknown as ContexteEtatDesLieux;
+  const contexte = valeur;
   return {
     bail: contexte.bail,
     appartement: contexte.appartement,
