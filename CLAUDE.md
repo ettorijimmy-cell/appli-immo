@@ -82,6 +82,7 @@ pnpm backup:local     pg_dump du Postgres de dev vers backups/ (horodaté, ignor
 pnpm test:integration:clean  suite d'intégration backend sur un Postgres jetable (port 5434, recréé à chaque lancement)
 pnpm test:e2e:desktop:clean  tests d'interface du desktop (Playwright, renderer seul, backend réel, Postgres jetable 5434 base *_e2e)
 pnpm test:e2e:desktop:electron:clean  essai Electron (vraie application, userData de test ; local Windows seulement, hors CI)
+bash scripts/essai-mobile-tunnel.sh  essai réel du téléphone en https (base de dev, tunnel Cloudflare temporaire, Git Bash ; docs/backlog.md)
 ```
 
 `pnpm test:e2e:desktop:clean` (`scripts/test-e2e-desktop-clean.mjs`,

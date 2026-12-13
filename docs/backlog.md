@@ -3872,6 +3872,30 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   d'abord » de la page n'y est vérifié que sans réseau. Reste à l'essai
   réel de Jimmy (décision 15) : effacement par iOS, verrou depuis l'écran
   d'accueil, rechargement par l'appareil photo, quota, `persist()`.
+- Essai réel sur la base de DEV (décision 20, 2026-12-13) : jamais en
+  production (aucune donnée fictive), par un tunnel rapide Cloudflare
+  fermé juste après l'essai. `bash scripts/essai-mobile-tunnel.sh`
+  (Git Bash, racine du dépôt) refuse sans `cloudflared` (installé par
+  Jimmy), si `DATABASE_URL` vise autre chose que la base de dev, si le
+  verrou Basic de `/mobile/` n'a pas identifiant et mot de passe
+  (12 caractères au moins, dans `apps/backend/.env`), sans Postgres de dev
+  ni Gotenberg, ou si le port 3000 est pris. Il construit backend et
+  mobile-web comme le Dockerfile, contrôle le build (base `/mobile/`, CSP
+  `connect-src 'self'`, `sw.js`, manifeste) — **piège constaté le
+  2026-12-13** : hors Docker, Vite lit le `.env.production` versionné de la
+  racine (URL du backend de PRODUCTION, pour l'installeur desktop) ; un
+  `vite build` local de mobile-web visait donc l'API de production. Le
+  script construit mobile-web avec `VITE_API_URL` vide dans
+  l'environnement (prioritaire sur les fichiers `.env`), et le contrôle du
+  build refuse toute autre origine dans `connect-src`. Il lance le backend compilé
+  avec un `JWT_SECRET` aléatoire (sans lui, le backend de dev signe avec le
+  secret de repli écrit dans le code : inacceptable derrière une adresse
+  publique), ouvre le tunnel, contrôle `/mobile/` derrière l'adresse https
+  (verrou, CSP, no-cache, service worker, manifeste, API même origine) et
+  ferme tunnel et backend à Ctrl+C. Contrôles :
+  `apps/backend/scripts/essai-mobile-tunnel.ts` (tests unitaires à côté).
+  Le backend lancé est le backend de dev ordinaire (tâches planifiées
+  comprises, dont la relève des boîtes mail toutes les 10 min).
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et
