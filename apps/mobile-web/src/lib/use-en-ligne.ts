@@ -9,6 +9,9 @@ export function useEnLigne(): boolean {
     const actualiser = (): void => setEnLigne(navigator.onLine !== false);
     window.addEventListener("online", actualiser);
     window.addEventListener("offline", actualiser);
+    // Relu une fois l'écoute posée : un changement entre le rendu et cet
+    // effet serait sinon perdu (vu sous WebKit, sous charge, 2026-12-13).
+    actualiser();
     return () => {
       window.removeEventListener("online", actualiser);
       window.removeEventListener("offline", actualiser);

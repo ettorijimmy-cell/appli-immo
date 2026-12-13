@@ -12,7 +12,7 @@ import {
 } from "../api/etats-des-lieux";
 import { TOKEN_STORAGE_KEY } from "../auth/auth-events";
 import { utilisateurDepuisJeton } from "../auth/jeton";
-import { BrouillonLocal } from "../brouillon/brouillon-local";
+import { BrouillonLocal, debutDeLecture } from "../brouillon/brouillon-local";
 import { contexteGarde, garderContexte, type DonneesContexte } from "../brouillon/contexte-local";
 import { demanderStockagePersistant } from "../brouillon/espace-stockage";
 import { classerEchec } from "../brouillon/file-envoi";
@@ -100,11 +100,15 @@ export function EtatDesLieuxPage(): React.JSX.Element {
   // de réseau ; elles ne sont pas celles du serveur à cet instant.
   const [donneesFraiches, setDonneesFraiches] = useState(true);
   const [copieLueLe, setCopieLueLe] = useState<string | null>(null);
+  // Début de la lecture des données affichées : le brouillon ne les juge
+  // pas pour une étape acceptée depuis (EtatDesLieuxStepper).
+  const [lectureCommenceeLe, setLectureCommenceeLe] = useState<Date | undefined>(undefined);
 
   const charger = useCallback(async () => {
     if (!bailId) {
       return null;
     }
+    const debutLecture = debutDeLecture();
     const bailData = await getBail(bailId);
     const appartementData = await getAppartement(bailData.appartementId);
     const edl = await getEtatDesLieuxParBail(bailId);
@@ -112,6 +116,7 @@ export function EtatDesLieuxPage(): React.JSX.Element {
     setBail(bailData);
     setAppartement(appartementData);
     setEtatDesLieux(edl);
+    setLectureCommenceeLe(debutLecture);
     if (catalogueData) {
       setCatalogue(catalogueData);
     }
@@ -378,6 +383,7 @@ export function EtatDesLieuxPage(): React.JSX.Element {
         <BoutonsRemise etatDesLieux={etatDesLieux} onOuvrir={setPhaseRemise} />
         <EtatDesLieuxStepper
           donneesFraiches={donneesFraiches}
+          lectureCommenceeLe={lectureCommenceeLe}
           etatDesLieux={etatDesLieux}
           appartement={appartement}
           typeBail={bail.typeBail}

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { BrouillonLocal } from "./brouillon-local";
+import { describe, expect, it, vi } from "vitest";
+import { BrouillonLocal, debutDeLecture } from "./brouillon-local";
 import { FORMAT_BROUILLON, cleBrouillon } from "./brouillon";
 import { StockageMemoire } from "./stockage-memoire";
 
@@ -91,6 +91,75 @@ describe("BrouillonLocal", () => {
     await brouillon.attendreEcritures();
     expect(stockage.contenu.has(CLE)).toBe(false);
     expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
+  });
+
+  describe("données lues AVANT l'acceptation (réponse appliquée en retard)", () => {
+    // L'horloge du brouillon commence à 10:00:00 ; une lecture commencée à
+    // 09:00 a donc précédé toute acceptation, une lecture de 11:00 l'a suivie.
+    const LECTURE_AVANT = new Date(Date.UTC(2026, 11, 12, 9, 0, 0));
+    const LECTURE_APRES = new Date(Date.UTC(2026, 11, 12, 11, 0, 0));
+    const serveur = (empreinte: string): Map<string, { empreinte: string; titre: string }> =>
+      new Map([["piece-sejour-", { empreinte, titre: "Séjour" }]]);
+
+    it("la saisie acceptée n'est pas oubliée, aucun conflit ; une lecture postérieure l'oublie", async () => {
+      const stockage = new StockageMemoire();
+      const brouillon = await ouvrir(stockage);
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "TB" } }, "v1");
+      brouillon.confirmerEtape("piece-sejour-");
+
+      brouillon.rapprocher(serveur("v1"), "entree", LECTURE_AVANT);
+      expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: { mur: "TB" } });
+      expect(brouillon.conflits).toEqual([]);
+
+      brouillon.rapprocher(serveur("v2"), "entree", LECTURE_APRES);
+      await brouillon.attendreEcritures();
+      expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
+      expect(brouillon.conflits).toEqual([]);
+      expect(stockage.contenu.has(CLE)).toBe(false);
+    });
+
+    it("saisie reprise après son acceptation : sa base n'est pas prise sur ces données périmées (pas de faux conflit ensuite)", async () => {
+      const stockage = new StockageMemoire();
+      const brouillon = await ouvrir(stockage);
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "TB" } }, "v1");
+      brouillon.confirmerEtape("piece-sejour-");
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: { mur: "B" } });
+
+      brouillon.rapprocher(serveur("v1"), "entree", LECTURE_AVANT);
+      expect(brouillon.conflits).toEqual([]);
+      // Le serveur a notre envoi accepté (v2) : relu ensuite, pas de conflit.
+      brouillon.rapprocher(serveur("v2"), "entree", LECTURE_APRES);
+      expect(brouillon.conflits).toEqual([]);
+      expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: { mur: "B" } });
+    });
+
+    it("à la milliseconde près : lecture commencée juste avant l'acceptation → périmée ; juste après → l'oublie", async () => {
+      const fige = new Date(Date.UTC(2026, 11, 12, 12, 0, 0));
+      const brouillon = await BrouillonLocal.ouvrir(new StockageMemoire(), IDENTITE, () => fige);
+      vi.useFakeTimers({ now: fige });
+      try {
+        brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: {} }, "v1");
+        const avant = debutDeLecture();
+        brouillon.confirmerEtape("piece-sejour-");
+        brouillon.rapprocher(serveur("v1"), "entree", avant);
+        expect(brouillon.saisie("piece-sejour-", "entree")).toEqual({ valeurs: {} });
+
+        const apres = debutDeLecture();
+        brouillon.rapprocher(serveur("v2"), "entree", apres);
+        expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
+        expect(brouillon.conflits).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sans heure de lecture (ancien appel) : comportement inchangé, la saisie acceptée est oubliée", async () => {
+      const brouillon = await ouvrir(new StockageMemoire());
+      brouillon.enregistrerSaisie("piece-sejour-", "entree", { valeurs: {} }, "v1");
+      brouillon.confirmerEtape("piece-sejour-");
+      brouillon.rapprocher(serveur("v2"), "entree");
+      expect(brouillon.saisie("piece-sejour-", "entree")).toBeUndefined();
+    });
   });
 
   it("confirmation : une saisie modifiée pendant l'envoi est oubliée aussi au rechargement (jamais renvoyée seule, pas de doublon)", async () => {

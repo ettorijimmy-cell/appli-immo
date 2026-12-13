@@ -76,22 +76,24 @@ jobs:
 
       - run: pnpm build
 
-      # Clé liée à la version exacte de Playwright, via le lockfile.
-      - name: Restaurer le navigateur Playwright
+      # Clé liée à la version exacte de Playwright, via le lockfile. Clé
+      # propre au mobile (Chromium ET WebKit, moteur de Safari sur iPhone) :
+      # le job du desktop garde la sienne, Chromium seul.
+      - name: Restaurer les navigateurs Playwright
         id: cache-playwright
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-mobile-chromium-webkit-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
-      - name: Installer Chromium
+      - name: Installer Chromium et WebKit
         if: steps.cache-playwright.outputs.cache-hit != 'true'
-        run: pnpm --filter mobile-web exec playwright install --with-deps chromium
+        run: pnpm --filter mobile-web exec playwright install --with-deps chromium webkit
 
-      # Le cache ne contient que le navigateur, pas ses dépendances système.
-      - name: Installer les dépendances système de Chromium
+      # Le cache ne contient que les navigateurs, pas leurs dépendances système.
+      - name: Installer les dépendances système de Chromium et WebKit
         if: steps.cache-playwright.outputs.cache-hit == 'true'
-        run: pnpm --filter mobile-web exec playwright install-deps chromium
+        run: pnpm --filter mobile-web exec playwright install-deps chromium webkit
 
       # Après le build : le mobile consomme packages/core compilé. Les harnais
       # simulent l'API sur localhost:3000, d'où la surcharge de VITE_API_URL.

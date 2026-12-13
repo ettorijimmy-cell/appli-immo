@@ -34,6 +34,26 @@ export type NouvelEnvoi = Pick<EnvoiEnAttente, "cleEtape" | "titre" | "ordre" | 
   base?: string | null;
 };
 
+// Début d'une lecture des données du serveur, à passer ensuite à
+// rapprocher. Une acceptation est toujours datée STRICTEMENT après le
+// dernier début de lecture (instantAcceptation) : à la milliseconde près,
+// l'ordre réel (lecture puis acceptation, ou l'inverse) est respecté.
+// Réciproquement, un début de lecture n'est jamais daté avant la dernière
+// acceptation (une saisie est périmée pour une lecture si son acceptation
+// est STRICTEMENT postérieure au début de celle-ci).
+let dernierDebutLectureMs = 0;
+let derniereAcceptationMs = 0;
+
+export function debutDeLecture(): Date {
+  dernierDebutLectureMs = Math.max(Date.now(), derniereAcceptationMs);
+  return new Date(dernierDebutLectureMs);
+}
+
+function instantAcceptation(maintenant: Date): string {
+  derniereAcceptationMs = Math.max(maintenant.getTime(), dernierDebutLectureMs + 1);
+  return new Date(derniereAcceptationMs).toISOString();
+}
+
 // Brouillon d'un état des lieux pour un compte, tenu en mémoire et recopié
 // dans le téléphone à chaque changement. Les écritures partent l'une après
 // l'autre, dans l'ordre des changements : la dernière saisie gagne
@@ -176,7 +196,8 @@ export class BrouillonLocal {
           enregistreeLe: this.horodatage(),
           revision: fiche.prochaineRevision,
           acceptee: false,
-          base
+          base,
+          ...(existante?.accepteeLe !== undefined ? { accepteeLe: existante.accepteeLe } : {})
         }
       },
       prochaineRevision: fiche.prochaineRevision + 1
@@ -202,13 +223,31 @@ export class BrouillonLocal {
   // modeActuel (phase lue sur le serveur) : une saisie d'une autre phase,
   // jamais mise en file, ne peut plus partir ; elle est signalée, jamais
   // effacée sans le choix de l'utilisateur.
-  rapprocher(serveur: ReadonlyMap<string, { empreinte: string; titre: string }>, modeActuel?: ModeSaisie): void {
+  //
+  // lectureCommenceeLe : heure où la lecture de ces données a commencé.
+  // Une étape dont un envoi a été accepté depuis n'est pas jugée sur ces
+  // données, qui ne l'ont pas (voir SaisieEtape.accepteeLe). Absente :
+  // données tenues pour postérieures à tout envoi accepté.
+  rapprocher(
+    serveurLu: ReadonlyMap<string, { empreinte: string; titre: string }>,
+    modeActuel?: ModeSaisie,
+    lectureCommenceeLe?: Date
+  ): void {
     if (!this.courant) {
       return;
     }
+    const perimeePour = (cle: string): boolean => {
+      const accepteeLe = this.courant?.saisies[cle]?.accepteeLe;
+      return (
+        lectureCommenceeLe !== undefined &&
+        accepteeLe !== undefined &&
+        new Date(accepteeLe).getTime() > lectureCommenceeLe.getTime()
+      );
+    };
+    const serveur = new Map([...serveurLu].filter(([cle]) => !perimeePour(cle)));
     const saisies = Object.fromEntries(
       Object.entries(this.courant.saisies)
-        .filter(([, s]) => !s.acceptee)
+        .filter(([cle, s]) => !s.acceptee || perimeePour(cle))
         .map(([cle, s]) => [cle, s.base === null && serveur.has(cle) ? { ...s, base: serveur.get(cle)!.empreinte } : s])
     );
     const envois = Object.fromEntries(
@@ -328,7 +367,12 @@ export class BrouillonLocal {
     this.remplacer(
       seulementSiUtile({
         ...this.courant,
-        saisies: saisie ? { ...this.courant.saisies, [cleEtape]: { ...saisie, acceptee: true } } : this.courant.saisies,
+        saisies: saisie
+          ? {
+              ...this.courant.saisies,
+              [cleEtape]: { ...saisie, acceptee: true, accepteeLe: instantAcceptation(this.maintenant()) }
+            }
+          : this.courant.saisies,
         envois: sansCle(this.courant.envois, cleEtape)
       })
     );
@@ -381,7 +425,10 @@ export class BrouillonLocal {
         ...this.courant,
         envois: sansCle(this.courant.envois, envoi.cleEtape),
         saisies: saisieInchangee
-          ? { ...this.courant.saisies, [envoi.cleEtape]: { ...saisie, acceptee: true } }
+          ? {
+              ...this.courant.saisies,
+              [envoi.cleEtape]: { ...saisie, acceptee: true, accepteeLe: instantAcceptation(this.maintenant()) }
+            }
           : this.courant.saisies
       })
     );

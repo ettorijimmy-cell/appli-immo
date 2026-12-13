@@ -99,6 +99,22 @@ async function avecMagasin<T>(
   return resultat;
 }
 
+type PhotoEnregistree = Omit<PhotoEnAttente, "fichier"> & { fichier: ArrayBuffer; typeFichier: string };
+
+// Relu tel quel (validé ensuite par photoUtilisable) ; le fichier redevient
+// un Blob. Un ancien enregistrement déjà en Blob (versions de dev avant le
+// 2026-12-13) passe sans changement.
+function enPhotoEnAttente(valeur: unknown): unknown {
+  if (typeof valeur !== "object" || valeur === null) {
+    return valeur;
+  }
+  const { fichier, typeFichier, ...reste } = valeur as Record<string, unknown>;
+  if (fichier instanceof ArrayBuffer) {
+    return { ...reste, fichier: new Blob([fichier], { type: typeof typeFichier === "string" ? typeFichier : "" }) };
+  }
+  return { ...reste, fichier };
+}
+
 export const stockageIndexedDb: StockageBrouillons = {
   async lire(cle) {
     return (await avecMagasin<unknown>("readonly", (magasin) => magasin.get(cle))) ?? null;
@@ -112,16 +128,27 @@ export const stockageIndexedDb: StockageBrouillons = {
   async effacer(cle) {
     await avecMagasin("readwrite", (magasin) => magasin.delete(cle));
   },
-  // Le fichier (Blob) est gardé tel quel, en taille d'origine (décision 11).
+  // Le fichier est gardé en taille d'origine (décision 11), en ArrayBuffer
+  // et non en Blob : WebKit refuse d'écrire un Blob ou un File dans
+  // IndexedDB en session éphémère (navigation privée de Safari sur
+  // iPhone ; constaté sous le WebKit de Playwright le 2026-12-13 :
+  // « Error preparing Blob/File data to be stored in object store »).
+  // Le reste de l'appli manipule toujours un Blob.
   async ajouterPhoto(photo: PhotoEnAttente) {
-    await avecMagasin("readwrite", (magasin) => magasin.put(photo), MAGASIN_PHOTOS);
+    const enregistrement: PhotoEnregistree = {
+      ...photo,
+      fichier: await photo.fichier.arrayBuffer(),
+      typeFichier: photo.fichier.type
+    };
+    await avecMagasin("readwrite", (magasin) => magasin.put(enregistrement), MAGASIN_PHOTOS);
   },
   async photosDe(cle) {
-    return avecMagasin<unknown[]>(
+    const enregistrements = await avecMagasin<unknown[]>(
       "readonly",
       (magasin) => magasin.index(INDEX_PHOTOS_PAR_CLE).getAll(cle),
       MAGASIN_PHOTOS
     );
+    return enregistrements.map(enPhotoEnAttente);
   },
   async retirerPhoto(identifiantClient) {
     await avecMagasin("readwrite", (magasin) => magasin.delete(identifiantClient), MAGASIN_PHOTOS);

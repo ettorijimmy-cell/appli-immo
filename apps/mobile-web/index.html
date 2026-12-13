@@ -6,6 +6,14 @@
     <!-- __CSP__ est remplacé au build par vite.config.ts (cspPlugin) —
          jamais servi tel quel. Même mécanisme que apps/desktop. -->
     <meta http-equiv="Content-Security-Policy" content="__CSP__" />
+    <!-- Manifeste (ajout à l'écran d'accueil). use-credentials : l'appli
+         est derrière le verrou Basic Auth du backend, un manifeste demandé
+         sans identifiants recevrait un 401. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="/icone.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#4338ca" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="État des lieux" />
     <title>Appli Immo — État des lieux</title>
   </head>
   <body>

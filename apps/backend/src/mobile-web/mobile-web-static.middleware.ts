@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import express, { type RequestHandler } from "express";
 
 // Dernier segment de l'URL se terminant par une extension (ex.
@@ -31,11 +31,28 @@ export function ressembleAUnFichier(pathname: string): boolean {
 // (ex. assets/index-DA4rMtP-.js) — jamais réutilisé pour un contenu
 // différent, donc jamais besoin de revalider : cache long (1 an) et
 // immutable sans risque de servir une version obsolète.
+//
+// Exceptions, à nom FIXE (2026-12-12, chantier hors connexion) : sw.js
+// (service worker), manifest.webmanifest, et index.html demandé par son
+// nom. Leur contenu change à chaque version : servis en no-cache, sinon un
+// téléphone garderait jusqu'à un an l'ancienne version de l'appli.
+const FICHIERS_A_NOM_FIXE = new Set(["sw.js", "manifest.webmanifest", "index.html"]);
+
 export function creerMiddlewareStatique(distDir: string): RequestHandler[] {
   const cheminIndex = join(distDir, "index.html");
+  const racine = resolve(distDir);
 
   return [
-    express.static(distDir, { index: false, maxAge: "1y", immutable: true }),
+    express.static(distDir, {
+      index: false,
+      maxAge: "1y",
+      immutable: true,
+      setHeaders: (res, chemin) => {
+        if (FICHIERS_A_NOM_FIXE.has(basename(chemin)) && resolve(dirname(chemin)) === racine) {
+          res.setHeader("Cache-Control", "no-cache");
+        }
+      }
+    }),
     (req, res) => {
       // express.static (ci-dessus) ne traite déjà que GET/HEAD et laisse
       // passer toute autre méthode — jamais de repli SPA sur une méthode

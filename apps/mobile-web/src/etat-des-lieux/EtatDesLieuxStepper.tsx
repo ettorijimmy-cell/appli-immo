@@ -10,7 +10,7 @@ import {
   type ElementInventaireMeuble,
   type EtatDesLieuxComplet
 } from "../api/etats-des-lieux";
-import type { BrouillonLocal } from "../brouillon/brouillon-local";
+import { debutDeLecture, type BrouillonLocal } from "../brouillon/brouillon-local";
 import { empreinteEtape } from "../brouillon/empreinte-etape";
 import { classerEchec } from "../brouillon/file-envoi";
 import type { PersistanceEtape } from "../brouillon/use-etat-persistant";
@@ -85,7 +85,8 @@ export function EtatDesLieuxStepper({
   onSubmitted,
   onTermine,
   brouillon,
-  donneesFraiches = true
+  donneesFraiches = true,
+  lectureCommenceeLe
 }: {
   etatDesLieux: EtatDesLieuxComplet;
   appartement: Appartement;
@@ -101,6 +102,8 @@ export function EtatDesLieuxStepper({
   // sans réseau), pas d'une lecture du serveur. Jamais de rapprochement ni
   // de signature sur ces données.
   donneesFraiches?: boolean;
+  // Début de la lecture de etatDesLieux (BrouillonLocal.rapprocher).
+  lectureCommenceeLe?: Date | undefined;
 }): React.JSX.Element {
   const etapes = construireEtapes(appartement, typeBail);
   const mode = modeDe(etatDesLieux);
@@ -141,18 +144,21 @@ export function EtatDesLieuxStepper({
 
   // Données fraîches du serveur : affichées, et rapprochées du brouillon
   // (saisies acceptées oubliées, conflits relevés).
-  function appliquerDonneesServeur(fraiches: EtatDesLieuxComplet): void {
+  // debutLecture : pris avant la lecture, pour ne pas juger une étape
+  // acceptée pendant celle-ci (BrouillonLocal.rapprocher).
+  function appliquerDonneesServeur(fraiches: EtatDesLieuxComplet, debutLecture: Date): void {
     setDonnees(fraiches);
-    brouillon?.rapprocher(empreintesServeur(fraiches), modeDe(fraiches));
+    brouillon?.rapprocher(empreintesServeur(fraiches), modeDe(fraiches), debutLecture);
   }
 
   const { etat: etatFile, lancerVidage, reessayer } = useFileEnvoi(
     brouillon,
     async () => {
       try {
+        const debutLecture = debutDeLecture();
         const fraiches = await onSubmitted();
         if (fraiches) {
-          appliquerDonneesServeur(fraiches);
+          appliquerDonneesServeur(fraiches, debutLecture);
         }
         return true;
       } catch {
@@ -162,10 +168,11 @@ export function EtatDesLieuxStepper({
     () => {
       // Tout est parti : les données du serveur remplacent celles affichées
       // (un échec de rechargement n'a pas d'importance, la saisie est sûre).
+      const debutLecture = debutDeLecture();
       void onSubmitted()
         .then((fraiches) => {
           if (fraiches) {
-            appliquerDonneesServeur(fraiches);
+            appliquerDonneesServeur(fraiches, debutLecture);
           }
         })
         .catch(() => undefined);
@@ -181,8 +188,11 @@ export function EtatDesLieuxStepper({
       return;
     }
     setDonnees(etatDesLieux);
-    brouillon?.rapprocher(empreintesServeur(etatDesLieux), modeDe(etatDesLieux));
-  }, [brouillon, etatDesLieux, donneesFraiches]);
+    // Cet effet peut s'exécuter APRÈS l'acceptation d'un envoi lancé
+    // pendant la lecture (constaté sous WebKit) : l'heure de début de
+    // lecture évite d'oublier la saisie acceptée sur ces données.
+    brouillon?.rapprocher(empreintesServeur(etatDesLieux), modeDe(etatDesLieux), lectureCommenceeLe);
+  }, [brouillon, etatDesLieux, donneesFraiches, lectureCommenceeLe]);
 
   useEffect(() => {
     setEtapeEstPrete(true);
@@ -265,9 +275,10 @@ export function EtatDesLieuxStepper({
   // données n'ont pas été relues.
   async function recharger(): Promise<void> {
     try {
+      const debutLecture = debutDeLecture();
       const fraiches = await onSubmitted();
       if (fraiches) {
-        appliquerDonneesServeur(fraiches);
+        appliquerDonneesServeur(fraiches, debutLecture);
       }
     } catch (err) {
       if (!brouillon || classerEchec(err) !== "reseau") {

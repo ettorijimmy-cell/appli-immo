@@ -138,6 +138,28 @@ describe("Montage /mobile (verrou + statique + repli SPA) — intégration HTTP 
       expect(reponse.headers.get("cache-control")).toContain("max-age=31536000");
     });
 
+    // Service worker et manifeste (chantier hors connexion, 2026-12-12) :
+    // noms fixes, contenu changeant à chaque version ; un cache d'un an
+    // empêcherait le téléphone de voir une nouvelle version de l'appli.
+    // index.html demandé par son nom : même règle que le repli SPA.
+    it.each(["/mobile/sw.js", "/mobile/manifest.webmanifest", "/mobile/index.html"])(
+      "%s : servi sans cache long (nom fixe, contenu changeant)",
+      async (chemin) => {
+        const reponse = await fetch(`${appDeTest.baseUrl}${chemin}`, {
+          headers: { authorization: enTeteBasic("proprietaire", "secret-correct") }
+        });
+        expect(reponse.status).toBe(200);
+        expect(reponse.headers.get("cache-control")).toBe("no-cache");
+      }
+    );
+
+    it("le manifeste est servi avec son type", async () => {
+      const reponse = await fetch(`${appDeTest.baseUrl}/mobile/manifest.webmanifest`, {
+        headers: { authorization: enTeteBasic("proprietaire", "secret-correct") }
+      });
+      expect(reponse.headers.get("content-type")).toContain("application/manifest+json");
+    });
+
     it("repli SPA : une route profonde inexistante en tant que fichier renvoie index.html avec 200 (pas 404), jamais mis en cache", async () => {
       const reponse = await fetch(`${appDeTest.baseUrl}/mobile/bail/un-id-quelconque`, {
         headers: { authorization: enTeteBasic("proprietaire", "secret-correct") }

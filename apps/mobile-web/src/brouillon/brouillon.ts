@@ -39,6 +39,13 @@ export interface SaisieEtape {
   // l'étape hors réseau montrerait l'ancien état du serveur, renvoyé
   // ensuite par-dessus la saisie acceptée.
   acceptee: boolean;
+  // Heure du dernier envoi accepté de cette étape (gardée si la saisie
+  // est reprise ensuite). Des données dont la lecture a commencé AVANT
+  // n'ont pas cet envoi : elles ne servent ni à oublier la saisie, ni à
+  // fixer sa base, ni à juger un conflit (réponse de lecture appliquée en
+  // retard, constaté sous WebKit le 2026-12-13). Absente : aucun envoi
+  // accepté connu (ou brouillon antérieur à ce champ).
+  accepteeLe?: string;
   // Empreinte des données du serveur dont la saisie est partie
   // (empreinte-etape.ts, décision 13). null : à relever au prochain
   // rapprochement (saisie reprise après un envoi accepté, données pas

@@ -43,6 +43,11 @@ export function useFileEnvoi(
   const rafraichirCourant = useRef(rafraichir);
   rafraichirCourant.current = rafraichir;
   const vidageEnCours = useRef(false);
+  // Demande reçue pendant un vidage (réseau revenu pendant un essai qui
+  // n'a pas encore échoué) : un nouveau vidage suit la fin de celui-ci,
+  // sans attendre l'essai périodique.
+  const relancerApres = useRef(false);
+  const lancerVidageCourant = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!brouillon) {
@@ -58,9 +63,12 @@ export function useFileEnvoi(
   }, [brouillon]);
 
   const lancerVidage = useCallback(() => {
+    if (brouillon && vidageEnCours.current) {
+      relancerApres.current = true;
+      return;
+    }
     if (
       !brouillon ||
-      vidageEnCours.current ||
       brouillon.nombreEnAttente === 0 ||
       brouillon.refus ||
       brouillon.conflits.length > 0
@@ -83,9 +91,14 @@ export function useFileEnvoi(
       } finally {
         vidageEnCours.current = false;
         setEnvoiEnCours(false);
+        if (relancerApres.current) {
+          relancerApres.current = false;
+          lancerVidageCourant.current();
+        }
       }
     })();
   }, [brouillon]);
+  lancerVidageCourant.current = lancerVidage;
 
   useEffect(() => {
     if (!toutEnvoye) {

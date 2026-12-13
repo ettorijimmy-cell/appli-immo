@@ -19,8 +19,20 @@ function bandeau(page: Page): ReturnType<Page["getByTestId"]> {
   return page.getByTestId("bandeau-envoi");
 }
 
+// Taille du fichier reçu par le backend simulé. Sous WebKit, Playwright
+// ne transmet pas le contenu d'un fichier envoyé en multipart à
+// page.route() (seulement les en-têtes des parties, constaté le
+// 2026-12-13) : vérifié sous Chromium seulement ; sous WebKit, la taille
+// gardée dans IndexedDB l'est (photosEnregistrees).
+function verifierTailleRecue(octets: number | undefined, nomNavigateur: string): void {
+  if (nomNavigateur === "chromium") {
+    expect(octets).toBe(PHOTO.length);
+  }
+}
+
 test("photo avec réseau : envoyée tout de suite, en taille d'origine, avec un identifiant client v7 ; rien ne reste", async ({
-  page
+  page,
+  browserName
 }) => {
   const backend = await simulerBackend(page);
   await connecter(page, "utilisateur-1");
@@ -32,13 +44,14 @@ test("photo avec réseau : envoyée tout de suite, en taille d'origine, avec un 
   expect(backend.photos).toHaveLength(1);
   expect(backend.photos[0]?.identifiantClient).toMatch(UUID_V7);
   expect(backend.photos[0]?.pieceType).toBe("entree");
-  expect(backend.photos[0]?.octets).toBe(PHOTO.length);
+  verifierTailleRecue(backend.photos[0]?.octets, browserName);
   await expect.poll(async () => (await photosEnregistrees(page)).length).toBe(0);
   await expect(bandeau(page)).toHaveCount(0);
 });
 
 test("photo sans réseau : gardée sur le téléphone, survit au rechargement, part une fois au retour du réseau", async ({
-  page
+  page,
+  browserName
 }) => {
   const backend = await simulerBackend(page);
   await connecter(page, "utilisateur-1");
@@ -60,7 +73,7 @@ test("photo sans réseau : gardée sur le téléphone, survit au rechargement, p
   await expect(bandeau(page)).toHaveText(/Tout est envoyé/);
   expect(backend.photos).toHaveLength(1);
   expect(backend.photos[0]?.identifiantClient).toBe(gardee?.identifiantClient);
-  expect(backend.photos[0]?.octets).toBe(PHOTO.length);
+  verifierTailleRecue(backend.photos[0]?.octets, browserName);
   await expect.poll(async () => (await photosEnregistrees(page)).length).toBe(0);
 });
 
@@ -100,7 +113,9 @@ test("photo : téléphone presque plein, avertissement affiché, la photo est to
 }) => {
   await page.addInitScript(() => {
     const Mo = 1024 * 1024;
-    Object.defineProperty(navigator.storage, "estimate", {
+    // Sur le prototype : sous WebKit, une propriété posée sur l'objet
+    // navigator.storage lui-même n'est pas vue par l'application.
+    Object.defineProperty(StorageManager.prototype, "estimate", {
       value: () => Promise.resolve({ quota: 60 * Mo, usage: 55 * Mo })
     });
   });

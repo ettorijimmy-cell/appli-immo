@@ -107,7 +107,7 @@ function jetonAutreCompte(): string {
   return `${base64Url({ alg: "HS256" })}.${base64Url({ sub: "utilisateur-2", email: "u2@exemple.fr" })}.signature`;
 }
 
-test("signature : impossible sans réseau, possible au retour du réseau", async ({ page }) => {
+test("signature : impossible sans réseau, possible au retour du réseau @chromium", async ({ page }) => {
   await simulerBackend(page);
   await connecter(page, "utilisateur-1");
   await page.goto("/test-harness/remise.html");
@@ -150,7 +150,9 @@ test("ouvert depuis la copie locale : signature impossible tant que les données
   await expect(page.getByText(/Signature impossible sans réseau/)).toHaveCount(0);
 });
 
-test("observations de la signature : gardées sur le téléphone, effacées une fois la signature acquise", async ({ page }) => {
+test("observations de la signature : gardées sur le téléphone, effacées une fois la signature acquise @chromium", async ({
+  page
+}) => {
   const backend = await simulerBackend(page);
   await connecter(page, "utilisateur-1");
   await page.goto("/test-harness/remise.html");

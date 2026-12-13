@@ -1,11 +1,17 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Harnais de navigateur réel pour SignatureStepScreen (test-harness/) —
-// jamais un test e2e de l'application complète (pas d'auth, pas de vrai
-// backend, le seul appel réseau du composant est intercepté via
-// page.route()). Existe précisément parce que jsdom/vitest ne peut pas
-// reproduire fidèlement un <canvas> piloté au doigt (signature_pad) : un
-// vrai moteur de rendu est nécessaire pour vérifier le tracé tactile.
+// Deux familles de tests navigateur réel :
+// - harnais (test-harness/*.spec.ts) : composants et pages servis par le
+//   serveur de dev Vite, API simulée par page.route() — existe parce que
+//   jsdom/vitest ne reproduit pas fidèlement un <canvas> piloté au doigt
+//   (signature_pad) ni IndexedDB ;
+// - appli construite (test-harness/appli-construite/*.spec.ts, chantier
+//   hors connexion, 2026-12-12) : l'appli construite comme en production (base /mobile/,
+//   service worker, manifeste), servie par `vite preview`, en Chromium et
+//   en WebKit (moteur de Safari sur iPhone).
+// (Pas « build/ » : ignoré par le .gitignore du dépôt.)
+const BUILD = /appli-construite[\\/].*\.spec\.ts/;
+
 export default defineConfig({
   testDir: "./test-harness",
   testMatch: /.*\.spec\.ts/,
@@ -14,18 +20,64 @@ export default defineConfig({
   retries: 0,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:5174",
-    // Pixel 7 (Chromium) plutôt qu'un device iPhone (WebKit par défaut) :
-    // le tracé tactile est simulé via le CDP Input.dispatchTouchEvent
-    // (tracerAuDoigt, signature.spec.ts), une commande spécifique à
-    // Chromium — WebKit/Firefox n'exposent pas newCDPSession().
-    ...devices["Pixel 7"],
     trace: "retain-on-failure"
   },
-  webServer: {
-    command: "pnpm exec vite --port 5174 --strictPort",
-    url: "http://localhost:5174/test-harness/signature.html",
-    reuseExistingServer: !process.env["CI"],
-    timeout: 30_000
-  }
+  projects: [
+    {
+      name: "harnais",
+      testIgnore: BUILD,
+      use: {
+        baseURL: "http://localhost:5174",
+        // Pixel 7 (Chromium) plutôt qu'un device iPhone (WebKit par
+        // défaut) : le tracé tactile est simulé via le CDP
+        // Input.dispatchTouchEvent (tracerAuDoigt, signature.spec.ts), une
+        // commande spécifique à Chromium — WebKit/Firefox n'exposent pas
+        // newCDPSession().
+        ...devices["Pixel 7"]
+      }
+    },
+    {
+      // Brouillon hors connexion sous WebKit (moteur de Safari sur
+      // iPhone) : IndexedDB y a ses propres limites (un Blob n'y est pas
+      // toujours accepté, d'où les photos gardées en ArrayBuffer) et ses
+      // propres délais (courses révélées le 2026-12-13). Les tests qui
+      // signent au doigt (CDP, Chromium seulement) sont marqués @chromium
+      // et exclus ici. Limite de Playwright sous WebKit : page.route() ne
+      // voit pas le contenu d'un fichier envoyé en multipart, et
+      // l'interception d'une navigation y passe avant le service worker.
+      name: "harnais-webkit",
+      testMatch: /brouillon[\w-]*\.spec\.ts/,
+      grepInvert: /@chromium/,
+      use: { baseURL: "http://localhost:5174", ...devices["iPhone 14"] }
+    },
+    {
+      name: "build-chromium",
+      testMatch: BUILD,
+      use: { baseURL: "http://localhost:5175", ...devices["Pixel 7"] }
+    },
+    {
+      name: "build-webkit",
+      testMatch: BUILD,
+      use: { baseURL: "http://localhost:5175", ...devices["iPhone 14"] }
+    }
+  ],
+  webServer: [
+    {
+      command: "pnpm exec vite --port 5174 --strictPort",
+      url: "http://localhost:5174/test-harness/signature.html",
+      reuseExistingServer: !process.env["CI"],
+      timeout: 30_000
+    },
+    {
+      // Build dédié (dist-e2e, jamais dist : le build livré n'est jamais
+      // touché par les tests).
+      command:
+        "pnpm exec vite build --outDir dist-e2e --emptyOutDir && pnpm exec vite preview --outDir dist-e2e --port 5175 --strictPort",
+      url: "http://localhost:5175/mobile/",
+      // Jamais réutilisé : un serveur déjà lancé servirait un build
+      // périmé (vu le 2026-12-13 : tests passés sur un ancien sw.js).
+      reuseExistingServer: false,
+      timeout: 120_000
+    }
+  ]
 });

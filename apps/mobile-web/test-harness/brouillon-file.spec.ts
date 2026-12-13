@@ -105,6 +105,37 @@ test("file : seule la dernière version d'une étape part", async ({ page }) => 
   expect(Object.values(corps).find((element) => element?.etatEntree)?.etatEntree).toBe("M");
 });
 
+// Le réseau revient pendant un essai d'envoi qui n'a pas encore échoué :
+// l'appel n'est pas perdu, un nouvel essai suit la fin du premier (sans
+// attendre l'essai périodique de 30 s).
+test("file : réseau revenu pendant un essai d'envoi encore en cours, nouvel essai aussitôt après", async ({ page }) => {
+  const backend = await simulerBackend(page);
+  await connecter(page, "utilisateur-1");
+  await page.goto("/test-harness/remise.html");
+
+  backend.coupure = true;
+  await boutonEtat(page, "TB").click();
+  await suivant(page, "Séjour 2/8");
+  await expect(bandeau(page)).toHaveText(/^Enregistré sur le téléphone, en attente d'envoi : 1 étape/);
+
+  // Un essai de la file démarre, réseau encore coupé, et tarde à échouer.
+  let liberer = (): void => undefined;
+  backend.retenirProchainEchec = new Promise<void>((resolve) => {
+    liberer = resolve;
+  });
+  await retourDuReseau(page);
+  await expect.poll(() => backend.echecsRetenus).toBe(1);
+  await expect(bandeau(page)).toHaveText(/^Envoi en cours…/);
+
+  // Le réseau revient pendant cet essai.
+  backend.coupure = false;
+  await retourDuReseau(page);
+  liberer();
+
+  await expect(bandeau(page)).toHaveText(/Tout est envoyé/, { timeout: 5_000 });
+  expect(backend.patchs.map((p) => p.segment)).toEqual(["piece-entree"]);
+});
+
 // Une étape acceptée dont les données n'ont pas pu être rechargées (réseau
 // perdu juste après) : y revenir montre ce qui a été accepté, jamais
 // l'ancien état du serveur, qui serait renvoyé par-dessus au « Suivant ».
@@ -245,7 +276,7 @@ test("file : jeton expiré (401) au moment de l'envoi, rien n'est perdu", async 
   expect(brouillon?.refus).toBeNull();
 });
 
-test("file : signature impossible tant qu'une étape attend d'être envoyée", async ({ page }) => {
+test("file : signature impossible tant qu'une étape attend d'être envoyée @chromium", async ({ page }) => {
   const backend = await simulerBackend(page);
   await connecter(page, "utilisateur-1");
   await page.goto("/test-harness/remise.html");

@@ -1,0 +1,99 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "../fixtures";
+
+// Appli construite comme en production (base /mobile/), servie par
+// `vite preview` (chantier hors connexion, décision 14) : service worker,
+// cache de l'appli seulement, page demandée au réseau d'abord. En
+// Chromium et en WebKit (moteur de Safari sur iPhone).
+
+const ACCUEIL = "/mobile/";
+
+async function attendreServiceWorker(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  // La page doit être contrôlée (clients.claim) pour que le cache serve.
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+}
+
+async function adressesEnCache(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const adresses: string[] = [];
+    for (const nom of await caches.keys()) {
+      const cache = await caches.open(nom);
+      for (const requete of await cache.keys()) {
+        adresses.push(new URL(requete.url).pathname);
+      }
+    }
+    return adresses.sort();
+  });
+}
+
+test("ouverte une fois avec du réseau, l'appli s'ouvre ensuite sans réseau", async ({ page, context }) => {
+  await page.goto(ACCUEIL);
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await attendreServiceWorker(page);
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  // Une autre adresse de l'appli aussi (rechargement sur une page profonde).
+  await page.goto(`${ACCUEIL}bail/bail-1`);
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await context.setOffline(false);
+});
+
+test("page demandée au réseau d'abord ; sans réseau, la copie de l'installation (jamais une page lue en route)", async ({
+  page,
+  context
+}) => {
+  await page.goto(ACCUEIL);
+  await attendreServiceWorker(page);
+  const titreInstalle = await page.title();
+
+  // Le serveur sert désormais une page différente (nouveau déploiement).
+  await context.route(/\/mobile\/(bail\/[^/]+)?$/, async (route) => {
+    const reponse = await route.fetch();
+    const html = (await reponse.text()).replace(/<title>[^<]*<\/title>/, "<title>Page du serveur</title>");
+    await route.fulfill({ response: reponse, body: html });
+  });
+  await page.reload();
+  await expect(page).toHaveTitle("Page du serveur");
+
+  // (route.fetch passe outre setOffline : interception retirée d'abord.)
+  await context.unrouteAll();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page).toHaveTitle(titreInstalle);
+  await expect(page.getByRole("button", { name: "Se connecter" })).toBeVisible();
+  await context.setOffline(false);
+});
+
+test("le cache ne contient que l'appli, jamais une réponse de l'API", async ({ page }) => {
+  await page.goto(ACCUEIL);
+  await attendreServiceWorker(page);
+  // Requêtes vers l'API (même origine, hors /mobile/) faites par la page.
+  await page.evaluate(async () => {
+    await fetch("/etats-des-lieux?bailId=bail-1").catch(() => undefined);
+    await fetch("/baux/bail-1").catch(() => undefined);
+  });
+
+  const adresses = await adressesEnCache(page);
+  expect(adresses).toContain("/mobile/");
+  expect(adresses).toContain("/mobile/manifest.webmanifest");
+  expect(adresses.some((a) => /^\/mobile\/assets\/index-[\w-]+\.js$/.test(a))).toBe(true);
+  for (const adresse of adresses) {
+    expect(adresse, "seulement des fichiers de l'appli").toMatch(
+      /^\/mobile\/(|assets\/[\w.-]+|manifest\.webmanifest|icone\.svg)$/
+    );
+  }
+});
+
+test("manifeste lié depuis la page, avec les identifiants (verrou Basic Auth)", async ({ page }) => {
+  await page.goto(ACCUEIL);
+  const lien = page.locator('link[rel="manifest"]');
+  await expect(lien).toHaveAttribute("href", "/mobile/manifest.webmanifest");
+  await expect(lien).toHaveAttribute("crossorigin", "use-credentials");
+  const manifeste = await page.evaluate(async () => (await fetch("/mobile/manifest.webmanifest")).json());
+  expect(manifeste).toMatchObject({ start_url: "./", scope: "./", display: "standalone" });
+});

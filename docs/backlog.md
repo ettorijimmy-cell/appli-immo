@@ -3838,6 +3838,40 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   qu'elle parte, jamais mise en file) : signalée sur l'écran de choix,
   « Abandonner cette saisie ». La copie n'est pas effacée à la
   déconnexion (rattachée au compte, comme le brouillon, décision 10).
+- Commit 6 (fait) : service worker et manifeste (décision 14).
+  `service-worker/sw-modele.js`, complété au build (version = empreinte
+  des fichiers, liste des fichiers du build) et émis en `sw.js` à la
+  racine de `/mobile/`. Cache = l'appli seulement (page de l'installation
+  et fichiers du build, recherche sans tenir compte de `Vary: Origin`),
+  jamais une réponse de l'API. Page demandée au réseau d'abord ; la copie
+  de l'installation ne sert que sans réseau ou après 4 s. Le backend sert
+  `sw.js`, `manifest.webmanifest` et `index.html` en `no-cache` (noms
+  fixes), le reste en cache long. Manifeste lié avec
+  `crossorigin="use-credentials"` (verrou Basic Auth). Icône provisoire
+  en SVG : **pas d'icône PNG pour l'écran d'accueil de l'iPhone**
+  (apple-touch-icon), à fournir (pas de fichier binaire possible depuis
+  l'outil d'édition). Tests navigateur sur l'appli construite (`vite
+  preview`, `dist-e2e`) en Chromium et en WebKit, et tests du brouillon
+  rejoués sous WebKit (projet `harnais-webkit`, CI : Chromium et WebKit
+  installés, clé de cache propre au mobile). WebKit a révélé trois
+  défauts, corrigés dans ce commit : (1) WebKit refuse d'écrire un Blob
+  dans IndexedDB dans certaines sessions (navigation privée) : photos
+  gardées en ArrayBuffer ; (2) des données lues AVANT l'acceptation d'un
+  envoi, appliquées après, faisaient oublier la saisie acceptée (l'écran
+  remontrait l'ancien état) : chaque acceptation est datée
+  (`accepteeLe`), chaque lecture aussi (`debutDeLecture`), une étape
+  acceptée depuis le début d'une lecture n'est pas jugée sur celle-ci ;
+  (3) le retour du réseau pendant un essai d'envoi encore en cours était
+  ignoré (envoi repoussé à l'essai suivant, 30 s) : un nouvel essai suit
+  désormais ; (4) une coupure du réseau entre l'affichage et la pose de
+  l'écoute (`useEnLigne`) était perdue (bouton d'envoi au locataire resté
+  actif) : l'état est relu une fois l'écoute posée. WebKit sert aussi les
+  fichiers gardés malgré `Vary` (la recherche sans `Vary` n'est donc
+  vérifiée que sous Chromium). Limites de Playwright sous WebKit : la taille des photos
+  reçues n'y est pas vérifiable (vérifiée sous Chromium), et le « réseau
+  d'abord » de la page n'y est vérifié que sans réseau. Reste à l'essai
+  réel de Jimmy (décision 15) : effacement par iOS, verrou depuis l'écran
+  d'accueil, rechargement par l'appareil photo, quota, `persist()`.
 - **Doublons au rejeu (clés, équipements divers), constaté le
   2026-12-12** : une ligne envoyée sans id est toujours insérée, rien
   n'archive les lignes absentes de l'envoi. Les pièces, compteurs et

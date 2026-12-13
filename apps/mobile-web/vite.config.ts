@@ -1,7 +1,9 @@
+import { existsSync, readdirSync, readFileSync } from "fs";
 import { resolve } from "path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
+import { construireServiceWorker } from "./service-worker/construire";
 
 const CSP_PLACEHOLDER = "__CSP__";
 
@@ -41,7 +43,32 @@ function cspPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => ({
+// Service worker (chantier hors connexion, décision 14, 2026-12-12) :
+// au build seulement, sw.js est construit depuis service-worker/sw-modele.js
+// avec la liste exacte des fichiers produits (bundle + public/). En dev,
+// aucun service worker (enregistré seulement dans le build, voir
+// src/lib/service-worker.ts).
+function serviceWorkerPlugin(): Plugin {
+  let dossierPublic = "";
+  return {
+    name: "appli-immo-mobile-service-worker",
+    apply: "build",
+    configResolved(config) {
+      dossierPublic = config.publicDir;
+    },
+    generateBundle(_options, bundle) {
+      const fichiersPublics = existsSync(dossierPublic) ? readdirSync(dossierPublic) : [];
+      const modele = readFileSync(resolve("service-worker/sw-modele.js"), "utf8");
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: construireServiceWorker(modele, [...Object.keys(bundle), ...fichiersPublics])
+      });
+    }
+  };
+}
+
+export default defineConfig(({ command, isPreview }) => ({
   // Lit le .env à la racine du monorepo (un seul fichier .env pour tout le
   // projet), même convention que apps/desktop.
   envDir: resolve("../.."),
@@ -55,8 +82,10 @@ export default defineConfig(({ command }) => ({
   // de préfixe VITE_) — injectée par le script de déploiement au même
   // titre que VITE_API_URL. En dev, reste "/" : le serveur Vite sert à la
   // racine, inchangé.
-  base: command === "build" ? (process.env["MOBILE_WEB_BASE_PATH"] ?? "/mobile/") : "/",
-  plugins: [react(), cspPlugin()],
+  // `vite preview` (tests du build, playwright.config.ts) sert le build
+  // sous le même préfixe que la production.
+  base: command === "build" || isPreview === true ? (process.env["MOBILE_WEB_BASE_PATH"] ?? "/mobile/") : "/",
+  plugins: [react(), cspPlugin(), serviceWorkerPlugin()],
   build: {
     // Jamais de source map dans un build servi publiquement — le bundle
     // contient déjà tout le code client en clair (voir audit hébergement

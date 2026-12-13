@@ -74,6 +74,11 @@ export interface Backend {
   signatures: unknown[];
   // Réponse du prochain PATCH retenue jusqu'à ce que le test la libère.
   retenirProchainPatch: Promise<void> | null;
+  // Prochain PATCH coupé (coupure) : son échec n'arrive qu'à la libération
+  // (réseau qui tombe lentement, l'essai d'envoi dure).
+  retenirProchainEchec: Promise<void> | null;
+  // Nombre de PATCH arrivés et retenus ainsi (le test attend qu'il y en ait un).
+  echecsRetenus: number;
   // Comme le vrai serveur (upsertEtArchiverParId) : une ligne sans id est
   // toujours insérée ; un id neuf fourni par le téléphone est gardé.
   cles: (LigneCleEnvoyee & { id: string })[];
@@ -118,6 +123,8 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     etatDesLieux: {},
     signatures: [],
     retenirProchainPatch: null,
+    retenirProchainEchec: null,
+    echecsRetenus: 0,
     cles: [],
     pieces: {},
     tentativesPhotos: [],
@@ -198,8 +205,7 @@ export async function simulerBackend(page: Page): Promise<Backend> {
       if (backend.coupure) {
         return route.abort("internetdisconnected");
       }
-      const photo = lirePhoto(requete.postDataBuffer() ?? Buffer.alloc(0));
-      backend.tentativesPhotos.push(photo);
+      const photo = lirePhoto(requete.postDataBuffer() ?? Buffer.alloc(0));      backend.tentativesPhotos.push(photo);
       if (backend.prochaineReponsePhoto) {
         const { status, message } = backend.prochaineReponsePhoto;
         backend.prochaineReponsePhoto = null;
@@ -210,6 +216,12 @@ export async function simulerBackend(page: Page): Promise<Backend> {
     }
     if (methode === "PATCH" && pathname.startsWith("/etats-des-lieux/edl-1/")) {
       if (backend.coupure) {
+        const retenue = backend.retenirProchainEchec;
+        if (retenue) {
+          backend.retenirProchainEchec = null;
+          backend.echecsRetenus += 1;
+          await retenue;
+        }
         return route.abort("internetdisconnected");
       }
       if (backend.prochaineReponse) {
@@ -315,9 +327,11 @@ export async function photosEnregistrees(page: Page): Promise<{ identifiantClien
         lecture.onsuccess = () => {
           base.close();
           resolve(
-            (lecture.result as { identifiantClient: string; fichier: Blob }[]).map((p) => ({
+            // Fichier gardé en ArrayBuffer (stockage-indexeddb.ts) ; Blob
+            // accepté aussi (anciens enregistrements).
+            (lecture.result as { identifiantClient: string; fichier: ArrayBuffer | Blob }[]).map((p) => ({
               identifiantClient: p.identifiantClient,
-              taille: p.fichier.size
+              taille: p.fichier instanceof Blob ? p.fichier.size : p.fichier.byteLength
             }))
           );
         };
