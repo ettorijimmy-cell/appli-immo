@@ -4,11 +4,13 @@
 // production, et un tunnel rapide Cloudflare le rend joignable en https.
 // Orchestration : scripts/essai-mobile-tunnel.sh (racine du dépôt), qui
 // appelle ce fichier par `tsx` pour chaque contrôle ci-dessous. Ce fichier
-// ne lit ni n'écrit jamais la base de données, et n'affiche jamais un mot
-// de passe.
+// n'écrit jamais dans la base de données (une seule lecture, dans une
+// transaction en lecture seule : le nombre de migrations appliquées), et
+// n'affiche jamais un mot de passe.
 //
 // Sous-commandes (code de sortie 0 = accepté, 1 = refusé) :
 //   verifier-config            base de dev et verrou Basic de /mobile/
+//   verifier-migrations        base de dev au niveau des migrations du dépôt
 //   verifier-gotenberg         Gotenberg joignable (PDF de la signature)
 //   verifier-build <dossier>   build de mobile-web prêt pour la production
 //   adresse-tunnel <journal>   affiche l'adresse https du tunnel, si écrite
@@ -16,7 +18,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { parseEnv } from "node:util";
-import { DEFAULT_DEV_DATABASE_URL } from "db";
+import { createDbClient, DEFAULT_DEV_DATABASE_URL } from "db";
+import { sql } from "drizzle-orm";
 import { lireConfigVerrouDepuisEnv } from "../src/mobile-web/mobile-web-basic-auth.middleware";
 
 type Env = Record<string, string | undefined>;
@@ -60,6 +63,38 @@ export function refusBaseDeDonnees(url: string | undefined): string | null {
       `Refus : DATABASE_URL ne vise pas la base de dev (localhost:${dev.port}, base ${dev.pathname.slice(1)}) — ` +
       `${ecarts.join(", ")}. Aucune commande lancée.`
     );
+  }
+  return null;
+}
+
+// Migrations appliquées à la base de dev (drizzle.__drizzle_migrations) :
+// nombre de lignes et created_at le plus récent (null : aucune).
+export interface MigrationsAppliquees {
+  nombre: number;
+  derniere: number | null;
+}
+
+const MESSAGE_RETARD = "Base de dev en retard : lancez pnpm --filter db db:migrate (DATABASE_URL non défini)";
+
+// La base de dev doit avoir toutes les migrations du dépôt (essai du
+// 2026-12-13 : sans la 0084, les photos échouaient en 500). Comparaison au
+// journal de drizzle-kit (packages/db/migrations/meta/_journal.json) : le
+// nombre de migrations, et la date de la dernière (drizzle-kit n'applique
+// que celles plus récentes que la dernière enregistrée). appliquees null :
+// table des migrations absente.
+export function refusMigrations(journal: unknown, appliquees: MigrationsAppliquees | null): string | null {
+  const entrees = (journal as { entries?: unknown } | null)?.entries;
+  if (
+    !Array.isArray(entrees) ||
+    entrees.length === 0 ||
+    !entrees.every((e) => typeof (e as { when?: unknown } | null)?.when === "number")
+  ) {
+    return "Refus : journal des migrations du dépôt illisible (packages/db/migrations/meta/_journal.json).";
+  }
+  const derniereDuDepot = Math.max(...entrees.map((e) => (e as { when: number }).when));
+  const nombre = appliquees?.nombre ?? 0;
+  if (appliquees === null || nombre < entrees.length || (appliquees.derniere ?? 0) < derniereDuDepot) {
+    return `Refus : ${MESSAGE_RETARD}. Migrations appliquées : ${nombre} ; dans le dépôt : ${entrees.length}.`;
   }
   return null;
 }
@@ -283,6 +318,31 @@ async function verifierAdresse(adresse: string): Promise<string[]> {
   return derniers;
 }
 
+// Lecture seule (transaction READ ONLY) de la table des migrations de
+// drizzle-kit ; null si elle n'existe pas (aucune migration appliquée).
+async function lireMigrationsAppliquees(url: string): Promise<MigrationsAppliquees | null> {
+  const db = createDbClient(url);
+  try {
+    return await db.transaction(
+      async (tx) => {
+        const [table] = await tx.execute<{ existe: boolean }>(
+          sql`SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS existe`
+        );
+        if (!table?.existe) {
+          return null;
+        }
+        const [ligne] = await tx.execute<{ nombre: number; derniere: string | null }>(
+          sql`SELECT count(*)::int AS nombre, max(created_at)::text AS derniere FROM drizzle.__drizzle_migrations`
+        );
+        return { nombre: ligne?.nombre ?? 0, derniere: ligne?.derniere == null ? null : Number(ligne.derniere) };
+      },
+      { accessMode: "read only" }
+    );
+  } finally {
+    await db.$client.end({ timeout: 5 });
+  }
+}
+
 async function principal(argv: string[]): Promise<number> {
   const [commande, argument] = argv;
   switch (commande) {
@@ -291,6 +351,27 @@ async function principal(argv: string[]): Promise<number> {
       const refus = [refusBaseDeDonnees(env["DATABASE_URL"]), refusVerrou(env)].filter((r): r is string => r !== null);
       refus.forEach((r) => console.error(r));
       return refus.length === 0 ? 0 : 1;
+    }
+    case "verifier-migrations": {
+      // Base déjà contrôlée par verifier-config (jamais une autre que la
+      // base de dev) ; contrôlée de nouveau ici, cette commande lisant la base.
+      const url = lireEnvBackend()["DATABASE_URL"];
+      const refusBase = refusBaseDeDonnees(url);
+      if (refusBase) {
+        console.error(refusBase);
+        return 1;
+      }
+      let refus: string | null;
+      try {
+        const journal: unknown = JSON.parse(
+          readFileSync(join(__dirname, "../../../packages/db/migrations/meta/_journal.json"), "utf8")
+        );
+        refus = refusMigrations(journal, await lireMigrationsAppliquees(url ?? DEFAULT_DEV_DATABASE_URL));
+      } catch (erreur) {
+        refus = `Refus : migrations de la base de dev illisibles (${erreur instanceof Error ? erreur.message : String(erreur)}).`;
+      }
+      if (refus) console.error(refus);
+      return refus ? 1 : 0;
     }
     case "verifier-gotenberg": {
       // La signature produit le PDF par Gotenberg : sans lui, l'essai
@@ -333,7 +414,7 @@ async function principal(argv: string[]): Promise<number> {
     }
     default:
       console.error(
-        "Sous-commande attendue : verifier-config | verifier-gotenberg | verifier-build | adresse-tunnel | verifier-adresse"
+        "Sous-commande attendue : verifier-config | verifier-migrations | verifier-gotenberg | verifier-build | adresse-tunnel | verifier-adresse"
       );
       return 1;
   }

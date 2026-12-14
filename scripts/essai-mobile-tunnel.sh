@@ -12,7 +12,8 @@
 # Ce que fait le script, dans l'ordre (arrêt au premier refus) :
 #   1. refuse sans cloudflared, sans base de dev (DATABASE_URL), sans
 #      verrou Basic de /mobile/ complet, sans Postgres de dev ni Gotenberg,
-#      ou si le port 3000 est déjà pris (pnpm dev ouvert) ;
+#      si la base de dev n'a pas toutes les migrations du dépôt (lecture
+#      seule), ou si le port 3000 est déjà pris (pnpm dev ouvert) ;
 #   2. construit backend et mobile-web comme le Dockerfile (base /mobile/,
 #      API relative), contrôle le build, le copie dans
 #      apps/backend/dist/mobile-web-dist (chemin lu par main.ts) ;
@@ -23,7 +24,8 @@
 #   4. ouvre le tunnel, contrôle /mobile/ derrière l'adresse https (verrou,
 #      CSP, service worker, manifeste, no-cache, API même origine), puis
 #      affiche l'adresse.
-# Le script n'écrit rien dans la base. Le backend lancé est le backend de
+# Le script n'écrit rien dans la base (il n'y lit que le nombre de
+# migrations appliquées). Le backend lancé est le backend de
 # dev ordinaire (mêmes tâches planifiées que `pnpm dev`).
 # Garde-fous et contrôles : apps/backend/scripts/essai-mobile-tunnel.ts.
 set -euo pipefail
@@ -101,6 +103,10 @@ if ! (exec 3<>/dev/tcp/127.0.0.1/5433) 2>/dev/null; then
   echo "Refus : Postgres de dev injoignable (port 5433). Lance-le : docker compose up -d" >&2
   exit 1
 fi
+# Base de dev au niveau des migrations du dépôt (lecture seule) : sans la
+# dernière migration, l'essai échoue de façon trompeuse (essai du
+# 2026-12-13, photos en 500 sans la 0084).
+controle verifier-migrations
 controle verifier-gotenberg
 
 # Code 7 de curl = connexion refusée, donc port libre (sous Windows, le

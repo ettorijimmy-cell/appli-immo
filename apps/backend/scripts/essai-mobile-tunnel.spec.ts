@@ -5,6 +5,7 @@ import {
   lireEnvEffectif,
   refusBaseDeDonnees,
   refusBuild,
+  refusMigrations,
   refusVerrou,
   type ReponsesObservees
 } from "./essai-mobile-tunnel";
@@ -249,5 +250,39 @@ describe("controlerAdresse", () => {
     const fenetreBasic = reponsesConformes();
     fenetreBasic.api.entetes["www-authenticate"] = "Basic";
     expect(controlerAdresse(ADRESSE, fenetreBasic).join(" ")).toMatch(/API/);
+  });
+});
+
+describe("refusMigrations (base de dev au niveau du dépôt, essai du 2026-12-13)", () => {
+  const JOURNAL = {
+    entries: [
+      { idx: 0, tag: "0000_a", when: 1000 },
+      { idx: 1, tag: "0001_b", when: 2000 },
+      { idx: 2, tag: "0002_c", when: 3000 }
+    ]
+  };
+  const MESSAGE = "Base de dev en retard : lancez pnpm --filter db db:migrate (DATABASE_URL non défini)";
+
+  it("accepte une base qui a toutes les migrations du dépôt", () => {
+    expect(refusMigrations(JOURNAL, { nombre: 3, derniere: 3000 })).toBeNull();
+  });
+
+  it("refuse une base à qui il manque une migration, avec le message à suivre et les nombres", () => {
+    const refus = refusMigrations(JOURNAL, { nombre: 2, derniere: 2000 });
+    expect(refus).toContain(MESSAGE);
+    expect(refus).toMatch(/\b2\b.*\b3\b/);
+  });
+
+  it("refuse une base dont la dernière migration est plus ancienne que celle du dépôt (même nombre)", () => {
+    expect(refusMigrations(JOURNAL, { nombre: 3, derniere: 2000 })).toContain(MESSAGE);
+  });
+
+  it("refuse une base sans table des migrations", () => {
+    expect(refusMigrations(JOURNAL, null)).toContain(MESSAGE);
+  });
+
+  it("refuse un journal du dépôt illisible plutôt que de laisser passer", () => {
+    expect(refusMigrations({ entries: "x" }, { nombre: 3, derniere: 3000 })).toMatch(/journal/i);
+    expect(refusMigrations(null, { nombre: 3, derniere: 3000 })).toMatch(/journal/i);
   });
 });

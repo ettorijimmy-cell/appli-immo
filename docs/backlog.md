@@ -3881,7 +3881,13 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   Jimmy), si `DATABASE_URL` vise autre chose que la base de dev, si le
   verrou Basic de `/mobile/` n'a pas identifiant et mot de passe
   (12 caractères au moins, dans `apps/backend/.env`), sans Postgres de dev
-  ni Gotenberg, ou si le port 3000 est pris. Il construit backend et
+  ni Gotenberg, si la base de dev n'a pas toutes les migrations du dépôt
+  (ajouté le 2026-12-13 après l'essai : sans la 0084, les photos
+  échouaient en 500 ; nombre de lignes et date de la dernière de
+  `drizzle.__drizzle_migrations`, lues en transaction READ ONLY, contre
+  `packages/db/migrations/meta/_journal.json` ; message « Base de dev en
+  retard : lancez pnpm --filter db db:migrate (DATABASE_URL non
+  défini) »), ou si le port 3000 est pris. Il construit backend et
   mobile-web comme le Dockerfile, contrôle le build (base `/mobile/`, CSP
   `connect-src 'self'`, `sw.js`, manifeste) — **piège constaté le
   2026-12-13** : hors Docker, Vite lit le `.env.production` versionné de la
