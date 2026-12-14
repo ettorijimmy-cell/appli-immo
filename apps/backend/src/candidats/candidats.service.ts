@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { appartements, bien, candidat, documents, mettreAJourAvecAudit, type Database } from "db";
-import { and, eq, sql } from "drizzle-orm";
+import { appartements, bien, candidat, documents, mettreAJourFicheNonArchiveeAvecAudit, type Database } from "db";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { LocatairesService } from "../locataires/locataires.service";
@@ -11,6 +11,16 @@ import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModi
 import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageAppartementArchive, tracerDesarchivage } from "../common/desarchivage";
 
 type CandidatRow = typeof candidat.$inferSelect;
+
+// Lue avant la transaction (réponse rapide), puis relue sous le verrou.
+function exigerConvertible(ligne: Pick<CandidatRow, "statut" | "archivedAt">): void {
+  if (ligne.statut === "converti") {
+    throw new ConflictException("Ce candidat a déjà été converti en locataire.");
+  }
+  if (ligne.archivedAt) {
+    throw new ConflictException("Ce candidat est archivé : il ne peut plus être converti en locataire.");
+  }
+}
 
 @Injectable()
 export class CandidatsService {
@@ -168,12 +178,9 @@ export class CandidatsService {
   // archivé : aucune destination logique à cette étape, la conversion ne
   // crée aucune entité `garant` réelle.
   //
-  // Pas de transaction DB unique ici (LocatairesService.create() a sa
-  // propre connexion) : un échec d'une étape après la création du
-  // locataire laisserait les trois écritures désynchronisées. Risque
-  // accepté pour une action manuelle et peu fréquente plutôt que de
-  // dupliquer l'insertion de locataire dans ce service pour partager une
-  // transaction — à revoir si ce cas se présente réellement en pratique.
+  // Transaction unique depuis le défaut X2 (audit du 2026-12-14) :
+  // LocatairesService.create() reçoit la transaction, les trois écritures
+  // réussissent ou échouent ensemble (voir ci-dessous).
   async convertirEnLocataire(userId: string, candidatId: string) {
     // Contrôle d'appartenance AVANT toute lecture/écriture exploitant le
     // candidat (Priorité 2, Catégorie C, chantier scoping multi-organisation,
@@ -182,58 +189,73 @@ export class CandidatsService {
     // ses documents (entiteType/entiteId réécrits) — divulgation ET
     // intégrité combinées.
     const candidatActuel = await this.resoudreCandidatAvecAppartenance(candidatId);
-    if (candidatActuel.statut === "converti") {
-      throw new ConflictException("Ce candidat a déjà été converti en locataire.");
-    }
-    // Candidat archivé : conversion refusée, sans aucune écriture (ni
+    // Déjà converti → 409 ; candidat archivé : conversion refusée, sans aucune écriture (ni
     // locataire créé, ni documents réattribués), après le 404 ci-dessus
-    // (compléments du 2026-11-22 soir, fiches archivées). Pas de condition
-    // dans l'UPDATE final : le locataire est déjà créé à ce stade, hors
-    // transaction (voir plus haut) — course préexistante, signalée.
-    if (candidatActuel.archivedAt) {
-      throw new ConflictException("Ce candidat est archivé : il ne peut plus être converti en locataire.");
-    }
-    if (!candidatActuel.prenom) {
-      throw new BadRequestException(
-        "Le prénom du candidat doit être renseigné avant la conversion en locataire — complétez sa fiche d'abord."
-      );
-    }
+    // (compléments du 2026-11-22 soir, fiches archivées).
+    exigerConvertible(candidatActuel);
 
-    const locataireCree = await this.locatairesService.create(userId, {
-      nom: candidatActuel.nom,
-      prenom: candidatActuel.prenom,
-      ...(candidatActuel.telephone && { telephone: candidatActuel.telephone }),
-      ...(candidatActuel.email && { email: candidatActuel.email })
+    // Une seule transaction (défaut X2 de l'audit du 2026-12-14) : candidat
+    // verrouillé (FOR UPDATE) et relu, puis locataire, documents et statut
+    // écrits ensemble. Deux conversions simultanées : la seconde attend la
+    // première, relit « converti » et repart en 409 sans rien écrire ; un
+    // archivage simultané, de même. L'UPDATE final porte aussi la condition
+    // (non archivé, pas encore converti) : s'il ne touche rien, tout est
+    // annulé, locataire compris.
+    const utilisateurId = this.requestContext.getUtilisateurId();
+    return this.db.transaction(async (tx) => {
+      const [verrouille] = await tx.select().from(candidat).where(eq(candidat.id, candidatId)).limit(1).for("update");
+      if (!verrouille) {
+        throw new NotFoundException("Candidat introuvable");
+      }
+      exigerConvertible(verrouille);
+      const prenom = verrouille.prenom;
+      if (!prenom) {
+        throw new BadRequestException(
+          "Le prénom du candidat doit être renseigné avant la conversion en locataire — complétez sa fiche d'abord."
+        );
+      }
+
+      const locataireCree = await this.locatairesService.create(
+        userId,
+        {
+          nom: verrouille.nom,
+          prenom,
+          ...(verrouille.telephone && { telephone: verrouille.telephone }),
+          ...(verrouille.email && { email: verrouille.email })
+        },
+        tx
+      );
+
+      await tx
+        .update(documents)
+        .set({
+          entiteType: "locataire",
+          entiteId: locataireCree.id,
+          candidatRole: null,
+          updatedAt: new Date(),
+          updatedBy: utilisateurId,
+          version: sql`${documents.version} + 1`
+        })
+        .where(
+          and(eq(documents.entiteType, "candidat"), eq(documents.entiteId, candidatId), eq(documents.candidatRole, "candidat"))
+        );
+
+      const [candidatMisAJour] = await mettreAJourFicheNonArchiveeAvecAudit(
+        tx,
+        candidat,
+        candidatId,
+        { statut: "converti" },
+        utilisateurId,
+        ne(candidat.statut, "converti")
+      );
+      if (!candidatMisAJour) {
+        // Impossible sous le verrou ; gardé pour ne jamais valider un
+        // locataire sans candidat converti.
+        throw new ConflictException("Ce candidat a déjà été converti en locataire, ou vient d'être archivé.");
+      }
+
+      return { locataire: locataireCree, candidat: this.versDto(candidatMisAJour as CandidatRow) };
     });
-
-    await this.db
-      .update(documents)
-      .set({
-        entiteType: "locataire",
-        entiteId: locataireCree.id,
-        candidatRole: null,
-        updatedAt: new Date(),
-        updatedBy: this.requestContext.getUtilisateurId(),
-        version: sql`${documents.version} + 1`
-      })
-      .where(
-        and(eq(documents.entiteType, "candidat"), eq(documents.entiteId, candidatId), eq(documents.candidatRole, "candidat"))
-      );
-
-    const [candidatMisAJour] = await mettreAJourAvecAudit(
-      this.db,
-      candidat,
-      candidatId,
-      { statut: "converti" },
-      this.requestContext.getUtilisateurId()
-    );
-    if (!candidatMisAJour) {
-      throw new Error(
-        `Le locataire ${locataireCree.id} a été créé, mais la mise à jour du statut du candidat ${candidatId} a échoué — vérifier manuellement.`
-      );
-    }
-
-    return { locataire: locataireCree, candidat: this.versDto(candidatMisAJour as CandidatRow) };
   }
 
   // Contrôle d'appartenance partagé (Sous-commit 5a pour findById(), étendu

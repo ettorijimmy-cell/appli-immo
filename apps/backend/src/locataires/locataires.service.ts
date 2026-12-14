@@ -19,13 +19,16 @@ export class LocatairesService {
     private readonly usersService: UsersService
   ) {}
 
-  async create(userId: string, dto: CreateLocataireDto) {
+  // `executeur` : la transaction de l'appelant quand la création fait partie
+  // d'une opération plus large (conversion d'un candidat, défaut X2 de
+  // l'audit du 2026-12-14) ; sinon la connexion du service.
+  async create(userId: string, dto: CreateLocataireDto, executeur: Pick<Database, "insert"> = this.db) {
     const user = await this.usersService.findById(userId);
     if (!user) {
       throw new NotFoundException("Utilisateur introuvable");
     }
 
-    const [locataire] = await this.db
+    const [locataire] = await executeur
       .insert(locataires)
       .values({
         nom: dto.nom,
