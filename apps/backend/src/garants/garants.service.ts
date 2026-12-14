@@ -6,6 +6,7 @@ import { DATABASE_CONNECTION } from "../database/database.module";
 import type { CreateGarantDto } from "./dto/create-garant.dto";
 import type { UpdateGarantDto } from "./dto/update-garant.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { exigerParentNonArchive, messageBailArchive } from "../common/desarchivage";
 
 type GarantRow = typeof garants.$inferSelect;
 
@@ -76,17 +77,22 @@ export class GarantsService {
           }
         : await this.valeursCautionPersonnePhysique(dto.bailId, dto);
 
-    const [garant] = await this.db
-      .insert(garants)
-      .values({
-        bailId: dto.bailId,
-        email: dto.email,
-        telephone: dto.telephone,
-        typeGarantie: dto.typeGarantie,
-        organisationId: ligne.organisationId,
-        ...valeurs
-      })
-      .returning();
+    // Bail archivé : aucun garant ajouté (défaut D4 de l'audit du
+    // 2026-12-14). Bail relu en FOR KEY SHARE.
+    const [garant] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, baux, dto.bailId, messageBailArchive);
+      return tx
+        .insert(garants)
+        .values({
+          bailId: dto.bailId,
+          email: dto.email,
+          telephone: dto.telephone,
+          typeGarantie: dto.typeGarantie,
+          organisationId: ligne.organisationId,
+          ...valeurs
+        })
+        .returning();
+    });
     if (!garant) {
       throw new Error("Échec de la création du garant");
     }
@@ -135,14 +141,11 @@ export class GarantsService {
     const typeFinal = dto.typeGarantie ?? existant.typeGarantie;
     const modifications = await this.modificationsSelonType(existant, typeFinal, dto);
 
-    const garant = await modifierFiche(
-      this.db,
-      garants,
-      id,
-      modifications,
-      this.requestContext.getUtilisateurId(),
-      "Garant introuvable"
-    );
+    // Bail archivé : garant non modifiable (défaut D4).
+    const garant = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, baux, existant.bailId, messageBailArchive);
+      return modifierFiche(tx, garants, id, modifications, this.requestContext.getUtilisateurId(), "Garant introuvable");
+    });
     return this.versDto(garant as GarantRow);
   }
 

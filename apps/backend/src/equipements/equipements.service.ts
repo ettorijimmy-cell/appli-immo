@@ -20,15 +20,21 @@ export class EquipementsService {
   async create(dto: CreateEquipementDto) {
     await this.verifierAppartenanceAppartement(dto.appartementId);
 
-    const [equipement] = await this.db
-      .insert(equipements)
-      .values({
-        appartementId: dto.appartementId,
-        type: dto.type,
-        dateDernierEntretien: dto.dateDernierEntretien,
-        intervalleEntretienMois: dto.intervalleEntretienMois
-      })
-      .returning();
+    // Appartement archivé : aucun équipement ajouté (défaut D4 de l'audit
+    // du 2026-12-14). Parent relu en FOR KEY SHARE, comme au désarchivage.
+    const equipement = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, appartements, dto.appartementId, messageAppartementArchive);
+      const [cree] = await tx
+        .insert(equipements)
+        .values({
+          appartementId: dto.appartementId,
+          type: dto.type,
+          dateDernierEntretien: dto.dateDernierEntretien,
+          intervalleEntretienMois: dto.intervalleEntretienMois
+        })
+        .returning();
+      return cree;
+    });
     if (!equipement) {
       throw new Error("Échec de la création de l'équipement");
     }
@@ -98,16 +104,14 @@ export class EquipementsService {
   async update(id: string, dto: UpdateEquipementDto) {
     // Contrôle d'appartenance AVANT toute écriture (Priorité 3b, Catégorie C,
     // chantier scoping multi-organisation, 2026-09-19).
-    exigerNonArchiveePourModifier(await this.resoudreEquipementAvecAppartenance(id));
+    const ligne = await this.resoudreEquipementAvecAppartenance(id);
+    exigerNonArchiveePourModifier(ligne);
 
-    const equipement = await modifierFiche(
-      this.db,
-      equipements,
-      id,
-      { ...dto },
-      this.requestContext.getUtilisateurId(),
-      "Équipement introuvable"
-    );
+    // Appartement archivé : équipement non modifiable (défaut D4).
+    const equipement = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, appartements, ligne.appartementId, messageAppartementArchive);
+      return modifierFiche(tx, equipements, id, { ...dto }, this.requestContext.getUtilisateurId(), "Équipement introuvable");
+    });
     return this.versDto(equipement as EquipementRow);
   }
 

@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { comptesBancairesSci, organisationSci, type Database } from "db";
+import { comptesBancairesSci, organisationSci, scis, type Database } from "db";
+import { exigerParentNonArchive, messageSciArchivee } from "../common/desarchivage";
 import { and, eq } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service";
 import { RequestContextService } from "../common/request-context";
@@ -21,14 +22,19 @@ export class ComptesBancairesSciService {
   async create(dto: CreateCompteBancaireDto) {
     await this.verifierAppartenanceSci(dto.sciId);
 
-    const [compte] = await this.db
-      .insert(comptesBancairesSci)
-      .values({
-        sciId: dto.sciId,
-        ibanChiffre: this.encryptionService.encrypt(dto.iban),
-        bicChiffre: this.encryptionService.encrypt(dto.bic)
-      })
-      .returning();
+    // SCI archivée : aucun compte bancaire ajouté (défaut D4 de l'audit du
+    // 2026-12-14). SCI relue en FOR KEY SHARE, comme au désarchivage.
+    const [compte] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, scis, dto.sciId, messageSciArchivee);
+      return tx
+        .insert(comptesBancairesSci)
+        .values({
+          sciId: dto.sciId,
+          ibanChiffre: this.encryptionService.encrypt(dto.iban),
+          bicChiffre: this.encryptionService.encrypt(dto.bic)
+        })
+        .returning();
+    });
     if (!compte) {
       throw new Error("Échec de la création du compte bancaire");
     }

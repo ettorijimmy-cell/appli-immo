@@ -41,7 +41,13 @@ export class EvenementsCalendrierService {
     // aucune vérification déclenchée si absents.
     await this.verifierAppartenancesEvenement(dto);
 
-    const [ligne] = await this.db
+    // Bien ou appartement archivé : aucun événement rattaché (défaut D4 de
+    // l'audit du 2026-12-14), mêmes parents qu'au désarchivage (contact,
+    // candidat ou sinistre archivé ne bloquent pas). Relus en FOR KEY SHARE.
+    const [ligne] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, dto.bienId, messageBienArchive);
+      await exigerParentNonArchive(tx, appartements, dto.appartementId, messageAppartementArchive);
+      return tx
       .insert(evenementCalendrier)
       .values({
         type: dto.type,
@@ -57,6 +63,7 @@ export class EvenementsCalendrierService {
         organisationId: user.organisationId
       })
       .returning();
+    });
     if (!ligne) {
       throw new Error("Échec de la création de l'événement");
     }
@@ -106,25 +113,37 @@ export class EvenementsCalendrierService {
   async update(id: string, dto: UpdateEvenementCalendrierDto) {
     // Contrôle d'appartenance AVANT toute écriture (Priorité 3a, Catégorie C,
     // chantier scoping multi-organisation, 2026-09-19).
-    exigerNonArchiveePourModifier(await this.resoudreEvenementAvecAppartenance(id));
+    const actuel = await this.resoudreEvenementAvecAppartenance(id);
+    exigerNonArchiveePourModifier(actuel);
     // Contrôle d'appartenance sur les 5 rattachements optionnels, quand
     // fournis (Priorité E6c, Catégorie E, 2026-09-19) — même raison que
     // create() ci-dessus.
     await this.verifierAppartenancesEvenement(dto);
 
     const { dateDebut, dateFin, ...reste } = dto;
-    const ligne = await modifierFiche(
-      this.db,
-      evenementCalendrier,
-      id,
-      {
-        ...reste,
-        ...(dateDebut !== undefined && { dateDebut: new Date(dateDebut) }),
-        ...(dateFin !== undefined && { dateFin: new Date(dateFin) })
-      },
-      this.requestContext.getUtilisateurId(),
-      "Événement introuvable"
-    );
+    // Bien ou appartement archivé (ceux que garderait la fiche après la
+    // modification) : refus 409 (défaut D4).
+    const ligne = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, dto.bienId !== undefined ? dto.bienId : actuel.bienId, messageBienArchive);
+      await exigerParentNonArchive(
+        tx,
+        appartements,
+        dto.appartementId !== undefined ? dto.appartementId : actuel.appartementId,
+        messageAppartementArchive
+      );
+      return modifierFiche(
+        tx,
+        evenementCalendrier,
+        id,
+        {
+          ...reste,
+          ...(dateDebut !== undefined && { dateDebut: new Date(dateDebut) }),
+          ...(dateFin !== undefined && { dateFin: new Date(dateFin) })
+        },
+        this.requestContext.getUtilisateurId(),
+        "Événement introuvable"
+      );
+    });
     return this.versDto(ligne as EvenementRow);
   }
 

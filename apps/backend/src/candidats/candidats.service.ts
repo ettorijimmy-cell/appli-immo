@@ -38,7 +38,11 @@ export class CandidatsService {
       await this.verifierAppartenanceAppartement(dto.appartementId);
     }
 
-    const [ligne] = await this.db
+    // Appartement archivé : aucun candidat rattaché (défaut D4 de l'audit
+    // du 2026-12-14). Parent relu en FOR KEY SHARE, comme au désarchivage.
+    const [ligne] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, appartements, dto.appartementId, messageAppartementArchive);
+      return tx
       .insert(candidat)
       .values({
         nom: dto.nom,
@@ -56,6 +60,7 @@ export class CandidatsService {
         organisationId: user.organisationId
       })
       .returning();
+    });
     if (!ligne) {
       throw new Error("Échec de la création du candidat");
     }
@@ -90,21 +95,25 @@ export class CandidatsService {
   async update(id: string, dto: UpdateCandidatDto) {
     // Contrôle d'appartenance AVANT toute écriture (Priorité 3a, Catégorie C,
     // chantier scoping multi-organisation, 2026-09-19).
-    exigerNonArchiveePourModifier(await this.resoudreCandidatAvecAppartenance(id));
+    const actuel = await this.resoudreCandidatAvecAppartenance(id);
+    exigerNonArchiveePourModifier(actuel);
     // Contrôle d'appartenance sur dto.appartementId, quand fourni (Priorité
     // E6a, Catégorie E, 2026-09-19) — même raison que create() ci-dessus.
     if (dto.appartementId !== undefined) {
       await this.verifierAppartenanceAppartement(dto.appartementId);
     }
 
-    const ligne = await modifierFiche(
-      this.db,
-      candidat,
-      id,
-      { ...dto },
-      this.requestContext.getUtilisateurId(),
-      "Candidat introuvable"
-    );
+    // Appartement archivé (celui que garderait la fiche après la
+    // modification) : refus 409 (défaut D4).
+    const ligne = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(
+        tx,
+        appartements,
+        dto.appartementId !== undefined ? dto.appartementId : actuel.appartementId,
+        messageAppartementArchive
+      );
+      return modifierFiche(tx, candidat, id, { ...dto }, this.requestContext.getUtilisateurId(), "Candidat introuvable");
+    });
     return this.versDto(ligne as CandidatRow);
   }
 

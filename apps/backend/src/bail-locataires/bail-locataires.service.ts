@@ -7,6 +7,7 @@ import type { ArchiverBailLocataireDto } from "./dto/archiver-bail-locataire.dto
 import type { CreateBailLocataireDto } from "./dto/create-bail-locataire.dto";
 import type { UpdateBailLocataireDto } from "./dto/update-bail-locataire.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver } from "../common/fiche-archivee";
+import { exigerParentNonArchive, messageBailArchive, messageLocataireArchive } from "../common/desarchivage";
 
 type BailLocataireRow = typeof bailLocataires.$inferSelect;
 
@@ -51,14 +52,20 @@ export class BailLocatairesService {
       throw new NotFoundException("Locataire introuvable");
     }
 
-    const [lien] = await this.db
-      .insert(bailLocataires)
-      .values({
-        bailId: dto.bailId,
-        locataireId: dto.locataireId,
-        role: dto.role
-      })
-      .returning();
+    // Bail ou locataire archivé : aucun rattachement (défaut D4 de l'audit
+    // du 2026-12-14). Les deux parents relus en FOR KEY SHARE.
+    const [lien] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, baux, dto.bailId, messageBailArchive);
+      await exigerParentNonArchive(tx, locataires, dto.locataireId, messageLocataireArchive);
+      return tx
+        .insert(bailLocataires)
+        .values({
+          bailId: dto.bailId,
+          locataireId: dto.locataireId,
+          role: dto.role
+        })
+        .returning();
+    });
     if (!lien) {
       throw new Error("Échec du rattachement du locataire au bail");
     }

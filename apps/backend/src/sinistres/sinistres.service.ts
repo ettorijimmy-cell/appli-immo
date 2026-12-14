@@ -38,7 +38,13 @@ export class SinistresService {
     // optionnels : aucune vérification déclenchée si absents.
     await this.verifierAppartenancesSinistre(dto);
 
-    const [ligne] = await this.db
+    // Bien ou appartement archivé : aucun sinistre rattaché (défaut D4 de
+    // l'audit du 2026-12-14), mêmes parents qu'au désarchivage (un contact
+    // assureur archivé ne bloque pas). Relus en FOR KEY SHARE.
+    const [ligne] = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, dto.bienId, messageBienArchive);
+      await exigerParentNonArchive(tx, appartements, dto.appartementId, messageAppartementArchive);
+      return tx
       .insert(sinistre)
       .values({
         type: dto.type,
@@ -54,6 +60,7 @@ export class SinistresService {
         organisationId: user.organisationId
       })
       .returning();
+    });
     if (!ligne) {
       throw new Error("Échec de la création du sinistre");
     }
@@ -102,14 +109,25 @@ export class SinistresService {
 
     const statutChange = dto.statut !== undefined && dto.statut !== actuel.statut;
 
-    const ligne = await modifierFiche(
-      this.db,
-      sinistre,
-      id,
-      { ...dto, ...(statutChange && { dateChangementStatut: new Date() }) },
-      this.requestContext.getUtilisateurId(),
-      "Sinistre introuvable"
-    );
+    // Bien ou appartement archivé (ceux que garderait la fiche après la
+    // modification) : refus 409 (défaut D4).
+    const ligne = await this.db.transaction(async (tx) => {
+      await exigerParentNonArchive(tx, bien, dto.bienId !== undefined ? dto.bienId : actuel.bienId, messageBienArchive);
+      await exigerParentNonArchive(
+        tx,
+        appartements,
+        dto.appartementId !== undefined ? dto.appartementId : actuel.appartementId,
+        messageAppartementArchive
+      );
+      return modifierFiche(
+        tx,
+        sinistre,
+        id,
+        { ...dto, ...(statutChange && { dateChangementStatut: new Date() }) },
+        this.requestContext.getUtilisateurId(),
+        "Sinistre introuvable"
+      );
+    });
     return this.versDto(ligne as SinistreRow);
   }
 

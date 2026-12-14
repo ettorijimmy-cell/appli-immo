@@ -137,3 +137,13 @@ export function messageBienArchive(ligne: { nom: string | null; adresse: string 
 export function messageAppartementArchive(appartement: { numero: string }): string {
   return `L'appartement n° ${appartement.numero} est archivé : désarchivez-le d'abord.`;
 }
+
+export function messageLocataireArchive(locataire: { prenom: string; nom: string }): string {
+  return `Le locataire ${locataire.prenom} ${locataire.nom} est archivé : désarchivez-le d'abord.`;
+}
+
+// Un bail archivé ne se désarchive pas (aucune route) : le message ne le
+// propose donc pas (défaut D4 de l'audit du 2026-12-14).
+export function messageBailArchive(): string {
+  return "Ce bail est archivé : on ne peut plus y ajouter ni y modifier de garant, ni y rattacher de locataire.";
+}
