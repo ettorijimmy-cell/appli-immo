@@ -1,3 +1,5 @@
+import { estDateIsoValide } from "../dates/calendrier";
+
 export interface LigneReleveCsv {
   date: string;
   montant: string;
@@ -83,16 +85,18 @@ function decouperLignesCsv(contenu: string): string[][] {
   return lignes.filter((ligne) => !(ligne.length === 1 && (ligne[0] ?? "").trim() === ""));
 }
 
+// Date d'une ligne de relevé : JJ/MM/AAAA ou AAAA-MM-JJ, et une date qui
+// existe (décision 4 du 2026-12-14 : « 30/02/2026 » est refusé, comme dans
+// les formulaires ; même règle `estDateIsoValide` que le backend).
 function normaliserDateCsv(date: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return date;
-  }
   const matchFr = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
-  if (matchFr) {
-    const [, jour, mois, annee] = matchFr;
-    return `${annee}-${mois}-${jour}`;
+  const iso = matchFr ? `${matchFr[3]}-${matchFr[2]}-${matchFr[1]}` : date;
+  if (estDateIsoValide(iso)) {
+    return iso;
   }
-  throw new Error(`Date invalide dans le CSV : "${date}" (formats acceptés : JJ/MM/AAAA ou AAAA-MM-JJ).`);
+  throw new Error(
+    `Date invalide dans le CSV : "${date}" (une date qui existe, au format JJ/MM/AAAA ou AAAA-MM-JJ).`
+  );
 }
 
 function trouverColonnesCorrespondantes(entetes: string[], candidats: string[]): number[] {

@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { rm } from "fs/promises";
 import os from "os";
 import path from "path";
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -16,7 +16,7 @@ import {
   type Database
 } from "db";
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppartementsModule } from "../appartements/appartements.module";
 import { AppartementsService } from "../appartements/appartements.service";
 import { AuditModule } from "../audit/audit.module";
@@ -323,6 +323,45 @@ describe("Annulation d'un versement déjà remboursé (intégration Postgres ré
     );
     expect(cree.updatedBy).toBe(contexte.utilisateurId);
     expect((await ligne(versements, cree.id))?.updatedBy).toBe(contexte.utilisateurId);
+  });
+
+  // Décision 4 du 2026-12-14 (défaut T8 de l'audit) : un versement daté
+  // après la date du jour à Paris est refusé (400), rien n'est écrit.
+  // Horloge fixée à 23 h 30 UTC le 15/03/2026 : déjà le 16/03 à Paris.
+  describe("date du versement après aujourd'hui (Paris)", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function versementsDe(paiementId: string) {
+      return db.select().from(versements).where(eq(versements.paiementId, paiementId));
+    }
+
+    it("le lendemain de la date de Paris : 400, aucun versement écrit", async () => {
+      const { paiementId } = await creerEcheance();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-15T23:30:00Z"));
+      const appel = enA(() =>
+        versementsService.ajouter({ paiementId, montant: "100.00", mode: "virement", dateVersement: "2026-03-17" })
+      );
+      await expect(appel).rejects.toThrow(BadRequestException);
+      await expect(appel).rejects.toThrow(
+        "La date du versement (17/03/2026) ne peut pas être après aujourd'hui (16/03/2026)."
+      );
+      vi.useRealTimers();
+      expect(await versementsDe(paiementId)).toEqual([]);
+    });
+
+    it("la date du jour à Paris (déjà le lendemain en UTC) : acceptée", async () => {
+      const { paiementId } = await creerEcheance();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-03-15T23:30:00Z"));
+      const cree = await enA(() =>
+        versementsService.ajouter({ paiementId, montant: "100.00", mode: "virement", dateVersement: "2026-03-16" })
+      );
+      vi.useRealTimers();
+      expect(cree.dateVersement).toBe("2026-03-16");
+    });
   });
 
   describe("archivage d'une échéance qui porte des remboursements", () => {

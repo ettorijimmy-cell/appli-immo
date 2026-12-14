@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { EVENEMENT_TYPES, type EvenementType } from "./create-evenement-calendrier.dto";
 
 export class UpdateEvenementCalendrierDto {
@@ -12,11 +13,11 @@ export class UpdateEvenementCalendrierDto {
   titre?: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("début de l'événement"), { horodatage: true })
   dateDebut?: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("fin de l'événement"), { horodatage: true })
   dateFin?: string;
 
   @IsOptional()

@@ -1,4 +1,5 @@
-import { IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
+import { IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 // Types proposés à la saisie (chantier garants, 2026-11-08). « autre » reste
 // dans l'enum de la base (lignes existantes lisibles) mais est refusé en
@@ -54,7 +55,7 @@ export class CreateGarantDto {
   // Mentions manuscrites de l'acte de cautionnement — figées à la
   // création, comme adresse/profession/revenus (voir schéma garants).
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de naissance"))
   dateNaissance?: string;
 
   @IsOptional()

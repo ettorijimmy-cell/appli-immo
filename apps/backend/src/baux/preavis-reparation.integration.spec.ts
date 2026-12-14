@@ -40,6 +40,7 @@ import { ScisService } from "../scis/scis.service";
 import { TableauDeBordModule } from "../tableau-de-bord/tableau-de-bord.module";
 import { TableauDeBordService } from "../tableau-de-bord/tableau-de-bord.service";
 import { createTransactionalTestHooks } from "../test-utils/transactional-test";
+import { aLaDateDuVersement } from "../test-utils/versement-a-sa-date";
 import { UsersModule } from "../users/users.module";
 import { VersementsModule } from "../versements/versements.module";
 import { VersementsService } from "../versements/versements.service";
@@ -613,8 +614,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
       const avril = await echeanceDuMois(bailId, "2027-04");
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: avril.id, montant: "275.00", mode: "virement", dateVersement: "2027-04-05" })
+      await aLaDateDuVersement("2027-04-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: avril.id, montant: "275.00", mode: "virement", dateVersement: "2027-04-05" })
+        )
       );
       await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-03-31")));
       await dansMonOrganisation(() =>
@@ -740,8 +743,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       aujourdHui("2027-01-20");
       const bailId = await preavisSansDateFin(["2026-10", "2026-11", "2026-12", "2027-01"]);
       const [septembre] = await septembreMalDate(bailId);
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: septembre!.id, montant: "550.00", mode: "virement", dateVersement: "2027-02-05" })
+      await aLaDateDuVersement("2027-02-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: septembre!.id, montant: "550.00", mode: "virement", dateVersement: "2027-02-05" })
+        )
       );
       aujourdHui("2027-03-20");
 
@@ -886,8 +891,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         .insert(paiements)
         .values({ bailId, type: "loyer", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", dateEcheance: "2027-10-05" })
         .returning();
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: octobre!.id, montant: "550.00", mode: "virement", dateVersement: "2027-08-05" })
+      await aLaDateDuVersement("2027-08-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: octobre!.id, montant: "550.00", mode: "virement", dateVersement: "2027-08-05" })
+        )
       );
       aujourdHui("2027-11-30");
       const avant = await echeancesLoyer(bailId);
@@ -916,8 +923,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       }
       for (const mois of ["2027-07", "2027-08", "2027-09"]) {
         const echeance = await echeanceDuMois(bailId, mois);
-        await dansMonOrganisation(() =>
-          versementsService.ajouter({ paiementId: echeance.id, montant: echeance.montant, mode: "virement", dateVersement: `${mois}-05` })
+        await aLaDateDuVersement(`${mois}-05`, () =>
+          dansMonOrganisation(() =>
+            versementsService.ajouter({ paiementId: echeance.id, montant: echeance.montant, mode: "virement", dateVersement: `${mois}-05` })
+          )
         );
       }
       aujourdHui("2027-10-10");
@@ -943,8 +952,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         .insert(paiements)
         .values({ bailId, type: "loyer", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", dateEcheance: "2027-07-05" })
         .returning();
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: juillet!.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+      await aLaDateDuVersement("2027-04-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: juillet!.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+        )
       );
       aujourdHui("2027-04-20");
       const avant = await echeancesLoyer(bailId);
@@ -1192,8 +1203,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
       const avril = await echeanceDuMois(bailId, "2027-04");
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: avril.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+      await aLaDateDuVersement("2027-04-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: avril.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+        )
       );
       await dansMonOrganisation(() =>
         remboursementsService.create({
@@ -1274,8 +1287,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       for (const mois of ["2027-05", "2027-06"]) {
         await alertesJobService.genererEcheancesRecurrentes(`${mois}-01`);
         const echeance = await echeanceDuMois(bailId, mois);
-        await dansMonOrganisation(() =>
-          versementsService.ajouter({ paiementId: echeance.id, montant: "550.00", mode: "virement", dateVersement: `${mois}-05` })
+        await aLaDateDuVersement(`${mois}-05`, () =>
+          dansMonOrganisation(() =>
+            versementsService.ajouter({ paiementId: echeance.id, montant: "550.00", mode: "virement", dateVersement: `${mois}-05` })
+          )
         );
       }
       aujourdHui("2027-06-20");
@@ -1293,8 +1308,10 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       await db.update(baux).set({ statut: "actif", dateFin: null }).where(eq(baux.id, bailId));
       await alertesJobService.genererEcheancesRecurrentes("2027-05-01");
       const mai = await echeanceDuMois(bailId, "2027-05");
-      await dansMonOrganisation(() =>
-        versementsService.ajouter({ paiementId: mai.id, montant: "550.00", mode: "virement", dateVersement: "2027-05-05" })
+      await aLaDateDuVersement("2027-05-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: mai.id, montant: "550.00", mode: "virement", dateVersement: "2027-05-05" })
+        )
       );
       aujourdHui("2027-06-20");
 

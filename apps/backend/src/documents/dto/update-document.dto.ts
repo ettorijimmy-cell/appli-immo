@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsOptional } from "class-validator";
+import { IsIn, IsOptional } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { DOCUMENT_CATEGORIES, type DocumentCategorie } from "./create-document.dto";
 
 // Corrige une catégorie ou une date d'expiration mal saisies à l'upload —
@@ -11,6 +12,6 @@ export class UpdateDocumentDto {
   categorie?: DocumentCategorie;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'expiration"))
   dateExpiration?: string;
 }

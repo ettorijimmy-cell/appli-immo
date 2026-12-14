@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsOptional, IsString, IsUUID } from "class-validator";
+import { IsIn, IsOptional, IsString, IsUUID } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 const PAIEMENT_MODES = ["virement", "cheque", "especes", "caf"] as const;
@@ -15,7 +16,9 @@ export class CreateVersementDto {
   @IsIn(PAIEMENT_MODES)
   mode!: (typeof PAIEMENT_MODES)[number];
 
-  @IsDateString()
+  // Date qui existe (décision 4 du 2026-12-14) ; jamais après la date du
+  // jour à Paris : contrôlé par VersementsService (refus 400).
+  @DateValide(messageDateInvalide("date du versement"))
   dateVersement!: string;
 
   // Renseigné uniquement lors d'une confirmation de rapprochement CSV : le

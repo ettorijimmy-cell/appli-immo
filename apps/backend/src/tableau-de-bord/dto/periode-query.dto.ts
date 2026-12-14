@@ -1,9 +1,9 @@
-import { IsDateString } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 export class PeriodeQueryDto {
-  @IsDateString()
+  @DateValide(messageDateInvalide("début de la période"))
   debut!: string;
 
-  @IsDateString()
+  @DateValide(messageDateInvalide("fin de la période"))
   fin!: string;
 }

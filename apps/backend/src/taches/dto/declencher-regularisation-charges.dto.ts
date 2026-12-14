@@ -1,4 +1,5 @@
-import { IsDateString, Matches } from "class-validator";
+import { Matches } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 // Bornes explicites, jamais calculées implicitement depuis la date du jour
 // (décision actée avec l'utilisateur, Module Régularisation des charges,
@@ -12,11 +13,11 @@ const DATE_AAAA_MM_JJ = /^\d{4}-\d{2}-\d{2}$/;
 const MESSAGE_DATE_AAAA_MM_JJ = "La date doit être au format AAAA-MM-JJ.";
 
 export class DeclencherRegularisationChargesDto {
-  @IsDateString()
+  @DateValide(messageDateInvalide("début de la période"))
   @Matches(DATE_AAAA_MM_JJ, { message: MESSAGE_DATE_AAAA_MM_JJ })
   periodeDebut!: string;
 
-  @IsDateString()
+  @DateValide(messageDateInvalide("fin de la période"))
   @Matches(DATE_AAAA_MM_JJ, { message: MESSAGE_DATE_AAAA_MM_JJ })
   periodeFin!: string;
 }

@@ -1,4 +1,5 @@
-import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 const BAIL_TYPES = ["vide", "meuble"] as const;
@@ -14,15 +15,15 @@ export class UpdateBailDto {
   typeBail?: (typeof BAIL_TYPES)[number];
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de début du bail"))
   dateDebut?: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de fin du bail"))
   dateFin?: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de signature du bail"))
   dateSignature?: string;
 
   // Mêmes bornes qu'à la création (petites suites, décision 3).

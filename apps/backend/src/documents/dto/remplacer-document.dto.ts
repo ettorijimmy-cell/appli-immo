@@ -1,5 +1,6 @@
 import { Transform } from "class-transformer";
-import { IsDateString, IsIn, IsInt, IsOptional, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, Min } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import {
   DOCUMENT_CATEGORIES,
   DOCUMENT_ETAT_DES_LIEUX_PIECE_TYPES,
@@ -16,7 +17,7 @@ export class RemplacerDocumentDto {
   categorie!: DocumentCategorie;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'expiration"))
   dateExpiration?: string;
 
   @IsOptional()

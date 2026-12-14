@@ -1,5 +1,11 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { calculerMontantRecuTotal, calculerStatutPaiement, centimesVersMontant, montantEnCentimes } from "core";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  calculerMontantRecuTotal,
+  calculerStatutPaiement,
+  centimesVersMontant,
+  montantEnCentimes,
+  refusDateVersementFuture
+} from "core";
 import {
   appartements,
   baux,
@@ -11,6 +17,7 @@ import {
   type Database
 } from "db";
 import { and, eq, isNull } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver } from "../common/fiche-archivee";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -90,6 +97,12 @@ export class VersementsService {
     // écriture — confirmation d'un rapprochement CSV comprise (même route).
     if (ligne.paiement.archivedAt) {
       throw new ConflictException(MESSAGE_ECHEANCE_ARCHIVEE);
+    }
+    // Versement daté après la date du jour à Paris : refus (400), décision
+    // 4 du 2026-12-14 — saisie manuelle et rapprochement CSV (même route).
+    const refusDate = refusDateVersementFuture(dto.dateVersement, dateDuJourParis());
+    if (refusDate) {
+      throw new BadRequestException(refusDate);
     }
 
     return this.db.transaction(async (tx) => {

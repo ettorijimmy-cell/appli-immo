@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsUUID, Min } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 const EQUIPEMENT_TYPES = ["chaudiere", "ballon_eau_chaude", "autre"] as const;
 
@@ -10,7 +11,7 @@ export class CreateEquipementDto {
   type!: (typeof EQUIPEMENT_TYPES)[number];
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date du dernier entretien"))
   dateDernierEntretien?: string;
 
   // Pas de valeur par défaut par type : tant qu'absent, l'alerte

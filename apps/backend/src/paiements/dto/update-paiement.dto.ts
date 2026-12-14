@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsOptional } from "class-validator";
+import { IsIn, IsOptional } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 const PAIEMENT_TYPES = ["loyer", "charges", "depot_garantie"] as const;
@@ -21,6 +22,6 @@ export class UpdatePaiementDto {
   montant?: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'échéance"))
   dateEcheance?: string;
 }

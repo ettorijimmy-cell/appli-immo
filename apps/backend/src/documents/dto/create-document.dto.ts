@@ -1,5 +1,6 @@
 import { Transform } from "class-transformer";
-import { IsDateString, IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsUUID, Matches, Min } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 export const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -118,7 +119,7 @@ export class CreateDocumentDto {
   categorie!: DocumentCategorie;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'expiration"))
   dateExpiration?: string;
 
   // Uniquement significatif quand entiteType = 'etat_des_lieux' — vérifié

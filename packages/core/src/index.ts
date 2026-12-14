@@ -14,6 +14,7 @@ export * from "./baux/restitution-depot-entrees";
 export * from "./baux/regularisation-sortie";
 export * from "./baux/libelle-statut-bail";
 export * from "./paiements/montant";
+export * from "./paiements/date-versement";
 export * from "./paiements/verifier-montant-saisi";
 export * from "./paiements/calculer-statut-paiement";
 export * from "./paiements/parser-releve-csv";

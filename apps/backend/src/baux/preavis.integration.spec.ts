@@ -39,6 +39,7 @@ import { ScisService } from "../scis/scis.service";
 import { TableauDeBordModule } from "../tableau-de-bord/tableau-de-bord.module";
 import { TableauDeBordService } from "../tableau-de-bord/tableau-de-bord.service";
 import { createTransactionalTestHooks } from "../test-utils/transactional-test";
+import { aLaDateDuVersement } from "../test-utils/versement-a-sa-date";
 import { UsersModule } from "../users/users.module";
 import { VersementsModule } from "../versements/versements.module";
 import { VersementsService } from "../versements/versements.service";
@@ -125,7 +126,9 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
   }
 
   async function verser(paiementId: string, montant: string, dateVersement: string) {
-    return dansMonOrganisation(() => versementsService.ajouter({ paiementId, montant, mode: "virement", dateVersement }));
+    return aLaDateDuVersement(dateVersement, () =>
+      dansMonOrganisation(() => versementsService.ajouter({ paiementId, montant, mode: "virement", dateVersement }))
+    );
   }
 
   async function lireBail(bailId: string) {

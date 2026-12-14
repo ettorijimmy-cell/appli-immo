@@ -590,6 +590,8 @@ function NewVersementForm({
           id="versement-date"
           type="date"
           value={dateVersement}
+          // Le serveur refuse un versement daté après aujourd'hui (Paris).
+          max={aujourdHuiParis()}
           onChange={(e) => setDateVersement(e.target.value)}
           className="rounded-md border border-slate-300 px-2 py-1 text-sm"
         />

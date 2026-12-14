@@ -65,6 +65,20 @@ describe("parserReleveCsv", () => {
     expect(() => parserReleveCsv(csv)).toThrow(/date invalide/i);
   });
 
+  // Décision 4 du 2026-12-14 : une date qui n'existe pas est refusée.
+  it.each(["30/02/2026", "31/04/2026", "29/02/2027", "2026-02-30", "00/01/2026", "15/13/2026"])(
+    "rejette la date impossible %s",
+    (date) => {
+      const csv = `Date,Montant,Libelle\n${date},850.00,A\n`;
+      expect(() => parserReleveCsv(csv)).toThrow(`Date invalide dans le CSV : "${date}"`);
+    }
+  );
+
+  it("accepte le 29 février d'une année bissextile, dans les deux formats", () => {
+    const csv = "Date,Montant,Libelle\n29/02/2028,850.00,A\n2028-02-29,850.00,B\n";
+    expect(parserReleveCsv(csv).map((ligne) => ligne.date)).toEqual(["2028-02-29", "2028-02-29"]);
+  });
+
   it("rejette un en-tête ambigu plutôt que de deviner (deux colonnes candidates pour le même champ)", () => {
     // "Libelle" et "Reference" correspondent tous deux aux candidats du
     // champ libellé — prendre la première trouvée serait exactement le

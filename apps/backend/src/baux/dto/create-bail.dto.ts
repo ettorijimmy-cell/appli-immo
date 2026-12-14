@@ -1,4 +1,5 @@
-import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 const BAIL_TYPES = ["vide", "meuble"] as const;
@@ -10,18 +11,18 @@ export class CreateBailDto {
   @IsIn(BAIL_TYPES)
   typeBail!: (typeof BAIL_TYPES)[number];
 
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de début du bail"))
   dateDebut!: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de fin du bail"))
   dateFin?: string;
 
   // Référence pour le régime de clause résolutoire et la mention "Fait
   // à..., le" du document généré — repli sur dateDebut si absente
   // (docs/data-dictionary.md).
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de signature du bail"))
   dateSignature?: string;
 
   // Si absent, pré-rempli depuis appartements.loyer_reference

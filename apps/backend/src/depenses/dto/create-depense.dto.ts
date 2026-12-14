@@ -1,12 +1,5 @@
-import {
-  IsBoolean,
-  IsDateString,
-  IsIn,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MinLength
-} from "class-validator";
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 import { DEPENSE_CATEGORIES, type DepenseCategorie } from "../depense-categories";
 
@@ -28,7 +21,7 @@ export class CreateDepenseDto {
   @MontantSaisi("montant de la dépense", "strictement_positif")
   montant!: string;
 
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de la dépense"))
   dateDepense!: string;
 
   @IsString()

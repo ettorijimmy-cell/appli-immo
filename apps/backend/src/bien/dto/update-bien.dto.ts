@@ -1,13 +1,5 @@
-import {
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  MinLength
-} from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, Max, Min, MinLength } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi, PLAFOND_VALEUR_ACQUISITION_CENTIMES } from "../../common/montant-saisi.decorator";
 
 const TYPES_HABITAT = ["collectif", "individuel"] as const;
@@ -45,7 +37,7 @@ export class UpdateBienDto {
   anneeConstruction?: number;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'acquisition"))
   dateAcquisition?: string;
 
   // Mêmes bornes qu'à la création (petites suites, décision 3).

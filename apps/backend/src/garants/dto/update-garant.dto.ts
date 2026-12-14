@@ -1,4 +1,5 @@
-import { IsDateString, IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
+import { IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { GARANT_TYPES_SAISISSABLES, MESSAGE_TYPE_GARANTIE_REFUSE, type GarantTypeSaisissable } from "./create-garant.dto";
 
 export class UpdateGarantDto {
@@ -61,7 +62,7 @@ export class UpdateGarantDto {
   // schéma garants.ts qui ne visait que l'absence de ressaisie automatique,
   // jamais une interdiction de correction manuelle.
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date de naissance"))
   dateNaissance?: string | null;
 
   @IsOptional()

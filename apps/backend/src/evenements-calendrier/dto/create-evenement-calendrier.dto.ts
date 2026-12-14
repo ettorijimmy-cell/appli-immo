@@ -1,4 +1,5 @@
-import { IsDateString, IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { IsIn, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 
 export const EVENEMENT_TYPES = [
   "intervention_artisan",
@@ -25,11 +26,11 @@ export class CreateEvenementCalendrierDto {
   @MinLength(1)
   titre!: string;
 
-  @IsDateString()
+  @DateValide(messageDateInvalide("début de l'événement"), { horodatage: true })
   dateDebut!: string;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("fin de l'événement"), { horodatage: true })
   dateFin?: string;
 
   @IsOptional()

@@ -1,14 +1,5 @@
-import {
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Max,
-  Min,
-  MinLength
-} from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min, MinLength } from "class-validator";
+import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi, PLAFOND_VALEUR_ACQUISITION_CENTIMES } from "../../common/montant-saisi.decorator";
 
 const BIEN_TYPES = [
@@ -73,7 +64,7 @@ export class CreateBienDto {
   anneeConstruction?: number;
 
   @IsOptional()
-  @IsDateString()
+  @DateValide(messageDateInvalide("date d'acquisition"))
   dateAcquisition?: string;
 
   // Bornes des montants (petites suites, décision 3) : >= 0. Plafond de
