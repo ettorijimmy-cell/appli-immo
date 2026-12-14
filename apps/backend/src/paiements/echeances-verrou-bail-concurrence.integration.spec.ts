@@ -365,6 +365,71 @@ describe.skipIf(!SERVEUR_JETABLE)(
       }
     });
 
+    // Remboursement sans échéance liée (décision 3 du 2026-12-14, défaut D3
+    // de l'audit) : plafond au niveau du bail, recalculé sous le verrou du
+    // bail. Même essai répété que ci-dessus : 100 € reçus sur le bail.
+    it("deux remboursements simultanés sans échéance de 60 € sur 100 € reçus sur le bail : un seul réussit, à chaque essai", async () => {
+      for (let essai = 0; essai < 5; essai++) {
+        const { bailId } = await creerEcheance();
+        const creer = () =>
+          avecContexte(() =>
+            moduleRef.get(RemboursementsService).create({
+              bailId,
+              type: "trop_percu",
+              montantOrigine: "60.00",
+              montantRembourse: "60.00",
+              dateRemboursement: "2026-03-01",
+              mode: "virement"
+            })
+          );
+        const resultats = await Promise.allSettled([creer(), creer()]);
+        const refus = resultats.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+        expect(resultats.filter((r) => r.status === "fulfilled"), `essai ${essai}`).toHaveLength(1);
+        expect(refus, `essai ${essai}`).toHaveLength(1);
+        expect((refus[0]!.reason as Error).message, `essai ${essai}`).toBe(
+          "Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail (reçu : 100,00 € ; déjà remboursé : 60,00 €)."
+        );
+        expect(
+          await db.select().from(remboursements).where(eq(remboursements.bailId, bailId)),
+          `essai ${essai}`
+        ).toHaveLength(1);
+      }
+    });
+
+    it("remboursement sans échéance : attend le verrou du bail, puis voit le remboursement créé pendant ce verrou", async () => {
+      const { bailId } = await creerEcheance();
+      const { aAttendu, issue } = await sousLeVerrouDuBail(
+        bailId,
+        () =>
+          avecContexte(() =>
+            moduleRef.get(RemboursementsService).create({
+              bailId,
+              type: "trop_percu",
+              montantOrigine: "60.00",
+              montantRembourse: "60.00",
+              dateRemboursement: "2026-03-01",
+              mode: "virement"
+            })
+          ),
+        async (tx) => {
+          await tx.insert(remboursements).values({
+            id: randomUUID(),
+            bailId,
+            type: "trop_percu",
+            montantOrigine: "50.00",
+            montantRembourse: "50.00",
+            dateRemboursement: "2026-03-01",
+            mode: "virement"
+          });
+        }
+      );
+      expect(aAttendu).toBe(true);
+      expect(messageDe(issue)).toBe(
+        "Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail (reçu : 100,00 € ; déjà remboursé : 50,00 €)."
+      );
+      expect(await db.select().from(remboursements).where(eq(remboursements.bailId, bailId))).toHaveLength(1);
+    });
+
     // Annulation d'un versement (revue du commit 3b, point 3) : pendant
     // qu'une autre écriture tient le bail (ici, le montant de l'échéance
     // passe de 700 € à 100 €, comme un prorata de résiliation), l'annulation

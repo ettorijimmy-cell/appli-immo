@@ -350,6 +350,23 @@ describe("Échéances archivées : aucune écriture financière (intégration Po
     // dépôt de garantie d'un bail archivé doit pouvoir être restitué.
     it("bail archivé : remboursement accepté (non-régression)", async () => {
       const bailId = await enA(() => creerBailBrouillon());
+      // 700 € reçus sur le bail avant son archivage : un remboursement sans
+      // échéance liée est plafonné au total reçu sur le bail (décision 3 du
+      // 2026-12-14).
+      await enA(async () => {
+        const depot = await paiementsService.create({
+          bailId,
+          type: "depot_garantie",
+          montant: "700.00",
+          dateEcheance: "2026-01-01"
+        });
+        await versementsService.ajouter({
+          paiementId: depot.id,
+          montant: "700.00",
+          mode: "virement",
+          dateVersement: "2026-01-01"
+        });
+      });
       await enA(() => bauxService.archive(bailId));
       const [bail] = await db.select().from(baux).where(eq(baux.id, bailId));
       expect(bail?.archivedAt).not.toBeNull();

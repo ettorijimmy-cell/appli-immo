@@ -143,6 +143,10 @@ export class RemboursementsService {
       // Contrôle anticipé (avant l'écriture de la pièce jointe), refait sous
       // le verrou du bail au moment de l'insertion (plus bas).
       await this.verifierPlafondRemboursement(this.db, dto.paiementId, dto.montantRembourse);
+    } else {
+      // Sans échéance liée (décision 3 du 2026-12-14) : plafond au niveau
+      // du bail. Contrôle anticipé, refait sous le verrou du bail.
+      await this.verifierPlafondRemboursementBail(this.db, dto.bailId, dto.montantRembourse);
     }
 
     // Motif de retenue + pièce jointe (docs/backlog.md, motif de retenue
@@ -210,6 +214,11 @@ export class RemboursementsService {
         // dépassaient ensemble le montant reçu. Sérialisées par le verrou,
         // la seconde voit le remboursement de la première.
         await this.verifierPlafondRemboursement(tx, dto.paiementId, dto.montantRembourse);
+      } else {
+        // Même raison que ci-dessus : deux remboursements sans échéance
+        // créés en même temps sur le même bail sont sérialisés par le
+        // verrou ; le second voit le premier.
+        await this.verifierPlafondRemboursementBail(tx, dto.bailId, dto.montantRembourse);
       }
       await this.verifierRetenueProvision(tx, dto);
 
@@ -265,6 +274,41 @@ export class RemboursementsService {
     if (centimesDejaRembourses + montantEnCentimes(montantRembourse) > montantEnCentimes(montantRecu)) {
       throw new ConflictException(
         "Le total des remboursements ne peut pas dépasser le montant réellement reçu sur ce paiement."
+      );
+    }
+  }
+
+  // Plafond d'un remboursement saisi sans échéance liée (décision 3 de
+  // Jimmy, 2026-12-14, défaut D3 de l'audit) : total reçu sur le bail
+  // (versements actifs de toutes ses échéances, dépôt de garantie compris)
+  // moins le total déjà remboursé sur le bail (remboursements actifs, avec
+  // ou sans échéance liée). Rejet strict (409), comme le plafond par
+  // échéance. La restitution du dépôt depuis le desktop porte toujours son
+  // échéance : elle garde le plafond par échéance ci-dessus.
+  private async verifierPlafondRemboursementBail(
+    executeur: Pick<Database, "select">,
+    bailId: string,
+    montantRembourse: string
+  ): Promise<void> {
+    const versementsActifs = await executeur
+      .select({ montant: versements.montant, archivedAt: versements.archivedAt })
+      .from(versements)
+      .innerJoin(paiements, eq(paiements.id, versements.paiementId))
+      .where(and(eq(paiements.bailId, bailId), isNull(versements.archivedAt)));
+    const centimesRecus = montantEnCentimes(calculerMontantRecuTotal(versementsActifs));
+
+    const remboursementsActifs = await executeur
+      .select({ montantRembourse: remboursements.montantRembourse })
+      .from(remboursements)
+      .where(and(eq(remboursements.bailId, bailId), isNull(remboursements.archivedAt)));
+    const centimesDejaRembourses = remboursementsActifs.reduce(
+      (total, r) => total + montantEnCentimes(r.montantRembourse),
+      0
+    );
+
+    if (centimesDejaRembourses + montantEnCentimes(montantRembourse) > centimesRecus) {
+      throw new ConflictException(
+        `Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail (reçu : ${formaterMontantChiffres(centimesRecus)} € ; déjà remboursé : ${formaterMontantChiffres(centimesDejaRembourses)} €).`
       );
     }
   }

@@ -434,17 +434,23 @@ describe("Fiches archivées : archiver deux fois, modifier une fiche archivée (
     {
       nom: "remboursement",
       table: remboursements,
-      creer: async () =>
-        (
+      creer: async () => {
+        // 100 € reçus sur le bail : un remboursement sans échéance liée est
+        // plafonné au total reçu sur le bail (décision 3 du 2026-12-14).
+        const bailId = await creerBailBrouillon();
+        const paiement = await paiementsService.create({ bailId, type: "loyer", montant: "700.00", dateEcheance: "2026-02-05" });
+        await versementsService.ajouter({ paiementId: paiement.id, montant: "100.00", mode: "virement", dateVersement: "2026-02-05" });
+        return (
           await remboursementsService.create({
-            bailId: await creerBailBrouillon(),
+            bailId,
             type: "trop_percu",
             montantOrigine: "50.00",
             montantRembourse: "50.00",
             dateRemboursement: "2026-03-01",
             mode: "virement"
           })
-        ).id,
+        ).id;
+      },
       archiver: (id) => remboursementsService.archive(id)
     }
   ];

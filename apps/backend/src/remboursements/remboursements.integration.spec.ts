@@ -515,6 +515,20 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
       dateDebut: "2026-08-01",
       jourEcheance: 5
     });
+    // 1000 € reçus sur ce bail : un remboursement sans échéance liée est
+    // plafonné au total reçu sur le bail (décision 3 du 2026-12-14).
+    const autreDepot = await paiementsService.create({
+      bailId: autreBail.id,
+      type: "depot_garantie",
+      montant: "1000.00",
+      dateEcheance: "2026-08-01"
+    });
+    await versementsService.ajouter({
+      paiementId: autreDepot.id,
+      montant: "1000.00",
+      mode: "virement",
+      dateVersement: "2026-08-01"
+    });
     const remboursementOrgB = await remboursementsService.create({
       bailId: autreBail.id,
       type: "depot_garantie",
@@ -663,6 +677,81 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
         mode: "virement"
       });
       expect(remboursement.paiementId).toBe(depotGarantiePaiementId);
+    });
+  });
+
+  // Décision 3 du 2026-12-14 (défaut D3 de l'audit) : un remboursement
+  // saisi sans échéance liée est plafonné à « total reçu sur le bail −
+  // total déjà remboursé sur le bail » (actifs seulement). Ici, le bail a
+  // reçu 1000 € (dépôt de garantie, beforeEach).
+  describe("plafond d'un remboursement sans échéance liée", () => {
+    const MESSAGE_PLAFOND_BAIL = /^Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail/;
+
+    function sansEcheance(montantRembourse: string) {
+      return remboursementsService.create({
+        bailId,
+        type: "trop_percu",
+        montantOrigine: montantRembourse,
+        montantRembourse,
+        dateRemboursement: "2026-07-01",
+        mode: "virement"
+      });
+    }
+
+    async function remboursementsDuBail() {
+      return db.select({ id: remboursements.id }).from(remboursements).where(eq(remboursements.bailId, bailId));
+    }
+
+    it("refuse au-delà du total reçu sur le bail (409, montants dans le message), sans rien écrire", async () => {
+      const appel = sansEcheance("1000.01");
+      await expect(appel).rejects.toThrow(ConflictException);
+      await expect(appel).rejects.toThrow(
+        "Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail (reçu : 1 000,00 € ; déjà remboursé : 0,00 €)."
+      );
+      expect(await remboursementsDuBail()).toEqual([]);
+    });
+
+    it("accepte exactement le total reçu, puis refuse le moindre centime de plus", async () => {
+      await sansEcheance("1000.00");
+      await expect(sansEcheance("0.01")).rejects.toThrow(MESSAGE_PLAFOND_BAIL);
+      expect(await remboursementsDuBail()).toHaveLength(1);
+    });
+
+    it("compte les remboursements déjà liés à une échéance du même bail", async () => {
+      await remboursementsService.create({
+        bailId,
+        paiementId: depotGarantiePaiementId,
+        type: "depot_garantie",
+        montantOrigine: "1000.00",
+        montantRembourse: "1000.00",
+        dateRemboursement: "2026-07-15",
+        mode: "virement"
+      });
+      await expect(sansEcheance("0.01")).rejects.toThrow(
+        "(reçu : 1 000,00 € ; déjà remboursé : 1 000,00 €)"
+      );
+    });
+
+    it("compte les versements de toutes les échéances du bail, pas ceux d'un versement annulé", async () => {
+      const loyer = await paiementsService.create({ bailId, type: "loyer", montant: "500.00", dateEcheance: "2026-06-05" });
+      await versementsService.ajouter({ paiementId: loyer.id, montant: "500.00", mode: "virement", dateVersement: "2026-06-05" });
+      const annule = await versementsService.ajouter({
+        paiementId: loyer.id,
+        montant: "200.00",
+        mode: "virement",
+        dateVersement: "2026-06-06"
+      });
+      await versementsService.annuler(annule.id);
+      // Reçu : 1000 (dépôt) + 500 (loyer) ; le versement annulé de 200 € ne compte pas.
+      await sansEcheance("1500.00");
+      await expect(sansEcheance("0.01")).rejects.toThrow("(reçu : 1 500,00 € ; déjà remboursé : 1 500,00 €)");
+    });
+
+    it("un remboursement archivé ne compte plus dans le déjà remboursé", async () => {
+      const premier = await sansEcheance("1000.00");
+      await remboursementsService.archive(premier.id);
+      const second = await sansEcheance("1000.00");
+      expect(second.montantRembourse).toBe("1000.00");
     });
   });
 
