@@ -75,7 +75,10 @@ test("étapes en file, modifiées ailleurs entre-temps : rien ne part avant le c
   await boutonEtat(page, "TB").click();
   await suivant(page, "Séjour 2/8");
   await suivant(page, "Cuisine 3/8");
-  await expect(bandeau(page)).toHaveText(/2 étapes/);
+  // « en attente d'envoi » et non « 2 étapes » seul : ce dernier se lit
+  // aussi pendant un essai d'envoi en cours (« Envoi en cours… »), qui
+  // relirait le serveur AVANT la modification d'ailleurs (CI 245).
+  await expect(bandeau(page)).toHaveText(/en attente d'envoi : 2 étapes/);
 
   modifierAilleurs(backend, "entree");
   backend.coupure = false;

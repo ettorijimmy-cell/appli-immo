@@ -1,5 +1,5 @@
 import { formaterDateCourteFr, phaseSigneeNumeriquement, phasesDepuisEtatDesLieux } from "core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { getAppartement, getBail, getBien, type Appartement, type Bail } from "../api/patrimoine";
 import {
@@ -103,6 +103,7 @@ export function EtatDesLieuxPage(): React.JSX.Element {
   // Début de la lecture des données affichées : le brouillon ne les juge
   // pas pour une étape acceptée depuis (EtatDesLieuxStepper).
   const [lectureCommenceeLe, setLectureCommenceeLe] = useState<Date | undefined>(undefined);
+  const bienLu = useRef<{ bienId: string; libelle: string } | null>(null);
 
   const charger = useCallback(async () => {
     if (!bailId) {
@@ -111,14 +112,22 @@ export function EtatDesLieuxPage(): React.JSX.Element {
     const debutLecture = debutDeLecture();
     const bailData = await getBail(bailId);
     const appartementData = await getAppartement(bailData.appartementId);
+    // Nom du bien : seulement pour la liste sans réseau (copie locale), lu
+    // une fois par ouverture de la page (pas à chaque rechargement après un
+    // envoi) ; un échec n'empêche jamais d'ouvrir l'état des lieux.
+    const bienConnu = bienLu.current?.bienId === appartementData.bienId ? bienLu.current : null;
     const [edl, bienLibelle] = await Promise.all([
       getEtatDesLieuxParBail(bailId),
-      // Seulement pour la liste sans réseau (copie locale) : un échec
-      // n'empêche jamais d'ouvrir l'état des lieux.
-      getBien(appartementData.bienId).then(
-        (bien) => bien.nom ?? bien.adresse,
-        () => null
-      )
+      bienConnu
+        ? Promise.resolve(bienConnu.libelle)
+        : getBien(appartementData.bienId).then(
+            (bien) => {
+              const libelle = bien.nom ?? bien.adresse;
+              bienLu.current = { bienId: appartementData.bienId, libelle };
+              return libelle;
+            },
+            () => null
+          )
     ]);
     const catalogueData = edl && bailData.typeBail === "meuble" ? await getCatalogueInventaire() : null;
     setBail(bailData);
