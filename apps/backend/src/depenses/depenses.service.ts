@@ -9,6 +9,7 @@ import {
 } from "core";
 import { appartements, bien, depense, mettreAJourAvecAudit, type Database } from "db";
 import { and, eq, gte, isNull, lte, ne } from "drizzle-orm";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { OrganisationResolutionService } from "../organisation-resolution/organisation-resolution.service";
@@ -283,7 +284,7 @@ export class DepensesService {
       const depenseSource = await this.chargerDepenseSourceRepartissable(tx, depenseId, user.organisationId, true);
       const { cle, parts } = await this.calculerRepartition(tx, depenseSource);
 
-      const dateOperation = new Date().toISOString().slice(0, 10);
+      const dateOperation = dateDuJourParis();
       const enfants = [];
       for (const part of parts) {
         const [enfant] = await tx

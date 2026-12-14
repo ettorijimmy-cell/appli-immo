@@ -3,6 +3,7 @@ import { creerRattachementProprietaire } from "core";
 import { appartements, baux, bien, organisationSci, scis, type Database } from "db";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { messageBauxActifsSci, messageBiensNonArchives } from "../common/refus-archivage-parent";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { UsersService } from "../users/users.service";
@@ -51,7 +52,7 @@ export class ScisService {
       const rattachement = creerRattachementProprietaire({
         organisationId: user.organisationId,
         sciId: sci.id,
-        dateDebut: new Date().toISOString().slice(0, 10)
+        dateDebut: dateDuJourParis()
       });
 
       await tx.insert(organisationSci).values(rattachement);

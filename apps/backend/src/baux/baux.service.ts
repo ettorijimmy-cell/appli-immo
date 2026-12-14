@@ -790,7 +790,7 @@ export class BauxService {
       // Posée ici, jamais modifiée ensuite (pas dans UpdateBailDto) — trace
       // historique du moment administratif de l'activation, mais n'entre
       // plus dans aucun calcul financier (docs/data-dictionary.md).
-      const dateActivation = new Date().toISOString().slice(0, 10);
+      const dateActivation = dateDuJourParis();
       // La pré-vérification bauxConcurrents ci-dessus couvre le cas normal
       // (séquentiel), mais ne protège pas contre une vraie course entre deux
       // appels concurrents à activer() qui passeraient tous les deux la

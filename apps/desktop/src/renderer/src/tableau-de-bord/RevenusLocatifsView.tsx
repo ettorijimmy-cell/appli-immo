@@ -1,10 +1,13 @@
+import { formaterDateIso } from "core";
 import type { RevenusLocatifs } from "./api";
 
-export function moisParDefaut(): { debut: string; fin: string } {
-  const maintenant = new Date();
+// Six derniers mois, mois en cours compris. Dates formées dans le fuseau
+// du poste : `toISOString()` donnait la date UTC d'un minuit local, soit
+// la veille à Paris (premier du mois devenu dernier jour du mois d'avant).
+export function moisParDefaut(maintenant: Date = new Date()): { debut: string; fin: string } {
   const fin = new Date(maintenant.getFullYear(), maintenant.getMonth() + 1, 0);
   const debut = new Date(maintenant.getFullYear(), maintenant.getMonth() - 5, 1);
-  const formater = (d: Date) => d.toISOString().slice(0, 10);
+  const formater = (d: Date) => formaterDateIso(d.getFullYear(), d.getMonth() + 1, d.getDate());
   return { debut: formater(debut), fin: formater(fin) };
 }
 

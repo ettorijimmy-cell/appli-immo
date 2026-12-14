@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dateDuJourParis } from "./date-paris";
 
 describe("dateDuJourParis", () => {
@@ -17,6 +17,18 @@ describe("dateDuJourParis", () => {
     const referenceUtc = new Date("2026-07-15T22:30:00Z");
     expect(referenceUtc.toISOString().slice(0, 10)).toBe("2026-07-15");
     expect(dateDuJourParis(referenceUtc)).toBe("2026-07-16");
+  });
+
+  it("sans argument, lit l'horloge : 23 h 30 UTC donne le lendemain (hiver et été)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-15T23:30:00Z"));
+      expect(dateDuJourParis()).toBe("2026-01-16");
+      vi.setSystemTime(new Date("2026-07-15T23:30:00Z"));
+      expect(dateDuJourParis()).toBe("2026-07-16");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renvoie la même date que UTC en pleine journée (aucun décalage de jour possible)", () => {

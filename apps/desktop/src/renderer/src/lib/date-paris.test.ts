@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { aujourdHuiParis } from "./date-paris";
 
 describe("aujourdHuiParis", () => {
@@ -13,5 +13,19 @@ describe("aujourdHuiParis", () => {
 
   it("été (UTC+2)", () => {
     expect(aujourdHuiParis(new Date("2026-07-14T22:30:00Z"))).toBe("2026-07-15");
+  });
+
+  // Défaut T9 : date par défaut des formulaires de versement et de
+  // remboursement. Horloge fixée à 23 h 30 UTC, déjà le lendemain à Paris.
+  it("sans argument, lit l'horloge : 23 h 30 UTC donne le lendemain (hiver et été)", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-15T23:30:00Z"));
+      expect(aujourdHuiParis()).toBe("2026-01-16");
+      vi.setSystemTime(new Date("2026-07-15T23:30:00Z"));
+      expect(aujourdHuiParis()).toBe("2026-07-16");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

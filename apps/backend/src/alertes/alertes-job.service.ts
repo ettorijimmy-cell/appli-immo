@@ -72,7 +72,7 @@ export class AlertesJobService {
 
   @Cron(CronExpression.EVERY_DAY_AT_1AM)
   async executerJobQuotidien(): Promise<void> {
-    const dateReference = new Date().toISOString().slice(0, 10);
+    const dateReference = dateDuJourParis();
     await this.genererEcheancesRecurrentes(dateReference);
     await this.genererAlertes(dateReference);
     this.logger.log(`Job alertes/échéances exécuté pour ${dateReference}`);
@@ -383,7 +383,7 @@ export class AlertesJobService {
       // dateChangementStatut est un timestamptz — converti en date ISO
       // (YYYY-MM-DD) avant d'entrer dans packages/core, qui ne manipule
       // jamais de Date native ni de fuseau horaire (CLAUDE.md).
-      const dateChangementStatutIso = ligne.dateChangementStatut.toISOString().slice(0, 10);
+      const dateChangementStatutIso = dateDuJourParis(ligne.dateChangementStatut);
       const condition =
         nonArchive && calculerAlerteSinistreStagnation(ligne.statut, dateChangementStatutIso, seuil, dateReference);
 

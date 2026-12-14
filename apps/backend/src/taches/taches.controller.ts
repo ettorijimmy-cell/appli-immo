@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { dateDuJourParis } from "../common/date-paris";
 import { AppliquerRevisionDto } from "./dto/appliquer-revision.dto";
 import { TachesJobService } from "./taches-job.service";
 import { TachesService, type FindAllTachesFiltres } from "./taches.service";
@@ -37,7 +38,7 @@ export class TachesController {
   @Post("executer-job")
   async executerJob() {
     await this.tachesJobService.genererTachesDepuisAlertes();
-    const dateReference = new Date().toISOString().slice(0, 10);
+    const dateReference = dateDuJourParis();
     await this.tachesJobService.genererTachesRevisionLoyer(dateReference);
     // Manquait depuis l'Étape 4 (quittance mensuelle, 2026-08-31) — ce
     // déclenchement manuel doit exécuter exactement le même code que le

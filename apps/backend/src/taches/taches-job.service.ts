@@ -108,7 +108,7 @@ export class TachesJobService {
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async executerJobQuotidien(): Promise<void> {
-    const dateReference = new Date().toISOString().slice(0, 10);
+    const dateReference = dateDuJourParis();
     const nombreCreeesAlertes = await this.genererTachesDepuisAlertes();
     const nombreCreeesRevision = await this.genererTachesRevisionLoyer(dateReference);
     const nombreCreeesQuittance = await this.genererTachesQuittanceMensuelle();

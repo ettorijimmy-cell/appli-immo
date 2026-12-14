@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { dateDuJourParis } from "../common/date-paris";
 import { AlertesConfigService, TYPES_AVEC_SEUIL_CONFIGURABLE, type AlerteType } from "./alertes-config.service";
 import { AlertesJobService } from "./alertes-job.service";
 import { AlertesService, type FindAllAlertesFiltres } from "./alertes.service";
@@ -29,7 +30,7 @@ export class AlertesController {
   // planifiée (1h du matin).
   @Post("executer-job")
   async executerJob() {
-    const dateReference = new Date().toISOString().slice(0, 10);
+    const dateReference = dateDuJourParis();
     await this.alertesJobService.genererEcheancesRecurrentes(dateReference);
     await this.alertesJobService.genererAlertes(dateReference);
     return this.alertesService.findAll({});

@@ -2,6 +2,7 @@ import { calculerMontantRecuTotal } from "core";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { texteAnnulationVersement, texteArchivagePaiement } from "../lib/textes-confirmation";
 import { listBaux, type Bail } from "../locataires/api";
@@ -545,7 +546,7 @@ function NewVersementForm({
 }): React.JSX.Element {
   const [montant, setMontant] = useState(paiement.montant);
   const [mode, setMode] = useState<PaiementMode>("virement");
-  const [dateVersement, setDateVersement] = useState(new Date().toISOString().slice(0, 10));
+  const [dateVersement, setDateVersement] = useState(() => aujourdHuiParis());
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 

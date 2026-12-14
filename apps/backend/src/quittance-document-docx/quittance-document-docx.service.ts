@@ -19,6 +19,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import PizZip from "pizzip";
 import { AuditService } from "../audit/audit.service";
 import { BienService } from "../bien/bien.service";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 
@@ -163,7 +164,7 @@ export class QuittanceDocumentDocxService {
       "Montant total": montantTotal,
       "Date de paiement": dateReglement!,
       "Ville emission": donneesCompletude.villeEmission!,
-      "Date d'emission": new Date().toISOString().slice(0, 10)
+      "Date d'emission": dateDuJourParis()
     };
 
     const buffer = this.rendreDocument(donneesBalises);

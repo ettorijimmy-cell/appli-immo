@@ -55,6 +55,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-
 import PizZip from "pizzip";
 import { AuditService } from "../audit/audit.service";
 import { BienService } from "../bien/bien.service";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import type { GenererDocumentBailDocxDto } from "./dto/generer-document-bail-docx.dto";
@@ -213,9 +214,9 @@ export class BailDocumentDocxService {
       .from(indicesIrl)
       .orderBy(desc(indicesIrl.annee), desc(indicesIrl.trimestre))
       .limit(1);
-    const aujourdhui = new Date().toISOString().slice(0, 10);
+    const aujourdhui = dateDuJourParis();
     const irlIndisponible =
-      !derniereValeurIrl || irlEstPerime(derniereValeurIrl.dateRecuperation.toISOString().slice(0, 10), aujourdhui);
+      !derniereValeurIrl || irlEstPerime(dateDuJourParis(derniereValeurIrl.dateRecuperation), aujourdhui);
     return { derniereValeurIrl: derniereValeurIrl ?? null, irlIndisponible };
   }
 
@@ -318,7 +319,7 @@ export class BailDocumentDocxService {
           eq(documents.categorie, "contrat_cautionnement_visale")
         )
       );
-    const aujourdhui = new Date().toISOString().slice(0, 10);
+    const aujourdhui = dateDuJourParis();
     const garantsCouverts = new Set(
       contrats
         .filter((c) => calculerStatutDocument(c.dateExpiration, c.archivedAt !== null, aujourdhui) === "valide")

@@ -19,6 +19,7 @@ import {
 import { and, eq, ilike, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { AuditService } from "../audit/audit.service";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { resoudrePhaseEtatDesLieuxCourante } from "../etats-des-lieux-signature/resoudre-phase-etat-des-lieux";
@@ -549,7 +550,7 @@ export class DocumentsService {
   // spread laisserait passer silencieusement tout futur champ interne
   // ajouté à la table, sans qu'on ait à y repenser ici.
   private versDto(document: DocumentRow) {
-    const dateReference = new Date().toISOString().slice(0, 10);
+    const dateReference = dateDuJourParis();
     return {
       id: document.id,
       createdAt: document.createdAt,

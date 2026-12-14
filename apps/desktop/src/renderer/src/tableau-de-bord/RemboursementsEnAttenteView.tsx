@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { chargerContexteBail, creerCachesContexteBail } from "../finances/contexte-bail";
 import { createRemboursement, type PaiementMode } from "../finances/api";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { getRemboursementsEnAttente, type RemboursementEnAttente } from "./api";
 
@@ -86,7 +87,7 @@ function RemboursementForm({
   onCancel: () => void;
 }): React.JSX.Element {
   const [montantRembourse, setMontantRembourse] = useState(remboursement.montant);
-  const [dateRemboursement, setDateRemboursement] = useState(new Date().toISOString().slice(0, 10));
+  const [dateRemboursement, setDateRemboursement] = useState(() => aujourdHuiParis());
   const [mode, setMode] = useState<PaiementMode>("virement");
   const [commentaire, setCommentaire] = useState("");
   const [error, setError] = useState<string | null>(null);

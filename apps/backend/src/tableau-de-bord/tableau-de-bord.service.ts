@@ -55,7 +55,7 @@ export type LignePreavisARegulariser = {
 } & PreavisARegulariser;
 
 function dateDuJour(): string {
-  return new Date().toISOString().slice(0, 10);
+  return dateDuJourParis();
 }
 
 // Mêmes 4 catégories que la détection de présence en annexe du bail
@@ -998,7 +998,7 @@ export class TableauDeBordService {
     // accepte naturellement une contribution de 0 €, une moyenne divisée par
     // un effectif non. Voir docs/data-dictionary.md, section Tableau de bord.
     function estArchiveAvantPeriode(archivedAt: Date | null): boolean {
-      return archivedAt !== null && archivedAt.toISOString().slice(0, 10) < periodeDebut;
+      return archivedAt !== null && dateDuJourParis(archivedAt) < periodeDebut;
     }
 
     return tousLesScis.map((sci) => {

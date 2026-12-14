@@ -1636,7 +1636,7 @@ function NewRemboursementTropPercuForm({
   onCancel: () => void;
 }): React.JSX.Element {
   const [montantRembourse, setMontantRembourse] = useState(enAttente.montant);
-  const [dateRemboursement, setDateRemboursement] = useState(new Date().toISOString().slice(0, 10));
+  const [dateRemboursement, setDateRemboursement] = useState(() => aujourdHuiParis());
   const [mode, setMode] = useState<PaiementMode>("virement");
   const [commentaire, setCommentaire] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -1767,7 +1767,7 @@ function NewRemboursementDepotForm({
   onCancel: () => void;
 }): React.JSX.Element {
   const [montantRembourse, setMontantRembourse] = useState(suggestion);
-  const [dateRemboursement, setDateRemboursement] = useState(new Date().toISOString().slice(0, 10));
+  const [dateRemboursement, setDateRemboursement] = useState(() => aujourdHuiParis());
   const [mode, setMode] = useState<PaiementMode>("virement");
   const [commentaire, setCommentaire] = useState("");
   const [motifRetenue, setMotifRetenue] = useState<RemboursementMotifRetenue | "">(motifInitial ?? "");
