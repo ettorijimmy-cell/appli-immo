@@ -726,7 +726,6 @@ export class BauxService {
       if (!appartement) {
         throw new NotFoundException("Appartement introuvable");
       }
-
       // Contrôle sur la vraie source de vérité (baux), pas seulement sur le
       // champ miroir appartements.statut : ce dernier reste modifiable à la
       // main (Module 2, ex. correction de saisie) et pourrait sinon être
@@ -751,6 +750,15 @@ export class BauxService {
       const verification = peutActiverBail(appartement.statut);
       if (!verification.ok) {
         throw new ConflictException(verification.raison);
+      }
+      // Appartement archivé : refus sur archived_at lui-même, après le
+      // contrôle du statut (dont le message reste celui d'un archivage
+      // normal, statut « archive ») — défaut D6 de l'audit du 2026-12-14 :
+      // une ligne ancienne archivée restée « vacant » serait sinon acceptée.
+      if (appartement.archivedAt) {
+        throw new ConflictException(
+          "Cet appartement est archivé : aucun bail ne peut y être activé tant qu'il n'est pas désarchivé."
+        );
       }
 
       // jour_echeance n'intervient jamais sur la première échéance (voir
@@ -1038,8 +1046,12 @@ export class BauxService {
         );
       }
 
+      // Appartement archivé (données anciennes : archivé en restant « loué »,
+      // défaut D6 de l'audit du 2026-12-14) : son statut n'est pas touché,
+      // la résiliation du bail se fait quand même. Condition dans l'UPDATE
+      // lui-même (archived_at IS NULL).
       const nouveauStatutAppartement = calculerStatutAppartementApresResiliation(appartement.statut);
-      await mettreAJourAvecAudit(
+      await mettreAJourFicheNonArchiveeAvecAudit(
         tx,
         appartements,
         bail.appartementId,

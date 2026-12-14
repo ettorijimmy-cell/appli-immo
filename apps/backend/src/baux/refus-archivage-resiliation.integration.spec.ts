@@ -401,4 +401,53 @@ describe("Refus des archivages et résiliations qui cassent des données (intég
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  // Défaut D6 de l'audit du 2026-12-14 : données anciennes, appartement
+  // archivé resté « loué » sous un bail actif. Cet état n'est atteignable
+  // par aucune route (l'archivage refuse un appartement à bail actif) : il
+  // est écrit directement dans la base de test.
+  describe("appartement archivé resté « loué » (données anciennes)", () => {
+    it("résiliation : le bail est résilié, l'appartement archivé n'est pas touché", async () => {
+      const { bailId } = await bailActifAvecLocataires(["Dupont"]);
+      const archivedAt = new Date("2026-09-01T10:00:00Z");
+      await db.update(appartements).set({ archivedAt }).where(eq(appartements.id, appartementId));
+      const [avant] = await db.select().from(appartements).where(eq(appartements.id, appartementId));
+      expect(avant).toMatchObject({ statut: "loue", archivedAt });
+
+      const resilie = await dansMonOrganisation(() => bauxService.resilier(bailId, { dateFin: "2026-10-31" }));
+
+      expect(resilie.statut).toBe("resilie");
+      const [apres] = await db.select().from(appartements).where(eq(appartements.id, appartementId));
+      expect(apres).toEqual(avant);
+    });
+
+    it("non archivé : la résiliation repasse toujours l'appartement « loué » à « vacant »", async () => {
+      const { bailId } = await bailActifAvecLocataires(["Dupont"]);
+
+      await dansMonOrganisation(() => bauxService.resilier(bailId, { dateFin: "2026-10-31" }));
+
+      const [apres] = await db.select().from(appartements).where(eq(appartements.id, appartementId));
+      expect(apres).toMatchObject({ statut: "vacant", archivedAt: null });
+    });
+
+    it("activation : refusée sur un appartement archivé resté « vacant », sans rien écrire", async () => {
+      const bail = await dansMonOrganisation(() =>
+        bauxService.create({ appartementId, typeBail: "vide", dateDebut: DATE_DEBUT, jourEcheance: 5, loyerMensuel: "700.00" })
+      );
+      const archivedAt = new Date("2026-09-01T10:00:00Z");
+      await db.update(appartements).set({ archivedAt }).where(eq(appartements.id, appartementId));
+      const [avant] = await db.select().from(appartements).where(eq(appartements.id, appartementId));
+      expect(avant).toMatchObject({ statut: "vacant", archivedAt });
+
+      const refus = dansMonOrganisation(() => bauxService.activer(bail.id));
+      await expect(refus).rejects.toThrow(ConflictException);
+      await expect(refus).rejects.toThrow(
+        "Cet appartement est archivé : aucun bail ne peut y être activé tant qu'il n'est pas désarchivé."
+      );
+      const [bailApres] = await db.select().from(baux).where(eq(baux.id, bail.id));
+      expect(bailApres?.statut).toBe("brouillon");
+      const [apres] = await db.select().from(appartements).where(eq(appartements.id, appartementId));
+      expect(apres).toEqual(avant);
+    });
+  });
 });
