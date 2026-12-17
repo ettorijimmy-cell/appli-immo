@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   calculerRevisionLoyer,
+  messageCourrierDejaEnvoyeVerifierBoite,
   dateEffetRevision,
   dateLimiteRevision,
   MESSAGE_DEMANDE_REVISION_FUTURE,
@@ -25,7 +26,7 @@ import {
   tache,
   type Database
 } from "db";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { traitementPeriodeRevision } from "../baux/periode-revision";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
@@ -55,8 +56,17 @@ export interface FindAllTachesFiltres {
 
 type TacheRow = typeof tache.$inferSelect;
 
+// Décision 20 : suivi d'un envoi de notification entre la transaction et
+// son catch. `envoi` : instant ISO de l'envoi réussi, ou null s'il a échoué.
+interface SuiviEnvoi {
+  envoi: Promise<string | null> | null;
+  transactionAbandonnee: boolean;
+}
+
 @Injectable()
 export class TachesService {
+  private readonly logger = new Logger(TachesService.name);
+
   constructor(
     @Inject(DATABASE_CONNECTION) private readonly db: Database,
     private readonly requestContext: RequestContextService,
@@ -401,6 +411,7 @@ export class TachesService {
     // fournisseur SMTP), pièce jointe financière étrangère comprise.
     const tacheLue = await this.resoudreTacheAvecAppartenance(id);
     exigerTacheEnvoyable(tacheLue.statut);
+    exigerPasDejaEnvoye(tacheLue.metadata);
 
     // Défaut R2 de l'audit du 2026-12-14 : la tâche est verrouillée (FOR
     // UPDATE) pendant tout l'envoi ; statut et courrier sont relus sous ce
@@ -411,17 +422,67 @@ export class TachesService {
     // (avertissement « déjà envoyé ») ; un envoi pendant une correction
     // attend et envoie le courrier corrigé. Deux envois simultanés : le
     // second attend, relit « fait » et est refusé — un seul e-mail.
-    return this.db.transaction(async (tx) => {
-      const [tacheRow] = await tx.select().from(tache).where(eq(tache.id, id)).limit(1).for("update");
-      if (!tacheRow) {
-        throw new NotFoundException("Tâche introuvable");
+    //
+    // Décision 20 du 2026-12-17 : si l'e-mail est parti et que la
+    // transaction échoue ensuite (base coupée avant la validation), la
+    // tâche reste dans son statut ; `metadata.envoyeLe` est alors écrit
+    // HORS de la transaction et l'erreur journalisée. Tout nouvel envoi de
+    // cette tâche est ensuite refusé (409, exigerPasDejaEnvoye) : un
+    // second clic ne renvoie jamais l'e-mail.
+    //
+    // La transaction peut échouer PENDANT l'appel SMTP (connexion coupée :
+    // la promesse de la transaction est rejetée sans attendre la fin du
+    // traitement). Le catch attend donc l'issue réelle de l'envoi avant de
+    // décider, et marque la transaction abandonnée : le traitement en
+    // cours ne touche plus à la base après l'envoi.
+    const suivi: SuiviEnvoi = { envoi: null, transactionAbandonnee: false };
+    try {
+      return await this.db.transaction(async (tx) => {
+        const [tacheRow] = await tx.select().from(tache).where(eq(tache.id, id)).limit(1).for("update");
+        if (!tacheRow) {
+          throw new NotFoundException("Tâche introuvable");
+        }
+        exigerTacheEnvoyable(tacheRow.statut);
+        exigerPasDejaEnvoye(tacheRow.metadata);
+        return this.envoyerNotificationVerrouillee(tx as unknown as Database, tacheRow, suivi);
+      });
+    } catch (erreur) {
+      suivi.transactionAbandonnee = true;
+      const envoyeLe = suivi.envoi ? await suivi.envoi : null;
+      if (envoyeLe !== null) {
+        await this.noterEnvoiApresEchec(id, envoyeLe, erreur);
       }
-      exigerTacheEnvoyable(tacheRow.statut);
-      return this.envoyerNotificationVerrouillee(tx as unknown as Database, tacheRow);
-    });
+      throw erreur;
+    }
   }
 
-  private async envoyerNotificationVerrouillee(tx: Database, tacheRow: TacheRow) {
+  /**
+   * Décision 20 : l'e-mail est parti, la transaction a échoué. Écrit
+   * `metadata.envoyeLe` hors de la transaction (fusion JSONB : le reste
+   * des métadonnées, courrier compris, est gardé). Si cette écriture
+   * échoue aussi, les deux erreurs sont journalisées ; l'erreur d'origine
+   * est relancée par l'appelant dans tous les cas.
+   */
+  private async noterEnvoiApresEchec(id: string, envoyeLe: string, erreurTransaction: unknown): Promise<void> {
+    this.logger.error(
+      `Tâche ${id} : e-mail envoyé le ${envoyeLe}, mais la transaction a échoué ensuite ; la tâche n'est pas passée à « fait ». ${decrireErreur(erreurTransaction)}`
+    );
+    try {
+      await mettreAJourAvecAudit(
+        this.db,
+        tache,
+        id,
+        { metadata: sql`coalesce(${tache.metadata}, '{}'::jsonb) || jsonb_build_object('envoyeLe', ${envoyeLe}::text)` },
+        this.requestContext.getUtilisateurId()
+      );
+    } catch (erreurEcriture) {
+      this.logger.error(
+        `Tâche ${id} : la date d'envoi (${envoyeLe}) n'a pas pu être enregistrée non plus ; un nouvel envoi ne sera pas bloqué. Erreur de la transaction : ${decrireErreur(erreurTransaction)} Erreur de l'écriture de envoyeLe : ${decrireErreur(erreurEcriture)}`
+      );
+    }
+  }
+
+  private async envoyerNotificationVerrouillee(tx: Database, tacheRow: TacheRow, suivi: SuiviEnvoi) {
     const id = tacheRow.id;
     const { notificationObjet, notificationCorps } = this.extraireMetadataNotificationEnvoi(tacheRow.metadata);
 
@@ -450,7 +511,7 @@ export class TachesService {
     // 2026-09-16 : un envoi resté 'non_classe' malgré un email correct sur
     // le profil du locataire). Même discipline que le sélecteur manuel de
     // destinataire du Carnet de contacts.
-    await this.smtpEnvoiService.envoyerEmail(
+    const envoi = this.smtpEnvoiService.envoyerEmail(
       tacheRow.organisationId,
       destinataireEmail,
       notificationObjet,
@@ -458,11 +519,23 @@ export class TachesService {
       pieceJointe,
       classification
     );
+    // Décision 20 : instant de l'envoi réussi (null si l'envoi échoue),
+    // lu par envoyerNotification si la transaction échoue.
+    suivi.envoi = envoi.then(
+      () => new Date().toISOString(),
+      () => null
+    );
+    await envoi;
+    if (suivi.transactionAbandonnee) {
+      // Transaction déjà rejetée (connexion perdue pendant l'envoi) :
+      // aucune requête de plus sur sa connexion.
+      throw new Error("Transaction interrompue pendant l'envoi de l'e-mail.");
+    }
 
     // Même transaction que la relecture sous verrou. Si elle échoue APRÈS
     // l'envoi (cas rare : coupure de la base entre les deux), l'e-mail est
-    // parti mais la tâche reste dans son statut : voir docs/backlog.md,
-    // « Envoi du courrier puis échec de la transaction ».
+    // parti mais la tâche reste dans son statut : `metadata.envoyeLe` est
+    // alors écrit hors transaction (décision 20, noterEnvoiApresEchec).
     const [tacheMiseAJour] = await mettreAJourAvecAudit(
       tx,
       tache,
@@ -626,6 +699,18 @@ export class TachesService {
 
 // Seule une tâche « à faire » ou « en cours » s'envoie ; contrôlé avant le
 // verrou (réponse rapide) puis relu sous le verrou (défaut R2).
+/** Décision 20 : e-mail déjà parti (transaction échouée ensuite) → 409. */
+function exigerPasDejaEnvoye(metadata: unknown): void {
+  const envoyeLe = (metadata as Record<string, unknown> | null)?.["envoyeLe"];
+  if (typeof envoyeLe === "string" && envoyeLe !== "") {
+    throw new ConflictException(messageCourrierDejaEnvoyeVerifierBoite(envoyeLe));
+  }
+}
+
+function decrireErreur(erreur: unknown): string {
+  return erreur instanceof Error ? `${erreur.name} : ${erreur.message}` : String(erreur);
+}
+
 function exigerTacheEnvoyable(statut: TacheRow["statut"]): void {
   if (statut !== "a_faire" && statut !== "en_cours") {
     throw new BadRequestException(`Cette tâche ne peut plus être envoyée (statut actuel : '${statut}').`);

@@ -7,6 +7,7 @@ import {
   MESSAGE_LOYER_VIDE_HORS_BROUILLON,
   MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION,
   MESSAGE_TRIMESTRE_REFERENCE_ABSENT,
+  messageCourrierDejaEnvoyeVerifierBoite,
   messageCourrierRevisionDejaEnvoye,
   messageCourrierRevisionMisAJour,
   messageEcheancesACorriger,
@@ -131,6 +132,14 @@ describe("dateConvenueRattachee (période date convenue → limite)", () => {
 
   it("avant le premier anniversaire : aucune période", () => {
     expect(dateConvenueRattachee("2020-06-15", "2021-06-14")).toBeNull();
+  });
+});
+
+describe("courrier envoyé puis transaction échouée (décision 20)", () => {
+  it("date et heure de Paris de l'envoi, invitation à vérifier la boîte d'envoi", () => {
+    expect(messageCourrierDejaEnvoyeVerifierBoite("2026-12-17T09:45:00.000Z")).toBe(
+      "Courrier déjà envoyé le 17 décembre 2026 à 10:45 : vérifiez votre boîte d'envoi avant de le marquer fait."
+    );
   });
 });
 

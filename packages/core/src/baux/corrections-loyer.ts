@@ -1,4 +1,5 @@
 import { ajouterMois, formaterDateCourteFr } from "../dates/calendrier";
+import { formaterDateHeureRemise } from "../etat-des-lieux/remise-etat-des-lieux";
 import { montantEnCentimes } from "../paiements/montant";
 import { formaterMontantChiffres } from "../texte/formater-montant";
 import { derniereDateAnniversairePassee } from "./anniversaire-revision";
@@ -202,6 +203,16 @@ export function dateConvenueRattachee(dateDebutBail: string, dateEffet: string):
  */
 export function motifAnnulationRevisionHorsBriky(dateEffet: string, enregistreeLe: string): string {
   return `Révision enregistrée hors Briky le ${formaterDateCourteFr(enregistreeLe)} (effet au ${formaterDateCourteFr(dateEffet)}) : tâche annulée automatiquement.`;
+}
+
+/**
+ * Décision 20 de Jimmy du 2026-12-17 : l'e-mail d'une tâche est parti mais
+ * la transaction a échoué ensuite ; `metadata.envoyeLe` (instant ISO) a été
+ * écrit hors de la transaction. Tout nouvel envoi de la tâche est refusé
+ * (409) avec ce message. Heure de Paris.
+ */
+export function messageCourrierDejaEnvoyeVerifierBoite(envoyeLe: string): string {
+  return `Courrier déjà envoyé le ${formaterDateHeureRemise(envoyeLe)} : vérifiez votre boîte d'envoi avant de le marquer fait.`;
 }
 
 /** Message de la réponse quand une tâche « à faire » a été annulée (R3). */

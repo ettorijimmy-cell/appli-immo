@@ -2760,13 +2760,31 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     simultanés → un seul e-mail ; une correction pendant un envoi voit la
     tâche « fait » et avertit ; un envoi pendant une correction part avec
     le courrier corrigé.
-    **Envoi du courrier puis échec de la transaction** (ouvert, sans
-    migration) : si la base tombe entre l'envoi SMTP et la validation, l'e-mail
-    est parti mais la tâche reste « en cours » ; un second clic le
-    renverrait. Proposition : en cas d'échec après l'envoi, écrire hors de
-    la transaction `metadata.envoyeLe` (et journaliser l'erreur), et refuser
-    un nouvel envoi quand `envoyeLe` est présent (409 « déjà envoyé le … :
-    vérifiez la boîte d'envoi avant de le marquer fait »).
+    **Envoi du courrier puis échec de la transaction** : **corrigé**
+    (décision 20 du 2026-12-17, commit « courrier envoyé puis transaction
+    échouée : second envoi refusé (décision 20) », sans migration). Si
+    l'e-mail est parti et que la transaction échoue ensuite,
+    `envoyerNotification` écrit `metadata.envoyeLe` (instant ISO, fusion
+    JSONB) HORS de la transaction et journalise l'erreur ; tout nouvel envoi
+    de la tâche est refusé (409 `messageCourrierDejaEnvoyeVerifierBoite` :
+    « Courrier déjà envoyé le … à … : vérifiez votre boîte d'envoi avant de
+    le marquer fait. ») ; « marquer fait » reste possible. Si l'écriture de
+    `envoyeLe` échoue aussi, les deux erreurs sont journalisées. Le catch
+    attend l'issue réelle de l'envoi SMTP (une connexion perdue pendant
+    l'envoi rejette la transaction avant la fin de l'appel) et le
+    traitement en cours ne touche plus la base ensuite. Tests :
+    `envoi-courrier-revision-concurrence.integration.spec.ts`, panne
+    simulée par un déclencheur de la base dédiée (passage à « fait » en
+    échec, puis toute écriture en échec).
+    **Connexion à la base coupée en pleine transaction** (ouvert, relevé
+    en codant la décision 20) : avec `postgres` 3.4.9, tuer la connexion
+    d'une transaction en cours (`pg_terminate_backend`) provoque une
+    `TypeError: Cannot read properties of null (reading 'write')` NON
+    interceptée (`connection.js`, `nextWrite`, écriture sur une socket
+    nulle, sans doute le ROLLBACK). Dans le backend, une exception non
+    interceptée arrête le processus Node. À vérifier : comportement d'une
+    version plus récente de `postgres`, ou garde `process.on("uncaughtException")`
+    ciblée ; pas de test de coupure réelle tant que ce n'est pas tranché.
     La liste des tâches n'a ni aperçu du courrier ni historique de la tâche
     dans le desktop.
     Mineurs de la troisième relecture B4 : **corrigé** (défaut R1,

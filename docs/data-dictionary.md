@@ -2219,6 +2219,16 @@ réussi — toute exception (Gmail non connecté, jeton révoqué, erreur API)
 remonte telle quelle au frontend et la tâche reste dans son statut courant,
 jamais fermée sur un envoi qui n'a pas eu lieu.
 
+**Verrou et second envoi (défaut R2, décision 20 du 2026-12-17)** : la
+tâche est verrouillée (`FOR UPDATE`) de la relecture à son passage à
+`fait`, dans une seule transaction. Si l'e-mail est parti et que la
+transaction échoue ensuite, `metadata.envoyeLe` (instant ISO de l'envoi,
+**clé JSONB, sans migration**) est écrit hors de la transaction et
+l'erreur journalisée ; tant que `envoyeLe` existe, tout nouvel envoi de la
+tâche est refusé (409, `messageCourrierDejaEnvoyeVerifierBoite` :
+« Courrier déjà envoyé le … : vérifiez votre boîte d'envoi avant de le
+marquer fait. ») ; `PATCH /taches/:id/marquer-fait` reste possible.
+
 **Dette technique (2026-09-04, tentative de correction abandonnée le
 2026-09-16)** : la version initiale de cette étape appelait
 `users.getProfile` avec le seul scope `gmail.send` pour résoudre

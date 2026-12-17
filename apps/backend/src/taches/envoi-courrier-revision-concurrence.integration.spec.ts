@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from "crypto";
 import path from "path";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Logger } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
+import { messageCourrierDejaEnvoyeVerifierBoite } from "core";
 import {
   baux,
   createDbClient,
@@ -69,6 +70,8 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
   // qu'on le relâche (e-mail « en vol », tâche verrouillée).
   const envois: { destinataire: string; corps: string }[] = [];
   let retenue: { relacher: () => void; entre: Promise<void>; signalerEntree: () => void; porte: Promise<void> } | null = null;
+  // Décision 20 : panne simulée juste APRÈS l'envoi (l'e-mail est parti).
+  let apresEnvoi: (() => Promise<void>) | null = null;
   const smtpDouble = {
     envoyerEmail: async (_organisationId: string, destinataire: string, _objet: string, corps: string) => {
       envois.push({ destinataire, corps });
@@ -76,9 +79,23 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
         retenue.signalerEntree();
         await retenue.porte;
       }
+      if (apresEnvoi) {
+        await apresEnvoi();
+      }
       return null;
     }
   };
+
+  // Panne de la base APRÈS l'envoi : un déclencheur de la base dédiée
+  // (créé dans beforeAll, jamais ailleurs) fait échouer le passage de la
+  // tâche à « fait » quand `panne_simulee.active` est vrai ; la
+  // transaction d'envoi échoue alors, la connexion reste vivante.
+  // Pas de coupure réelle de connexion (pg_terminate_backend) : postgres
+  // 3.4.9 lève alors une TypeError non interceptée (connection.js,
+  // nextWrite, écriture sur une socket nulle), indépendante de ce code.
+  async function panneDeLaBase(mode: "fait" | "toutes" | null): Promise<void> {
+    await autre.$client.unsafe("UPDATE panne_simulee SET mode = $1", [mode]);
+  }
 
   function retenirLEnvoi() {
     let relacher!: () => void;
@@ -202,6 +219,23 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
     db = createDbClient(urlBase.toString());
     autre = createDbClient(urlBase.toString());
     await migrate(db, { migrationsFolder: DOSSIER_MIGRATIONS });
+    // Décision 20 : panne simulée au passage d'une tâche à « fait » (base
+    // dédiée, détruite en fin de fichier).
+    // mode 'fait' : seul le passage à « fait » échoue ; 'toutes' : toute
+    // mise à jour d'une tâche échoue (écriture de envoyeLe comprise).
+    await db.$client.unsafe(`
+      CREATE TABLE panne_simulee (mode text);
+      INSERT INTO panne_simulee VALUES (NULL);
+      CREATE FUNCTION panne_simulee_tache() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE m text := (SELECT mode FROM panne_simulee);
+      BEGIN
+        IF m = 'toutes' OR (m = 'fait' AND NEW.statut = 'fait' AND OLD.statut <> 'fait') THEN
+          RAISE EXCEPTION 'panne simulée de la base';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER panne_simulee_tache BEFORE UPDATE ON tache FOR EACH ROW EXECUTE FUNCTION panne_simulee_tache();
+    `);
 
     moduleRef = await Test.createTestingModule({
       imports: [
@@ -263,9 +297,80 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
     });
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     envois.length = 0;
     retenue = null;
+    apresEnvoi = null;
+    await panneDeLaBase(null);
+  });
+
+  // Décision 20 du 2026-12-17 : e-mail parti, transaction échouée ensuite.
+  describe("panne après l'envoi (décision 20)", () => {
+    it("envoyeLe écrit hors de la transaction, erreur journalisée ; nouvel envoi refusé (409), aucun second e-mail", async () => {
+      const { tacheId } = await revisionEnCours();
+      const erreurs = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      try {
+        apresEnvoi = () => panneDeLaBase("fait");
+        await expect(envoyer(tacheId)).rejects.toThrow();
+        apresEnvoi = null;
+        await panneDeLaBase(null);
+        expect(envois).toHaveLength(1);
+
+        const apres = await statutTache(tacheId);
+        // La tâche n'est pas passée à « fait » ; le reste des métadonnées
+        // (courrier) est gardé.
+        expect(apres.statut).toBe("en_cours");
+        expect(apres.metadata.notificationCorps).toBe("Nouveau loyer : 186.19 €.");
+        const envoyeLe = apres.metadata.envoyeLe as string;
+        expect(new Date(envoyeLe).toISOString()).toBe(envoyeLe);
+        expect(erreurs).toHaveBeenCalledTimes(1);
+        expect(String(erreurs.mock.calls[0]?.[0])).toContain(`Tâche ${tacheId} : e-mail envoyé le ${envoyeLe}, mais la transaction a échoué ensuite`);
+
+        const refus = await envoyer(tacheId).catch((e: unknown) => e);
+        expect(refus).toBeInstanceOf(ConflictException);
+        expect((refus as Error).message).toBe(messageCourrierDejaEnvoyeVerifierBoite(envoyeLe));
+        expect((refus as Error).message).toMatch(
+          /^Courrier déjà envoyé le .+ à \d{2}:\d{2} : vérifiez votre boîte d'envoi avant de le marquer fait\.$/
+        );
+        expect(envois).toHaveLength(1);
+
+        // Marquer la tâche « fait » à la main reste possible.
+        await avecContexte(() => moduleRef.get(TachesService).marquerFait(tacheId));
+        expect((await statutTache(tacheId)).statut).toBe("fait");
+      } finally {
+        erreurs.mockRestore();
+      }
+    });
+
+    it("l'écriture de envoyeLe échoue aussi : les deux erreurs journalisées, l'erreur d'origine relancée", async () => {
+      const { tacheId } = await revisionEnCours();
+      const erreurs = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      try {
+        // Toute mise à jour de la tâche échoue : le passage à « fait » dans
+        // la transaction, puis l'écriture de envoyeLe hors transaction.
+        apresEnvoi = () => panneDeLaBase("toutes");
+        const echec = await envoyer(tacheId).catch((e: unknown) => e);
+        apresEnvoi = null;
+        await panneDeLaBase(null);
+        expect(echec).toBeInstanceOf(Error);
+        expect(envois).toHaveLength(1);
+
+        const apres = await statutTache(tacheId);
+        expect(apres.statut).toBe("en_cours");
+        expect(apres.metadata.envoyeLe).toBeUndefined();
+        expect(erreurs).toHaveBeenCalledTimes(2);
+        expect(String(erreurs.mock.calls[0]?.[0])).toContain("mais la transaction a échoué ensuite");
+        const second = String(erreurs.mock.calls[1]?.[0]);
+        expect(second).toContain("la date d'envoi");
+        expect(second).toContain("n'a pas pu être enregistrée non plus ; un nouvel envoi ne sera pas bloqué.");
+        // Les deux erreurs, celle de la transaction puis celle de l'écriture.
+        expect(second).toContain(`Erreur de la transaction : ${(echec as Error).name} : ${(echec as Error).message}`);
+        expect(second).toMatch(/Erreur de l'écriture de envoyeLe : .+/);
+        expect(second.split("Erreur de l'écriture de envoyeLe : ")[1]).not.toBe("");
+      } finally {
+        erreurs.mockRestore();
+      }
+    });
   });
 
   afterAll(async () => {
