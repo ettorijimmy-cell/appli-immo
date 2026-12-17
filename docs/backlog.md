@@ -4194,6 +4194,21 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   `apps/backend/scripts/essai-mobile-tunnel.ts` (tests unitaires à côté).
   Le backend lancé est le backend de dev ordinaire (tâches planifiées
   comprises, dont la relève des boîtes mail toutes les 10 min).
+  **Nom du tunnel introuvable (2026-12-17, « getaddrinfo ENOTFOUND »)** :
+  depuis le 2026-12-15, Cloudflare publie les noms des tunnels rapides très
+  tard, défaut reconnu et correction annoncée sans date
+  (github.com/cloudflare/cloudflared/issues/1835). Mesuré ce soir-là sur ses
+  propres serveurs DNS, tunnel connecté : 66 s une fois, toujours rien
+  après 4 min puis après 9 min (trois tunnels), environ 12 min pour l'essai
+  du script corrigé, allé jusqu'à « Prêt ». Tant que ce défaut dure, lancer
+  avec `--attente 30`. Ni la box ni Windows n'en sont la
+  cause, et joindre Cloudflare par son adresse ne contourne rien (530,
+  erreur 1016 tant que le nom n'est pas publié). Le contrôle attend donc
+  d'abord la publication (serveurs faisant autorité, ou DNS sur HTTPS si le
+  port 53 est bloqué ; 90 s, réglable par `--attente <minutes>`), puis
+  contrôle `/mobile/` sur l'adresse obtenue (90 s au plus). Il n'interroge
+  ni la box ni Windows : un nom demandé trop tôt y resterait « inconnu » un
+  moment, téléphone en Wi-Fi compris. N'ouvrir l'adresse qu'après « Prêt ».
 - Essai complet de Jimmy en dev par le tunnel (2026-12-13, 22 h 05 à
   22 h 55, Android et iPhone) : installation, réouverture sans réseau,
   saisie et photos sans réseau, rechargement par l'appareil photo, envoi au

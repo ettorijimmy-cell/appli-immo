@@ -14,8 +14,13 @@
 //   verifier-gotenberg         Gotenberg joignable (PDF de la signature)
 //   verifier-build <dossier>   build de mobile-web prêt pour la production
 //   adresse-tunnel <journal>   affiche l'adresse https du tunnel, si écrite
-//   verifier-adresse <url>     /mobile/ conforme derrière cette adresse
+//   verifier-adresse <url> [s] /mobile/ conforme derrière cette adresse, en
+//                              attendant au plus s secondes (90) que
+//                              Cloudflare publie son nom
+import { Resolver } from "node:dns/promises";
 import { readdirSync, readFileSync } from "node:fs";
+import { request } from "node:https";
+import type { LookupFunction } from "node:net";
 import { join, relative } from "node:path";
 import { parseEnv } from "node:util";
 import { createDbClient, DEFAULT_DEV_DATABASE_URL } from "db";
@@ -173,6 +178,70 @@ export function extraireAdresseTunnel(journal: string): string | null {
   return ADRESSE_TUNNEL.exec(journal)?.[0] ?? null;
 }
 
+// Publication du nom du tunnel par Cloudflare. Le soir du 2026-12-17, elle a
+// pris de 66 s à environ 12 min sur ses propres serveurs DNS, tunnel
+// pourtant connecté : défaut reconnu par Cloudflare
+// (github.com/cloudflare/cloudflared/issues/1835), délai réglable (--attente).
+export const ATTENTE_PAR_DEFAUT_MS = 90_000;
+
+// IPv4 du nom, ou null tant qu'il n'est pas publié.
+export type ResoudreNom = (nom: string) => Promise<string | null>;
+
+export interface Horloge {
+  maintenant: () => number;
+  pause: (ms: number) => Promise<void>;
+  annoncer: (message: string) => void;
+}
+
+export async function attendrePublication(
+  nom: string,
+  attenteMs: number,
+  resoudre: ResoudreNom,
+  { maintenant, pause, annoncer }: Horloge
+): Promise<{ ip: string } | { refus: string }> {
+  const debut = maintenant();
+  let prochaineAnnonce = debut + 30_000;
+  let derniereErreur: string | null;
+  for (;;) {
+    try {
+      const ip = await resoudre(nom);
+      derniereErreur = null;
+      if (ip) return { ip };
+    } catch (erreur) {
+      derniereErreur = erreur instanceof Error ? erreur.message : String(erreur);
+    }
+    const ecoule = maintenant() - debut;
+    if (ecoule >= attenteMs) break;
+    if (maintenant() >= prochaineAnnonce) {
+      annoncer(`  Nom pas encore publié par Cloudflare (${Math.round(ecoule / 1000)} s sur ${attenteMs / 1000} s)...`);
+      prochaineAnnonce += 30_000;
+    }
+    await pause(3_000);
+  }
+  if (derniereErreur !== null) {
+    return { refus: `serveurs DNS de Cloudflare injoignables depuis ce poste (${derniereErreur}). Vérifie la connexion Internet, puis relance.` };
+  }
+  return {
+    refus:
+      `Cloudflare n'a pas publié le nom du tunnel en ${attenteMs / 1000} s (nom inconnu de ses propres serveurs DNS). ` +
+      "Ni ce poste, ni la box, ni Briky ne sont en cause. Relance plus tard, ou laisse plus de temps : " +
+      "bash scripts/essai-mobile-tunnel.sh --attente 30"
+  };
+}
+
+// Fonction `lookup` de node:https qui rend toujours `ip` (IPv4). Node
+// demande une liste (all) ou une seule adresse selon sa façon de se
+// connecter.
+export function resolutionFixe(ip: string): LookupFunction {
+  return (_nom, options, rappel) => {
+    if (options.all) {
+      rappel(null, [{ address: ip, family: 4 }]);
+    } else {
+      rappel(null, ip, 4);
+    }
+  };
+}
+
 export interface ReponseObservee {
   statut: number;
   entetes: Record<string, string>;
@@ -270,50 +339,128 @@ function listerFichiers(dossier: string): string[] {
     .map((entree) => relative(dossier, join(entree.parentPath, entree.name)).replaceAll("\\", "/"));
 }
 
-async function observer(url: string, identifiants?: string): Promise<ReponseObservee> {
-  const reponse = await fetch(url, {
-    headers: identifiants ? { Authorization: `Basic ${Buffer.from(identifiants).toString("base64")}` } : {},
-    redirect: "manual"
-  });
-  const entetes: Record<string, string> = {};
-  reponse.headers.forEach((valeur, cle) => {
-    entetes[cle] = valeur;
-  });
-  return { statut: reponse.status, entetes, corps: await reponse.text() };
+const RESOLVEURS_CLOUDFLARE = ["1.1.1.1", "1.0.0.1"];
+// Réponses normales pour un nom qui n'existe pas (encore).
+const NOM_INCONNU = new Set(["ENOTFOUND", "ENODATA"]);
+
+function resolveur(serveurs: string[]): Resolver {
+  const r = new Resolver({ timeout: 3_000, tries: 2 });
+  r.setServers(serveurs);
+  return r;
 }
 
-async function observerAdresse(adresse: string, identifiants: string): Promise<ReponsesObservees> {
-  const base = `${adresse}/mobile/`;
-  const page = await observer(base, identifiants);
-  const script = /src="\/mobile\/(assets\/[^"]+\.js)"/.exec(page.corps ?? "")?.[1] ?? "assets/introuvable.js";
-  return {
-    sansIdentifiants: await observer(base),
-    page,
-    serviceWorker: await observer(`${base}sw.js`, identifiants),
-    manifeste: await observer(`${base}manifest.webmanifest`, identifiants),
-    fichierEmpreinte: await observer(`${base}${script}`, identifiants),
-    api: await observer(`${adresse}/baux`)
+// Adresse IPv4 d'un nom par DNS sur HTTPS (port 443), si le réseau bloque
+// le DNS ordinaire vers Cloudflare (port 53).
+async function resoudreParHttps(nom: string): Promise<string | null> {
+  const reponse = await fetch(`https://1.1.1.1/dns-query?type=A&name=${encodeURIComponent(nom)}`, {
+    headers: { accept: "application/dns-json" },
+    signal: AbortSignal.timeout(5_000)
+  });
+  if (!reponse.ok) throw new Error(`DNS sur HTTPS : statut ${reponse.status}`);
+  const { Answer } = (await reponse.json()) as { Answer?: { type: number; data: string }[] };
+  return Answer?.find((r) => r.type === 1)?.data ?? null;
+}
+
+// Résolution du nom du tunnel auprès des serveurs qui font autorité pour
+// trycloudflare.com : ils répondent sans mémoire. Un résolveur ordinaire
+// (box, Windows, et même 1.1.1.1) garde une réponse « inconnu » ; le
+// téléphone en Wi-Fi, qui passe par la box, en hériterait. La box n'est
+// donc jamais interrogée ici. null : nom pas encore publié.
+async function creerResolutionTunnel(): Promise<ResoudreNom> {
+  let autorite: Resolver | null = null;
+  try {
+    const cloudflare = resolveur(RESOLVEURS_CLOUDFLARE);
+    const noms = await cloudflare.resolveNs("trycloudflare.com");
+    const adresses = (await Promise.all(noms.map((n) => cloudflare.resolve4(n)))).flat();
+    if (adresses.length > 0) autorite = resolveur(adresses);
+  } catch {
+    // DNS ordinaire bloqué par le réseau : DNS sur HTTPS.
+  }
+  return async (nom) => {
+    if (autorite) {
+      try {
+        return (await autorite.resolve4(nom))[0] ?? null;
+      } catch (erreur) {
+        if (NOM_INCONNU.has((erreur as NodeJS.ErrnoException).code ?? "")) return null;
+      }
+    }
+    return resoudreParHttps(nom);
   };
 }
 
-// Un tunnel tout juste ouvert peut répondre 502/530 ou ne pas encore être
-// connu des DNS pendant quelques secondes : nouvel essai jusqu'à 90 s.
-async function verifierAdresse(adresse: string): Promise<string[]> {
+// Requête vers `ip`, en gardant le nom pour TLS (SNI, certificat) et
+// l'en-tête Host : seule la résolution du nom est remplacée.
+function observer(url: string, ip: string, identifiants?: string): Promise<ReponseObservee> {
+  return new Promise((resolve, reject) => {
+    const requete = request(
+      url,
+      {
+        lookup: resolutionFixe(ip),
+        agent: false,
+        signal: AbortSignal.timeout(15_000),
+        headers: identifiants ? { Authorization: `Basic ${Buffer.from(identifiants).toString("base64")}` } : {}
+      },
+      (reponse) => {
+        const morceaux: Buffer[] = [];
+        reponse.on("data", (morceau: Buffer) => morceaux.push(morceau));
+        reponse.on("error", reject);
+        reponse.on("end", () => {
+          const entetes: Record<string, string> = {};
+          for (const [cle, valeur] of Object.entries(reponse.headers)) {
+            if (valeur !== undefined) entetes[cle] = Array.isArray(valeur) ? valeur.join(", ") : valeur;
+          }
+          resolve({ statut: reponse.statusCode ?? 0, entetes, corps: Buffer.concat(morceaux).toString("utf8") });
+        });
+      }
+    );
+    requete.on("error", reject);
+    requete.end();
+  });
+}
+
+async function observerAdresse(adresse: string, ip: string, identifiants: string): Promise<ReponsesObservees> {
+  const base = `${adresse}/mobile/`;
+  const page = await observer(base, ip, identifiants);
+  const script = /src="\/mobile\/(assets\/[^"]+\.js)"/.exec(page.corps ?? "")?.[1] ?? "assets/introuvable.js";
+  return {
+    sansIdentifiants: await observer(base, ip),
+    page,
+    serviceWorker: await observer(`${base}sw.js`, ip, identifiants),
+    manifeste: await observer(`${base}manifest.webmanifest`, ip, identifiants),
+    fichierEmpreinte: await observer(`${base}${script}`, ip, identifiants),
+    api: await observer(`${adresse}/baux`, ip)
+  };
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+// D'abord la publication du nom par Cloudflare (attenteMs), puis le
+// contrôle de /mobile/ : un tunnel tout juste publié peut encore répondre
+// 502/530, nouvel essai jusqu'à 90 s.
+async function verifierAdresse(adresse: string, attenteMs: number): Promise<string[]> {
   const env = lireEnvBackend();
   const identifiants = `${env["MOBILE_WEB_BASIC_AUTH_USER"] ?? ""}:${env["MOBILE_WEB_BASIC_AUTH_PASSWORD"] ?? ""}`;
-  const limite = Date.now() + 90_000;
+  const publication = await attendrePublication(new URL(adresse).hostname, attenteMs, await creerResolutionTunnel(), {
+    maintenant: Date.now,
+    pause,
+    annoncer: (message) => console.log(message)
+  });
+  if ("refus" in publication) {
+    return [publication.refus];
+  }
+  const limite = Date.now() + ATTENTE_PAR_DEFAUT_MS;
   let derniers: string[] = [];
   while (Date.now() < limite) {
     try {
-      derniers = controlerAdresse(adresse, await observerAdresse(adresse, identifiants));
+      derniers = controlerAdresse(adresse, await observerAdresse(adresse, publication.ip, identifiants));
       const tunnelPasPret = derniers.some((p) => / (502|530)\b/.test(p));
       if (!tunnelPasPret) {
         return derniers;
       }
     } catch (erreur) {
-      derniers = [`adresse injoignable : ${erreur instanceof Error ? (erreur.cause as Error | undefined)?.message ?? erreur.message : String(erreur)}`];
+      derniers = [`nom publié, mais adresse injoignable : ${erreur instanceof Error ? erreur.message : String(erreur)}`];
     }
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await pause(3_000);
   }
   return derniers;
 }
@@ -344,7 +491,7 @@ async function lireMigrationsAppliquees(url: string): Promise<MigrationsApplique
 }
 
 async function principal(argv: string[]): Promise<number> {
-  const [commande, argument] = argv;
+  const [commande, argument, attente] = argv;
   switch (commande) {
     case "verifier-config": {
       const env = lireEnvBackend();
@@ -408,7 +555,12 @@ async function principal(argv: string[]): Promise<number> {
       return adresse ? 0 : 1;
     }
     case "verifier-adresse": {
-      const problemes = await verifierAdresse(argument ?? "");
+      const attenteMs = attente === undefined ? ATTENTE_PAR_DEFAUT_MS : Number(attente) * 1000;
+      if (!Number.isInteger(attenteMs) || attenteMs <= 0) {
+        console.error("Durée d'attente invalide (secondes attendues).");
+        return 1;
+      }
+      const problemes = await verifierAdresse(argument ?? "", attenteMs);
       problemes.forEach((p) => console.error(`Contrôle refusé : ${p}`));
       return problemes.length === 0 ? 0 : 1;
     }

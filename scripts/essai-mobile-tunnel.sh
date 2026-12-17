@@ -7,7 +7,11 @@
 #
 # Lancement, depuis Git Bash, à la racine du dépôt :
 #   bash scripts/essai-mobile-tunnel.sh
+#   bash scripts/essai-mobile-tunnel.sh --attente 30
 # Ctrl+C ferme le tunnel et le backend.
+# --attente N : laisse N minutes (1 à 60) à Cloudflare pour publier le nom du
+# tunnel, au lieu de 90 s (environ 12 min le 2026-12-17 : défaut
+# reconnu par Cloudflare, github.com/cloudflare/cloudflared/issues/1835).
 #
 # Ce que fait le script, dans l'ordre (arrêt au premier refus) :
 #   1. refuse sans cloudflared, sans base de dev (DATABASE_URL), sans
@@ -29,6 +33,15 @@
 # dev ordinaire (mêmes tâches planifiées que `pnpm dev`).
 # Garde-fous et contrôles : apps/backend/scripts/essai-mobile-tunnel.ts.
 set -euo pipefail
+
+ATTENTE_SECONDES=90
+if [ $# -gt 0 ]; then
+  if [ $# -ne 2 ] || [ "$1" != "--attente" ] || ! [[ "$2" =~ ^([1-9]|[1-5][0-9]|60)$ ]]; then
+    echo "Usage : bash scripts/essai-mobile-tunnel.sh [--attente <minutes, de 1 à 60>]" >&2
+    exit 1
+  fi
+  ATTENTE_SECONDES=$(($2 * 60))
+fi
 
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOSSIER_BACKEND="$RACINE/apps/backend"
@@ -185,8 +198,13 @@ if [ -z "$ADRESSE" ]; then
   exit 1
 fi
 
-echo "Contrôle de /mobile/ derrière $ADRESSE (jusqu'à 90 s, le temps que l'adresse soit connue)..."
-controle verifier-adresse "$ADRESSE"
+# Le contrôle ne passe ni par la box ni par Windows : leur demander un nom pas
+# encore publié leur ferait garder la réponse « inconnu », et le téléphone en
+# Wi-Fi (même box) en hériterait. Même raison de ne pas l'ouvrir trop tôt.
+echo "Tunnel : $ADRESSE"
+echo "N'ouvre PAS encore cette adresse (ni téléphone, ni PC) : attends « Prêt »."
+echo "Attente de sa publication par Cloudflare (jusqu'à $ATTENTE_SECONDES s), puis contrôle de /mobile/..."
+controle verifier-adresse "$ADRESSE" "$ATTENTE_SECONDES"
 
 cat <<BANNIERE
 
@@ -195,6 +213,8 @@ cat <<BANNIERE
 
      $ADRESSE/mobile/
 
+ Adresse introuvable sur le téléphone : coupe son Wi-Fi (4G/5G), ou
+ attends 2 minutes et recharge la page.
  Verrou : l'identifiant et le mot de passe MOBILE_WEB_BASIC_AUTH_* de
  apps/backend/.env. Puis ton compte de dev (e-mail et mot de passe).
  Desktop pour l'étape « conflit » : pnpm --filter desktop dev (autre

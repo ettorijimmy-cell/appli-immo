@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  attendrePublication,
   controlerAdresse,
   extraireAdresseTunnel,
   lireEnvEffectif,
@@ -7,6 +8,7 @@ import {
   refusBuild,
   refusMigrations,
   refusVerrou,
+  resolutionFixe,
   type ReponsesObservees
 } from "./essai-mobile-tunnel";
 
@@ -139,6 +141,70 @@ describe("extraireAdresseTunnel", () => {
 
   it("rend null tant que l'adresse n'est pas encore écrite", () => {
     expect(extraireAdresseTunnel("")).toBeNull();
+  });
+});
+
+describe("attendrePublication (Cloudflare publie le nom tardivement, 2026-12-17)", () => {
+  const NOM = "seasonal-deck-organisms-sf.trycloudflare.com";
+
+  // Horloge simulée : le temps n'avance que par les pauses.
+  function horloge() {
+    let temps = 0;
+    const annonces: string[] = [];
+    return {
+      annonces,
+      temps: () => temps,
+      maintenant: () => temps,
+      pause: (ms: number) => {
+        temps += ms;
+        return Promise.resolve();
+      },
+      annoncer: (message: string) => {
+        annonces.push(message);
+      }
+    };
+  }
+
+  it("rend l'adresse dès que le nom est publié, en annonçant l'attente", async () => {
+    const h = horloge();
+    const resoudre = () => Promise.resolve(h.temps() >= 66_000 ? "104.16.230.132" : null);
+    expect(await attendrePublication(NOM, 90_000, resoudre, h)).toEqual({ ip: "104.16.230.132" });
+    expect(h.temps()).toBe(66_000);
+    expect(h.annonces).toHaveLength(2);
+  });
+
+  it("nom jamais publié : s'arrête au délai, met Cloudflare en cause et propose --attente", async () => {
+    const h = horloge();
+    const resultat = await attendrePublication(NOM, 90_000, () => Promise.resolve(null), h);
+    expect(h.temps()).toBe(90_000);
+    expect(resultat).toEqual({ refus: expect.stringMatching(/Cloudflare n'a pas publié.*90 s.*--attente 30/) as unknown });
+  });
+
+  it("résolution impossible : le dit, sans accuser la publication", async () => {
+    const h = horloge();
+    const resultat = await attendrePublication(NOM, 9_000, () => Promise.reject(new Error("réseau coupé")), h);
+    expect(resultat).toEqual({ refus: expect.stringMatching(/injoignables.*réseau coupé/) as unknown });
+  });
+
+  it("une coupure passagère n'arrête pas l'attente", async () => {
+    const h = horloge();
+    const resoudre = () => (h.temps() < 6_000 ? Promise.reject(new Error("coupure")) : Promise.resolve("104.16.230.132"));
+    expect(await attendrePublication(NOM, 90_000, resoudre, h)).toEqual({ ip: "104.16.230.132" });
+  });
+});
+
+describe("resolutionFixe", () => {
+  it("rend l'adresse imposée, sous les deux formes demandées par Node", () => {
+    const recues: unknown[][] = [];
+    const rappel = (...args: unknown[]): void => {
+      recues.push(args);
+    };
+    resolutionFixe("104.16.230.132")("x.trycloudflare.com", { all: true }, rappel);
+    resolutionFixe("104.16.230.132")("x.trycloudflare.com", {}, rappel);
+    expect(recues).toEqual([
+      [null, [{ address: "104.16.230.132", family: 4 }]],
+      [null, "104.16.230.132", 4]
+    ]);
   });
 });
 
