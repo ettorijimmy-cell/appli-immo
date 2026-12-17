@@ -14,6 +14,7 @@ import {
   utilisateurs,
   type Database
 } from "db";
+import { formaterDateCourteFr } from "core";
 import { and, eq } from "drizzle-orm";
 import PizZip from "pizzip";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,6 +30,7 @@ import { PreavisService } from "../baux/preavis.service";
 import { BienModule } from "../bien/bien.module";
 import { BienService } from "../bien/bien.service";
 import { CommonModule } from "../common/common.module";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
 import { PaiementsModule } from "../paiements/paiements.module";
@@ -220,12 +222,46 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     expect(texte).toContain("SCI Quittance Docx Test 1 rue de Test, 75001 Paris");
     expect(texte).toContain("Ilan Devos");
     expect(texte).toContain("Immeuble Quittance Docx Test");
-    expect(texte).toContain("700.00");
-    expect(texte).toContain("100.00");
-    expect(texte).toContain("800.00");
+    expect(texte).toContain("700,00");
+    expect(texte).toContain("100,00");
+    expect(texte).toContain("800,00");
     expect(texte).toContain("février 2026");
-    expect(texte).toContain("2026-02-05");
+    expect(texte).toContain("05/02/2026");
     expect(texte).toContain("Brive");
+  });
+
+  // Décision 33 du 2026-12-17 : contrôle sur le texte COMPLET du document.
+  it("toutes les dates en JJ/MM/AAAA et tous les montants avec une virgule", async () => {
+    const { bailId } = await creerBailAvecTitulaire();
+    const [echeance] = await db
+      .update(paiements)
+      .set({ montant: "1330.80", loyerHorsCharges: "1250.50", charges: "80.30" })
+      .where(eq(paiements.bailId, bailId))
+      .returning();
+    await versementsService.ajouter({
+      paiementId: echeance!.id,
+      montant: "1330.80",
+      mode: "virement",
+      dateVersement: "2026-01-07"
+    });
+
+    const texte = texteDuDocx(
+      await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+        quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeance!.id)
+      )
+    );
+
+    expect(texte.match(/\d{4}-\d{2}-\d{2}/g)).toBeNull();
+    expect(texte.match(/\d\.\d/g)).toBeNull();
+    for (const attendu of [
+      "1\u00a0250,50", // loyer (milliers : espace insécable, comme le bail)
+      "80,30", // charges
+      "1\u00a0330,80", // total
+      "07/01/2026", // paiement
+      formaterDateCourteFr(dateDuJourParis()) // émission
+    ]) {
+      expect(texte).toContain(attendu);
+    }
   });
 
   it("génère un .docx complet pour l'échéance d'entrée (loyerHorsCharges/charges figés par activer(), premier mois)", async () => {
@@ -251,9 +287,9 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
 
     expect(buffer.length).toBeGreaterThan(0);
     const texte = texteDuDocx(buffer);
-    expect(texte).toContain("700.00");
-    expect(texte).toContain("100.00");
-    expect(texte).toContain("800.00");
+    expect(texte).toContain("700,00");
+    expect(texte).toContain("100,00");
+    expect(texte).toContain("800,00");
     expect(texte).toContain("janvier 2026");
   });
 
@@ -349,10 +385,10 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
       quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeanceMars.id)
     );
     const texte = texteDuDocx(buffer);
-    expect(texte).toContain("338.71");
-    expect(texte).toContain("48.38");
-    expect(texte).toContain("387.09");
-    expect(texte).not.toContain("800.00");
+    expect(texte).toContain("338,71");
+    expect(texte).toContain("48,38");
+    expect(texte).toContain("387,09");
+    expect(texte).not.toContain("800,00");
   });
 
   // Chantier financier de la résiliation (décision 7 du 2026-11-14).
@@ -412,10 +448,10 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
         quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeanceMars.id)
       );
       const texte = texteDuDocx(buffer);
-      expect(texte).toContain("338.71");
-      expect(texte).toContain("48.38");
-      expect(texte).toContain("387.09");
-      expect(texte).not.toContain("800.00");
+      expect(texte).toContain("338,71");
+      expect(texte).toContain("48,38");
+      expect(texte).toContain("387,09");
+      expect(texte).not.toContain("800,00");
     });
   });
 

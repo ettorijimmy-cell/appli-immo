@@ -3,12 +3,12 @@ import path from "path";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
-  centimesVersMontant,
   decomposerDate,
   estEcheanceMoisNonDu,
   formaterAdresseUneLigne,
   formaterDateCourteFr,
   formaterListeNoms,
+  formaterMontantChiffres,
   libelleMoisDepuisDate,
   montantEnCentimes,
   validerCompletudeGenerationQuittance,
@@ -161,21 +161,22 @@ export class QuittanceDocumentDocxService {
 
     // Non-null : validerCompletudeGenerationQuittance vient de garantir
     // qu'aucun de ces champs n'est null (throw sinon, ci-dessus).
-    const montantTotal = centimesVersMontant(
-      montantEnCentimes(donneesCompletude.loyerHorsCharges!) + montantEnCentimes(donneesCompletude.charges!)
-    );
+    // Format aligné sur le bail (décision 33 du 2026-12-17) : mêmes
+    // fonctions, jamais la valeur brute de la base dans une balise.
+    const loyerCentimes = montantEnCentimes(donneesCompletude.loyerHorsCharges!);
+    const chargesCentimes = montantEnCentimes(donneesCompletude.charges!);
 
     const donneesBalises: Record<string, string> = {
       "Nom du bailleur": nomBailleur!,
       "Nom du locataire": nomLocataire!,
       "Adresse du logement": libelleBien,
       Periode: periode,
-      "Montant loyer": donneesCompletude.loyerHorsCharges!,
-      "Montant charges": donneesCompletude.charges!,
-      "Montant total": montantTotal,
-      "Date de paiement": dateReglement!,
+      "Montant loyer": formaterMontantChiffres(loyerCentimes),
+      "Montant charges": formaterMontantChiffres(chargesCentimes),
+      "Montant total": formaterMontantChiffres(loyerCentimes + chargesCentimes),
+      "Date de paiement": formaterDateCourteFr(dateReglement!),
       "Ville emission": donneesCompletude.villeEmission!,
-      "Date d'emission": dateDuJourParis()
+      "Date d'emission": formaterDateCourteFr(dateDuJourParis())
     };
 
     // Adresse du bailleur (C6, décision 29) : fiche propriétaire ou siège de
