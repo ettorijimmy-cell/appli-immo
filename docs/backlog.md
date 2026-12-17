@@ -290,24 +290,38 @@ les trois parcours ci-dessus).
 ## Dette technique
 
 - **Coupure de la base en pleine transaction (`postgres` 3.4.9)** —
-  décisions 23 et 25 de Jimmy (2026-12-17).
-  - **Filet de sécurité `uncaughtException` (option A) : non codé, question
-    reposée à Jimmy.** Essai sur une base jetable : quand l'exception
+  décisions 23, 25 et 31 de Jimmy (2026-12-17).
+  - **Filet de sécurité `uncaughtException` (option A) : écarté (décision
+    31).** Essai sur une base jetable : quand l'exception
     (`nextWrite`, socket nulle) est ignorée, la connexion concernée ne sert
     plus jamais. `nextWrite` échoue avant de remettre à zéro `chunk` et
     `nextWriteTimer` : à la reconnexion, plus rien n'est envoyé. Chaque
     requête qui tombe sur cette connexion attend `connect_timeout` (30 s par
     défaut) puis échoue en `CONNECT_TIMEOUT`, jusqu'au redémarrage du
-    processus. L'arrêt actuel (code 1, conteneur relancé) est plus sain.
-  - **Demi-transaction reproduite** (cas 1 du ticket #1248) : si le code
-    d'une transaction attend autre chose pendant que sa connexion est
-    coupée, la requête suivante part sur une connexion rouverte, **hors
-    transaction**, et reste enregistrée alors que la transaction est
-    rejetée. Garde essayée hors dépôt avec succès : envelopper `begin` dans
-    `packages/db/src/client.ts` pour refuser toute requête d'une
-    transaction déjà rejetée. Elle supprime la demi-transaction, mais pas
-    l'exception quand une requête est en vol (`rollback` interne de la
-    bibliothèque).
+    processus. L'arrêt (code 1, conteneur relancé) est plus sain : il est
+    conservé, précédé d'un message clair dans le journal
+    (`apps/backend/src/common/journal-arret.ts`, `uncaughtExceptionMonitor`,
+    qui observe sans empêcher l'arrêt). Relance du conteneur par Scaleway :
+    à vérifier par Jimmy dans la console.
+  - **Demi-transaction : corrigée** (décision 31,
+    `packages/db/src/garde-transaction.ts`, posée par `createDbClient`).
+    Si le code d'une transaction attendait autre chose pendant que sa
+    connexion était coupée, sa requête suivante partait sur la connexion
+    rouverte, **hors transaction**, et restait enregistrée alors que la
+    transaction était rejetée. Le `rollback` ou le `commit` final pouvait
+    aussi tomber sur la transaction d'une autre requête, qui avait repris la
+    connexion. Désormais, dès que la transaction est terminée ou sa
+    connexion perdue, toute requête de son code échoue
+    (`TransactionInterrompueError`, message au journal) et la bibliothèque
+    n'envoie plus ni `rollback` ni `commit`. C'était aussi la source de
+    l'arrêt du processus : 0 exception en 15 s de coupures répétées sous
+    charge avec la garde, arrêt immédiat sans elle. Tests avec de vraies
+    coupures : `apps/backend/src/database/garde-transaction.integration.spec.ts`.
+    Restent, jusqu'à `postgres` 4 : la première requête qui rouvre une
+    connexion coupée en pleine requête reçoit encore l'erreur de la coupure
+    (rien n'est écrit, l'essai suivant passe) ; et, comme avec toute base,
+    une coupure pendant le COMMIT laisse un doute (erreur affichée, mais
+    données enregistrées) : recharger l'écran avant de recommencer.
   - **Relecture des transactions du backend** (65 appels, suivis jusque dans
     les fonctions appelées) : une seule attend un service extérieur,
     `TachesService.envoyerNotification` (SMTP, puis copie de la pièce jointe

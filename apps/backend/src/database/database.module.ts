@@ -1,4 +1,4 @@
-import { Global, Module } from "@nestjs/common";
+import { Global, Logger, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { createDbClient, DEFAULT_DEV_DATABASE_URL } from "db";
 
@@ -16,7 +16,9 @@ export const DATABASE_CONNECTION = Symbol("DATABASE_CONNECTION");
       // requête échouera tant que ce conteneur ne tourne pas — ou qu'un
       // DATABASE_URL de production (Scaleway) n'est pas fourni.
       useFactory: (config: ConfigService) =>
-        createDbClient(config.get<string>("DATABASE_URL", DEFAULT_DEV_DATABASE_URL))
+        createDbClient(config.get<string>("DATABASE_URL", DEFAULT_DEV_DATABASE_URL), {
+          journalErreur: (message) => new Logger("BaseDeDonnees").error(message)
+        })
     }
   ],
   exports: [DATABASE_CONNECTION]

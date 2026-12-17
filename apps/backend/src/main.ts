@@ -4,6 +4,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { HttpAdapterHost, NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { AllExceptionsFilter } from "./common/all-exceptions.filter";
+import { journaliserArretProcessus } from "./common/journal-arret";
 import { monterMobileWeb } from "./mobile-web/mobile-web";
 
 async function bootstrap() {
@@ -46,4 +47,7 @@ async function bootstrap() {
   await app.listen(process.env.PORT ?? 3000);
 }
 
+// Message clair avant l'arrêt sur une exception non rattrapée ; l'arrêt
+// lui-même n'est pas empêché (journal-arret.ts).
+journaliserArretProcessus();
 void bootstrap();
