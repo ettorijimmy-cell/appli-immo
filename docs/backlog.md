@@ -2734,10 +2734,23 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
        `tache.archived_at`, « révision plus récente » de `appliquerRevision`
        sur `revision_loyer.archived_at` (lignes jamais archivées aujourd'hui).
 
-    Relevé en codant le courrier : `envoyerNotification` ne verrouille pas
-    la tâche ; un envoi lancé pendant une correction peut partir avec
-    l'ancien courrier. La liste des tâches n'a ni aperçu du courrier ni
-    historique de la tâche dans le desktop.
+    **Corrigé** (défaut R2 de l'audit du 2026-12-14, commit « verrou de la
+    tâche pendant l'envoi du courrier (R2) ») : `envoyerNotification`
+    verrouille la tâche (FOR UPDATE), relit statut et courrier sous ce
+    verrou, envoie, puis passe la tâche à « fait » dans la même
+    transaction ; « Corriger le loyer » prend le même verrou. Deux envois
+    simultanés → un seul e-mail ; une correction pendant un envoi voit la
+    tâche « fait » et avertit ; un envoi pendant une correction part avec
+    le courrier corrigé.
+    **Envoi du courrier puis échec de la transaction** (ouvert, sans
+    migration) : si la base tombe entre l'envoi SMTP et la validation, l'e-mail
+    est parti mais la tâche reste « en cours » ; un second clic le
+    renverrait. Proposition : en cas d'échec après l'envoi, écrire hors de
+    la transaction `metadata.envoyeLe` (et journaliser l'erreur), et refuser
+    un nouvel envoi quand `envoyeLe` est présent (409 « déjà envoyé le … :
+    vérifiez la boîte d'envoi avant de le marquer fait »).
+    La liste des tâches n'a ni aperçu du courrier ni historique de la tâche
+    dans le desktop.
     Mineurs de la troisième relecture B4 : le courrier régénéré reprend
     tout loyer corrigé sans contrôle (correction à l'ancien loyer → courrier
     « de 800,00 à 800,00 », correction en baisse ou au-delà du maximum IRL

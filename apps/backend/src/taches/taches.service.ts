@@ -396,11 +396,30 @@ export class TachesService {
     // sans lui, un id de tâche d'une autre organisation menait à un envoi
     // d'email réel (visible du destinataire, journalisé chez le
     // fournisseur SMTP), pièce jointe financière étrangère comprise.
-    const tacheRow = await this.resoudreTacheAvecAppartenance(id);
-    if (tacheRow.statut !== "a_faire" && tacheRow.statut !== "en_cours") {
-      throw new BadRequestException(`Cette tâche ne peut plus être envoyée (statut actuel : '${tacheRow.statut}').`);
-    }
+    const tacheLue = await this.resoudreTacheAvecAppartenance(id);
+    exigerTacheEnvoyable(tacheLue.statut);
 
+    // Défaut R2 de l'audit du 2026-12-14 : la tâche est verrouillée (FOR
+    // UPDATE) pendant tout l'envoi ; statut et courrier sont relus sous ce
+    // verrou, l'e-mail part, puis la tâche passe à « fait » dans la même
+    // transaction. « Corriger le loyer » (BauxService.corrigerLoyer)
+    // verrouille les mêmes tâches avant de réécrire le courrier : une
+    // correction pendant un envoi attend sa fin et voit la tâche « fait »
+    // (avertissement « déjà envoyé ») ; un envoi pendant une correction
+    // attend et envoie le courrier corrigé. Deux envois simultanés : le
+    // second attend, relit « fait » et est refusé — un seul e-mail.
+    return this.db.transaction(async (tx) => {
+      const [tacheRow] = await tx.select().from(tache).where(eq(tache.id, id)).limit(1).for("update");
+      if (!tacheRow) {
+        throw new NotFoundException("Tâche introuvable");
+      }
+      exigerTacheEnvoyable(tacheRow.statut);
+      return this.envoyerNotificationVerrouillee(tx as unknown as Database, tacheRow);
+    });
+  }
+
+  private async envoyerNotificationVerrouillee(tx: Database, tacheRow: TacheRow) {
+    const id = tacheRow.id;
     const { notificationObjet, notificationCorps } = this.extraireMetadataNotificationEnvoi(tacheRow.metadata);
 
     // sinistre_stagnation : le destinataire est le contact assureur du
@@ -437,8 +456,12 @@ export class TachesService {
       classification
     );
 
+    // Même transaction que la relecture sous verrou. Si elle échoue APRÈS
+    // l'envoi (cas rare : coupure de la base entre les deux), l'e-mail est
+    // parti mais la tâche reste dans son statut : voir docs/backlog.md,
+    // « Envoi du courrier puis échec de la transaction ».
     const [tacheMiseAJour] = await mettreAJourAvecAudit(
-      this.db,
+      tx,
       tache,
       id,
       { statut: "fait", dateCompletion: new Date() },
@@ -595,5 +618,13 @@ export class TachesService {
       metadata: ligne.metadata,
       organisationId: ligne.organisationId
     };
+  }
+}
+
+// Seule une tâche « à faire » ou « en cours » s'envoie ; contrôlé avant le
+// verrou (réponse rapide) puis relu sous le verrou (défaut R2).
+function exigerTacheEnvoyable(statut: TacheRow["statut"]): void {
+  if (statut !== "a_faire" && statut !== "en_cours") {
+    throw new BadRequestException(`Cette tâche ne peut plus être envoyée (statut actuel : '${statut}').`);
   }
 }

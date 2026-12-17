@@ -413,7 +413,10 @@ export class BauxService {
       // attente peut être réécrit. Verrou des tâches de révision ouvertes
       // du bail PUIS du bail, même ordre que TachesService.appliquerRevision
       // (pas d'interblocage) ; une application concurrente se termine
-      // avant, et son indexation est vue ci-dessous.
+      // avant, et son indexation est vue ci-dessous. Même verrou que
+      // l'envoi du courrier (TachesService.envoyerNotification, défaut
+      // R2) : un envoi en cours se termine avant, la tâche est relue
+      // « fait » et l'avertissement « déjà envoyé » est renvoyé.
       await tx
         .select({ id: tache.id })
         .from(tache)
