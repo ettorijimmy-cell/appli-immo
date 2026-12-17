@@ -2,9 +2,39 @@ import { describe, expect, it } from "vitest";
 import {
   choisirIndicesRevision,
   MESSAGE_REVISION_INTERDITE_DPE,
+  messageRevisionEnAttenteIndices,
   revisionInterditeParDpe,
   type IndiceIrlConnu
 } from "./choix-indices-revision";
+
+// Défaut R4 de l'audit du 2026-12-14 : avertissement par bail en attente.
+describe("messageRevisionEnAttenteIndices", () => {
+  it("DATE_JO absente : bail, date, trimestre et raison en clair", () => {
+    expect(
+      messageRevisionEnAttenteIndices({
+        bailId: "bail-1",
+        dateRevision: "2026-06-15",
+        trimestre: 1,
+        raison: "date_publication_inconnue"
+      })
+    ).toBe(
+      "Révision du bail bail-1 (date de révision 2026-06-15, trimestre 1) en attente des indices IRL : un indice récent n'a pas de date de publication au JO (DATE_JO absente). Le job repassera demain."
+    );
+  });
+
+  it("chaque raison d'attente a un libellé", () => {
+    for (const raison of [
+      "verification_insee_anterieure",
+      "date_publication_inconnue",
+      "aucun_indice_publie",
+      "indice_precedent_absent"
+    ] as const) {
+      expect(messageRevisionEnAttenteIndices({ bailId: "b", dateRevision: "2026-06-15", trimestre: 2, raison })).not.toContain(
+        "undefined"
+      );
+    }
+  });
+});
 
 // Loi n° 89-462, art. 17-1 I (tmp/textes-legaux-art22-23.md) : la variation
 // « ne peut excéder, à la hausse, la variation d'un indice de référence des

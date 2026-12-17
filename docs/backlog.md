@@ -2640,11 +2640,14 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     « Révision de loyer ».
     Points mineurs de la relecture financial-logic-reviewer, laissés
     ouverts :
-    - attente silencieuse : quand le choix des indices est « en attente »,
-      le job ne journalise rien. Si l'INSEE change de format, plus aucune
-      tâche de révision n'est créée sans signal (`irlEstPerime` ne le voit
-      pas) ; à journaliser, et l'alerte de B3 ne doit pas dépendre des
-      indices ;
+    - attente silencieuse : **journalisation corrigée** (défaut R4 de
+      l'audit du 2026-12-14, commit « job de révision : baux en attente des
+      indices journalisés (R4) ») : un `logger.warn` par bail en attente,
+      avec la raison en clair (`DATE_JO` absente, vérification INSEE
+      antérieure, aucun indice publié, indice précédent absent), et le
+      nombre de baux en attente dans le message final du job. Reste
+      ouvert : un avertissement dans les journaux seulement, aucune alerte
+      à l'écran ; l'alerte de B3 ne dépend pas des indices ;
     - « publié » lu comme la date au JO (`DATE_JO`), qui peut suivre de
       quelques jours la parution INSEE (question 36) ;
     - `dateReference` du job calculée en UTC alors que la vérification

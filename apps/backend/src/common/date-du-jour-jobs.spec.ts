@@ -56,18 +56,23 @@ describe.each(CAS)("date du jour des jobs à 23 h 30 UTC ($saison)", ({ instant,
   it("job quotidien des tâches", async () => {
     figerHorloge(instant);
     const job = Object.create(TachesJobService.prototype) as TachesJobService;
-    const revision = vi.fn().mockResolvedValue(0);
+    const revision = vi.fn().mockResolvedValue({ creees: 1, enAttente: 2 });
     const regularisation = vi.fn().mockResolvedValue(0);
+    const log = vi.fn();
     Object.assign(job, {
       genererTachesDepuisAlertes: vi.fn().mockResolvedValue(0),
-      genererTachesRevisionLoyer: revision,
+      genererTachesRevisionLoyerAvecAttente: revision,
       genererTachesQuittanceMensuelle: vi.fn().mockResolvedValue(0),
       genererTachesRegularisationCharges: regularisation,
-      logger: { log: vi.fn() }
+      logger: { log }
     });
     await job.executerJobQuotidien();
     expect(revision).toHaveBeenCalledWith(attendu);
     expect(regularisation).toHaveBeenCalledWith(attendu);
+    // Défaut R4 : nombre de baux en attente des indices dans le message final.
+    expect(log).toHaveBeenCalledWith(
+      "Job tâches exécuté : 0 tâche(s) depuis alertes, 1 révision(s) de loyer, 2 révision(s) en attente des indices IRL, 0 quittance(s) mensuelle(s), 0 régularisation(s) de charges."
+    );
   });
 
   it("déclenchement manuel des tâches", async () => {

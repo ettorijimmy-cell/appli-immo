@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import path from "path";
-import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -1218,6 +1218,28 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
 
     expect(nombreCreees).toBe(0);
     expect(await tachesService.findAll({ type: "revision_loyer" })).toHaveLength(0);
+  });
+
+  // Défaut R4 de l'audit du 2026-12-14 : un bail en attente des indices
+  // (ici DATE_JO absente) ne passe plus en silence.
+  it("DATE_JO absente : rien n'est créé, un avertissement par bail, le total en attente dans le message du job", async () => {
+    const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+    await insererIndices([
+      { annee: 1999, trimestre: 1, valeur: "145.50", datePublication: null },
+      { annee: 1998, trimestre: 1, valeur: "143.00", datePublication: "1998-04-15" }
+    ]);
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    try {
+      const resultat = await tachesJobService.genererTachesRevisionLoyerAvecAttente("1999-06-15");
+
+      expect(resultat).toEqual({ creees: 0, enAttente: 1 });
+      expect(await tachesService.findAll({ type: "revision_loyer" })).toHaveLength(0);
+      expect(warn).toHaveBeenCalledWith(
+        `Révision du bail ${bail.id} (date de révision 1999-06-15, trimestre 1) en attente des indices IRL : un indice récent n'a pas de date de publication au JO (DATE_JO absente). Le job repassera demain.`
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   // Décision 1 du 2026-12-11 10 h 47 (art. 17-1 I) : le dernier indice du

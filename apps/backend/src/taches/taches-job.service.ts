@@ -3,6 +3,7 @@ import { Cron, CronExpression } from "@nestjs/schedule";
 import {
   calculerRevisionLoyer,
   choisirIndicesRevision,
+  messageRevisionEnAttenteIndices,
   dateConvenueRattachee,
   dateFinBornanteRegularisation,
   decomposerDate,
@@ -110,11 +111,11 @@ export class TachesJobService {
   async executerJobQuotidien(): Promise<void> {
     const dateReference = dateDuJourParis();
     const nombreCreeesAlertes = await this.genererTachesDepuisAlertes();
-    const nombreCreeesRevision = await this.genererTachesRevisionLoyer(dateReference);
+    const revision = await this.genererTachesRevisionLoyerAvecAttente(dateReference);
     const nombreCreeesQuittance = await this.genererTachesQuittanceMensuelle();
     const nombreCreeesRegularisation = await this.genererTachesRegularisationCharges(dateReference);
     this.logger.log(
-      `Job tâches exécuté : ${nombreCreeesAlertes} tâche(s) depuis alertes, ${nombreCreeesRevision} révision(s) de loyer, ${nombreCreeesQuittance} quittance(s) mensuelle(s), ${nombreCreeesRegularisation} régularisation(s) de charges.`
+      `Job tâches exécuté : ${nombreCreeesAlertes} tâche(s) depuis alertes, ${revision.creees} révision(s) de loyer, ${revision.enAttente} révision(s) en attente des indices IRL, ${nombreCreeesQuittance} quittance(s) mensuelle(s), ${nombreCreeesRegularisation} régularisation(s) de charges.`
     );
   }
 
@@ -205,6 +206,16 @@ export class TachesJobService {
    * aucune tâche.
    */
   async genererTachesRevisionLoyer(dateReference: string): Promise<number> {
+    return (await this.genererTachesRevisionLoyerAvecAttente(dateReference)).creees;
+  }
+
+  /**
+   * Même génération, avec le nombre de baux dont la révision attend les
+   * indices IRL (défaut R4 de l'audit du 2026-12-14) : chacun est
+   * journalisé en avertissement (raison en clair, par exemple DATE_JO
+   * absente), et le total figure dans le message final du job.
+   */
+  async genererTachesRevisionLoyerAvecAttente(dateReference: string): Promise<{ creees: number; enAttente: number }> {
     const bauxAvecClauseIndexation = await this.db
       .select()
       .from(baux)
@@ -212,6 +223,7 @@ export class TachesJobService {
     const dateDerniereVerificationInsee = await this.indicesIrlService.dateDerniereVerificationInsee();
 
     let nombreCreees = 0;
+    let enAttente = 0;
     for (const bail of bauxAvecClauseIndexation) {
       if (bail.trimestreReferenceRevision === null || !bail.loyerMensuel) {
         continue;
@@ -283,6 +295,15 @@ export class TachesJobService {
         dateDerniereVerificationInsee
       });
       if (choix.statut !== "ok") {
+        this.logger.warn(
+          messageRevisionEnAttenteIndices({
+            bailId: bail.id,
+            dateRevision: dateAnniversaire,
+            trimestre: bail.trimestreReferenceRevision,
+            raison: choix.raison
+          })
+        );
+        enAttente += 1;
         continue;
       }
       const { reference: indiceReference, precedent: indicePrecedent } = choix;
@@ -329,7 +350,7 @@ export class TachesJobService {
       });
       nombreCreees += 1;
     }
-    return nombreCreees;
+    return { creees: nombreCreees, enAttente };
   }
 
   /**

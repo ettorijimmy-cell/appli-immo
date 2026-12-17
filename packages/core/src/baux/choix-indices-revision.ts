@@ -86,7 +86,28 @@ export function choisirIndicesRevision(params: {
   return { statut: "ok", reference, precedent: { annee: precedent.annee, valeur: precedent.valeur } };
 }
 
-export type ClasseDpe = "A" | "B" | "C" | "D" | "E" | "F" | "G";
+const LIBELLES_RAISON_ATTENTE: Record<RaisonAttenteIndices, string> = {
+  verification_insee_anterieure: "la base n'a pas encore été comparée à l'INSEE après la date de révision",
+  date_publication_inconnue: "un indice récent n'a pas de date de publication au JO (DATE_JO absente)",
+  aucun_indice_publie: "aucun indice du trimestre de référence n'était publié à la date de révision",
+  indice_precedent_absent: "l'indice de l'année précédente manque"
+};
+
+/**
+ * Défaut R4 de l'audit du 2026-12-14 : le job des tâches journalise
+ * chaque bail dont la révision attend les indices (avertissement), au
+ * lieu de passer en silence.
+ */
+export function messageRevisionEnAttenteIndices(params: {
+  bailId: string;
+  dateRevision: string;
+  trimestre: number;
+  raison: RaisonAttenteIndices;
+}): string {
+  return `Révision du bail ${params.bailId} (date de révision ${params.dateRevision}, trimestre ${params.trimestre}) en attente des indices IRL : ${LIBELLES_RAISON_ATTENTE[params.raison]}. Le job repassera demain.`;
+}
+
+export type ClasseDpe ="A" | "B" | "C" | "D" | "E" | "F" | "G";
 
 /** Art. 17-1 III : aucune révision pour un logement classé F ou G. */
 export function revisionInterditeParDpe(classeDpe: ClasseDpe | null): boolean {
