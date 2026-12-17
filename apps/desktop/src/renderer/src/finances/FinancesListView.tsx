@@ -1,4 +1,4 @@
-import { calculerMontantRecuTotal, formaterDateCourteFr } from "core";
+import { avertissementLoyerPartiel, calculerMontantRecuTotal, formaterDateCourteFr } from "core";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
@@ -328,6 +328,8 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
   // null : rien de tapé, le champ montre les provisions du bail.
   const [chargesSaisies, setChargesSaisies] = useState<string | null>(null);
   const loyerPrevu = useLoyerPrevu(bailId, dateEcheance, type === "loyer");
+  const avertissement =
+    loyerPrevu.statut === "charge" ? avertissementLoyerPartiel(montant, loyerPrevu.prevu?.montant ?? null) : null;
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -463,6 +465,13 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
           />
         )}
       </div>
+
+      {/* Décision 42 : avertissement seulement, l'enregistrement reste possible. */}
+      {avertissement && (
+        <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {avertissement}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-600">

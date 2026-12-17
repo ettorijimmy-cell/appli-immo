@@ -9,6 +9,7 @@ import { dateFinBornanteRegularisation, type StatutBailRegularisation } from "..
 import { estDateIsoValide } from "../dates/calendrier";
 import { formaterMontantChiffres } from "../texte/formater-montant";
 import { centimesVersMontant, montantEnCentimes } from "./montant";
+import { verifierMontantSaisi } from "./verifier-montant-saisi";
 
 // Détail loyer / charges d'une échéance de loyer saisie à la main (décision
 // 41 de Jimmy du 2026-12-17) : le total et les charges sont saisis, le loyer
@@ -48,6 +49,25 @@ export function detaillerLoyerCharges(montant: string, charges: string): DetailL
     loyerHorsCharges: centimesVersMontant(centimesTotal - centimesCharges),
     charges: centimesVersMontant(centimesCharges)
   };
+}
+
+/**
+ * Avertissement non bloquant (décision 42 de Jimmy du 2026-12-17) : montant
+ * saisi inférieur à ce que le bail prévoit pour le mois (loyer + provisions,
+ * prorata compris). Pour un paiement partiel, le bailleur délivre un reçu,
+ * pas une quittance (loi n° 89-462, art. 21). null si le montant suffit, si
+ * le bail ne prévoit rien, ou tant que la saisie n'est pas un montant
+ * strictement positif (refusée à l'enregistrement).
+ */
+export function avertissementLoyerPartiel(montant: string, montantPrevu: string | null): string | null {
+  if (montantPrevu === null || verifierMontantSaisi(montant, { zeroAutorise: false }) !== null) {
+    return null;
+  }
+  const centimesPrevus = montantEnCentimes(montantPrevu);
+  if (montantEnCentimes(montant) >= centimesPrevus) {
+    return null;
+  }
+  return `Montant inférieur au loyer du bail pour ce mois (${formaterMontantChiffres(centimesPrevus)} €) : pour un paiement partiel, la loi prévoit un reçu et non une quittance.`;
 }
 
 export interface BailEcheancePrevue {

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
   creerBailActif,
   creerEcheanceLoyer,
@@ -15,6 +16,13 @@ import { erreursAttendues, expect, test } from "./fixtures";
 // « dont charges » prérempli avec les provisions du bail pour le mois, loyer
 // hors charges = total − charges, refus au-delà du total. « Compléter loyer /
 // charges » depuis Finances ; depuis la tâche : quittance-tache.spec.ts.
+
+// Le formulaire ne se ferme qu'une fois l'échéance enregistrée. Ne pas
+// attendre la disparition de « Créer le paiement » : pendant l'envoi, le
+// bouton s'appelle « Création… ».
+async function attendreFormulaireFerme(page: Page): Promise<void> {
+  await expect(page.getByRole("button", { name: "Nouveau paiement" })).toBeVisible();
+}
 
 test.describe("compléter", () => {
   test.use({ erreursConsoleAttendues: erreursAttendues(erreurHttpAttendue(400, /\/completer-detail$/)) });
@@ -119,7 +127,43 @@ test("nouveau paiement : « dont charges » prérempli, modifiable, refusé au-d
   await charges.fill("35,50");
   await expect(page.getByText("Loyer hors charges : 644,50 €.")).toBeVisible();
   await creerPaiement.click();
-  await expect(creerPaiement).toBeHidden();
+  await attendreFormulaireFerme(page);
   const creees = (await lire<PaiementApi[]>(api, `/paiements?bailId=${bail.id}`)).filter((p) => p.id !== echeanceEntree.id);
   expect(creees).toMatchObject([{ montant: "680.00", loyerHorsCharges: "644.50", charges: "35.50", dateEcheance }]);
+});
+
+// Décision 42 du 2026-12-17 : avertissement non bloquant.
+test("nouveau paiement inférieur au loyer du bail : avertissement, enregistrement possible", async ({ page, api, suffixe }) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail, echeanceEntree } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "650.00",
+    provisionsCharges: "30.00",
+    dateDebut: jourDuMois(-3, 1)
+  });
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Nouveau paiement" }).click();
+  await page.getByLabel("Bail", { exact: true }).selectOption(bail.id);
+  await page.getByLabel("Échéance", { exact: true }).fill(jourDuMois(-1, 5));
+  const montant = page.getByLabel("Montant dû", { exact: true });
+  const avertissement = page.getByRole("status").filter({ hasText: "Montant inférieur" });
+
+  await montant.fill("680");
+  await expect(page.getByText("Loyer hors charges : 650,00 €.")).toBeVisible();
+  await expect(avertissement).toHaveCount(0);
+  await montant.fill("500");
+  await expect(avertissement).toHaveText(
+    "Montant inférieur au loyer du bail pour ce mois (680,00 €) : pour un paiement partiel, la loi prévoit un reçu et non une quittance."
+  );
+
+  // Seulement pour un loyer.
+  await page.getByLabel("Type", { exact: true }).selectOption("charges");
+  await expect(avertissement).toHaveCount(0);
+  await page.getByLabel("Type", { exact: true }).selectOption("loyer");
+  await expect(avertissement).toHaveCount(1);
+
+  const creerPaiement = page.getByRole("button", { name: "Créer le paiement" });
+  await creerPaiement.click();
+  await attendreFormulaireFerme(page);
+  const creees = (await lire<PaiementApi[]>(api, `/paiements?bailId=${bail.id}`)).filter((p) => p.id !== echeanceEntree.id);
+  expect(creees).toMatchObject([{ montant: "500.00", loyerHorsCharges: "470.00", charges: "30.00" }]);
 });

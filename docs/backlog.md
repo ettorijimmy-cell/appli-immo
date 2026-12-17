@@ -417,6 +417,14 @@ les trois parcours ci-dessus).
     sans ce champ (desktop installé avant, nombreux appelants de test).
     Provisions : valeur actuelle du bail, leurs changements ne sont pas
     historisés. Couvert par l'e2e (`loyer-charges.spec.ts`).
+  - **Loyer saisi inférieur au loyer du bail : avertissement — fait**
+    (décision 42 du 2026-12-17). « Nouveau paiement » signale, sans bloquer,
+    un total inférieur à ce que le bail prévoit pour le mois (loyer +
+    provisions, prorata compris) : un paiement partiel donne un reçu, pas une
+    quittance (art. 21). Couvert par l'e2e (`loyer-charges.spec.ts`). Reste
+    possible : une échéance saisie à 500 € pour 680 € dus, puis payée, est
+    « payée » et reçoit une tâche de quittance ; Briky ne produit pas de
+    reçu.
   - **« Compléter loyer / charges » — fait** (décision 41 du 2026-12-17),
     pour une échéance sans détail : saisie à la main avant « dont charges »,
     antérieure au 2026-08-31, ou d'entrée d'un bail activé avant le

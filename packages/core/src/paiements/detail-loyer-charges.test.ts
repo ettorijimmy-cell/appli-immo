@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { detaillerLoyerCharges, echeanceLoyerPrevue, RefusDetailLoyer, type BailEcheancePrevue } from "./detail-loyer-charges";
+import {
+  avertissementLoyerPartiel,
+  detaillerLoyerCharges,
+  echeanceLoyerPrevue,
+  RefusDetailLoyer,
+  type BailEcheancePrevue
+} from "./detail-loyer-charges";
 
 const BAIL: BailEcheancePrevue = {
   statut: "actif",
@@ -25,6 +31,27 @@ describe("detaillerLoyerCharges", () => {
     expect(() => detaillerLoyerCharges("500.00", "500.01")).toThrow(
       "Les charges (500,01 €) ne peuvent pas dépasser le montant de l'échéance (500,00 €)."
     );
+  });
+});
+
+describe("avertissementLoyerPartiel", () => {
+  it("avertit dès un centime de moins, montant prévu au format français", () => {
+    const message =
+      "Montant inférieur au loyer du bail pour ce mois (680,00 €) : pour un paiement partiel, la loi prévoit un reçu et non une quittance.";
+    expect(avertissementLoyerPartiel("500", "680.00")).toBe(message);
+    expect(avertissementLoyerPartiel("679,99", "680.00")).toBe(message);
+  });
+
+  it("rien si le montant est égal ou supérieur, ou si le bail ne prévoit rien", () => {
+    expect(avertissementLoyerPartiel("680,00", "680.00")).toBeNull();
+    expect(avertissementLoyerPartiel("700", "680.00")).toBeNull();
+    expect(avertissementLoyerPartiel("500", null)).toBeNull();
+  });
+
+  it("rien tant que la saisie n'est pas un montant strictement positif", () => {
+    for (const saisie of ["", "abc", "0", "-5"]) {
+      expect(avertissementLoyerPartiel(saisie, "680.00"), saisie).toBeNull();
+    }
   });
 });
 

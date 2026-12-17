@@ -2106,6 +2106,8 @@ demande « dont charges » pour un loyer, prérempli par
 total − charges (`detaillerLoyerCharges` ; 400 si charges < 0 ou > total, ou
 pour un autre type que loyer) ; champ facultatif dans l'API, les deux
 colonnes restent alors `NULL`.
+Total inférieur à ce que le bail prévoit pour le mois : avertissement non
+bloquant dans le formulaire (`avertissementLoyerPartiel`, décision 42).
 « Compléter loyer / charges » (Finances, et carte de la tâche après un
 refus) les renseigne : `PATCH /paiements/:id/completer-detail` `{ charges }`,
 sous le verrou du bail, `updated_by` et `journal_audit` (`modification`,
