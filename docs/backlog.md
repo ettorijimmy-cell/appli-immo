@@ -394,6 +394,18 @@ les trois parcours ci-dessus).
     serveur. `apps/backend/src/common/modeles-word-embarques.spec.ts`
     vérifie que chaque modèle Word lu par un service est versionné et copié
     au build.
+  - **Format des e-mails : aligné sur les documents** (décision 36 du
+    2026-12-17, commit « dates et montants des e-mails au format
+    français »). Dates JJ/MM/AAAA et montants avec une virgule dans les
+    huit courriers générés : quittance, impayé, régularisation des charges,
+    révision de loyer (et sa régénération après « Corriger le loyer »),
+    entretien d'équipement, document expiré, relance de sinistre, remise de
+    l'état des lieux (qui écrivait « 3 novembre 2026 »). La période d'une
+    quittance reste « janvier 2026 ». Aucun e-mail n'est généré pour le
+    préavis ni pour la restitution du dépôt. Courriers déjà préparés
+    (`tache.metadata.notificationCorps`) : non réécrits, ils partent à
+    l'ancien format. Reste ouvert : la relance de sinistre imprime le code
+    du type (« degat_eaux ») au lieu d'un libellé.
   - **C6, fiche propriétaire : fait** (décisions 10 et 26 à 29 du
     2026-12-17). Table `proprietaire` et `bien.proprietaire_id` (migration
     0085, avec reprise des biens en nom propre), routes `/proprietaires`,

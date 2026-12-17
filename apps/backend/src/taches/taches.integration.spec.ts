@@ -691,7 +691,7 @@ describe("Tâches — génération depuis alertes, idempotence, actions (intégr
       const metadata = tacheCreee?.metadata as Record<string, unknown> | null;
       expect(metadata?.notificationObjet).toBe("Relance — Immeuble Tâches Test — n°1");
       expect(metadata?.notificationCorps).toBe(
-        "Bonjour Assurup, sinistre degat_eaux déclaré le 2026-06-01 pour Immeuble Tâches Test — n°1 reste sans nouvelle."
+        "Bonjour Assurup, sinistre degat_eaux déclaré le 01/06/2026 pour Immeuble Tâches Test — n°1 reste sans nouvelle."
       );
       expect(metadata?.notificationIndisponible).toBeUndefined();
     });
@@ -770,7 +770,7 @@ describe("Tâches — génération depuis alertes, idempotence, actions (intégr
       const metadata = tacheCreee?.metadata as Record<string, unknown> | null;
       expect(metadata?.notificationObjet).toBe(`Objet Immeuble Tâches Test — n°1`);
       expect(metadata?.notificationCorps).toBe(
-        "Ilan Devos doit 800.00 € (loyer) depuis le 2026-06-05, bien Immeuble Tâches Test — n°1."
+        "Ilan Devos doit 800,00 € (loyer) depuis le 05/06/2026, bien Immeuble Tâches Test — n°1."
       );
       expect(metadata?.notificationIndisponible).toBeUndefined();
     });
@@ -881,7 +881,7 @@ describe("Tâches — génération depuis alertes, idempotence, actions (intégr
       const metadata = tacheCreee?.metadata as Record<string, unknown> | null;
       expect(metadata?.notificationObjet).toBeNull();
       expect(metadata?.notificationCorps).toBe(
-        "Ilan Devos Immeuble Tâches Test — n°1 ballon d'eau chaude 2026-01-01"
+        "Ilan Devos Immeuble Tâches Test — n°1 ballon d'eau chaude 01/01/2026"
       );
     });
 
@@ -929,7 +929,7 @@ describe("Tâches — génération depuis alertes, idempotence, actions (intégr
       const [tacheCreee] = await tachesService.findAll({ type: "document_expire", appartementId });
       const metadata = tacheCreee?.metadata as Record<string, unknown> | null;
       expect(metadata?.notificationCorps).toBe(
-        "Ilan Devos Immeuble Tâches Test — n°1 diagnostic-expire.pdf 2026-06-01"
+        "Ilan Devos Immeuble Tâches Test — n°1 diagnostic-expire.pdf 01/06/2026"
       );
     });
 
@@ -977,7 +977,7 @@ describe("Tâches — génération depuis alertes, idempotence, actions (intégr
       const [tacheCreee] = await tachesService.findAll({ type: "document_expire", bailId: bail.id });
       const metadata = tacheCreee?.metadata as Record<string, unknown> | null;
       expect(metadata?.notificationCorps).toBe(
-        "Ilan Devos Immeuble Tâches Test — n°1 assurance-expiree.pdf 2026-06-01"
+        "Ilan Devos Immeuble Tâches Test — n°1 assurance-expiree.pdf 01/06/2026"
       );
     });
 
@@ -1454,7 +1454,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
     const metadata = tacheAppliquee.metadata as Record<string, unknown>;
     expect(metadata.notificationObjet).toBe("Révision de votre loyer — Immeuble Révision Loyer Test — n°1");
     expect(metadata.notificationCorps).toBe(
-      "Bonjour Ilan Devos, nouveau loyer pour Immeuble Révision Loyer Test — n°1 : 810.00 € (au lieu de 800.00 €) à compter du 1999-06-15."
+      "Bonjour Ilan Devos, nouveau loyer pour Immeuble Révision Loyer Test — n°1 : 810,00 € (au lieu de 800,00 €) à compter du 15/06/1999."
     );
 
     const [ligneHistorique] = await db.select().from(revisionLoyer).where(eq(revisionLoyer.bailId, bail.id));
@@ -1504,7 +1504,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
       expect(appliquee.dateEcheance).toBe("1999-06-15");
       const [ligne] = await historique(bailId);
       expect(ligne?.dateEffet).toBe("1999-09-01");
-      expect((appliquee.metadata as Record<string, unknown>).notificationCorps).toContain("à compter du 1999-09-01");
+      expect((appliquee.metadata as Record<string, unknown>).notificationCorps).toContain("à compter du 01/09/1999");
     });
 
     it("demande avant la date convenue : effet à la date convenue", async () => {
@@ -2215,7 +2215,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
           await tachesService.appliquerRevision(t!.id, "186.19", "1999-06-20");
           const [appliquee] = await db.select().from(tache).where(eq(tache.id, t!.id));
           const metadata = appliquee!.metadata as Record<string, unknown>;
-          expect(metadata.notificationCorps).toContain("186.19");
+          expect(metadata.notificationCorps).toContain("186,19 €");
           expect(metadata.notificationLoyerApres).toBe("186.19");
           return { bail, tacheId: t!.id, metadata };
         }
@@ -2237,7 +2237,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
           expect(apres.statut).toBe("en_cours");
           // Même gabarit, mêmes variables : seul le nouveau loyer change
           // (loyer avant la révision et date d'effet inchangés).
-          expect(apres.metadata.notificationCorps).toBe(String(metadata.notificationCorps).replace("186.19", "816.19"));
+          expect(apres.metadata.notificationCorps).toBe(String(metadata.notificationCorps).replace("186,19", "816,19"));
           expect(apres.metadata.notificationObjet).toBe(metadata.notificationObjet);
           expect(apres.metadata.notificationLoyerApres).toBe("816.19");
           expect(apres.metadata.loyerPropose).toBe("816.19");
@@ -2572,7 +2572,7 @@ describe("Tâches — quittance mensuelle (intégration Postgres réelle)", () =
     const metadata = tacheCreee?.metadata as Record<string, unknown>;
     expect(metadata.notificationObjet).toBe("Quittance de loyer — janvier 2026 — Immeuble Quittance Test — n°1");
     expect(metadata.notificationCorps).toBe(
-      "Bonjour Ilan Devos, quittance Immeuble Quittance Test — n°1, période janvier 2026, montant 800.00 €."
+      "Bonjour Ilan Devos, quittance Immeuble Quittance Test — n°1, période janvier 2026, montant 800,00 €."
     );
   });
 

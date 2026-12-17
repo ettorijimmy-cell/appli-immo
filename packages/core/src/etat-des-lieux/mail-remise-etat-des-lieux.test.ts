@@ -17,7 +17,7 @@ describe("construireMailRemiseEtatDesLieux", () => {
       objet: "État des lieux de sortie — 12 rue Turgot, 75009 Paris",
       corps:
         "Bonjour,\n\n" +
-        "Vous trouverez ci-joint l'état des lieux de sortie du logement situé 12 rue Turgot, 75009 Paris, signé le 3 novembre 2026 à Paris.\n\n" +
+        "Vous trouverez ci-joint l'état des lieux de sortie du logement situé 12 rue Turgot, 75009 Paris, signé le 03/11/2026 à Paris.\n\n" +
         "Cordialement,\nSCI Turgot"
     });
   });
@@ -25,7 +25,7 @@ describe("construireMailRemiseEtatDesLieux", () => {
   it("sortie après une entrée papier : annonce la copie numérisée de l'entrée jointe", () => {
     expect(construireMailRemiseEtatDesLieux({ ...SORTIE, scanEntreePapierJoint: true }).corps).toBe(
       "Bonjour,\n\n" +
-        "Vous trouverez ci-joint l'état des lieux de sortie du logement situé 12 rue Turgot, 75009 Paris, signé le 3 novembre 2026 à Paris.\n\n" +
+        "Vous trouverez ci-joint l'état des lieux de sortie du logement situé 12 rue Turgot, 75009 Paris, signé le 03/11/2026 à Paris.\n\n" +
         "Vous trouverez également ci-joint la copie numérisée de l'état des lieux d'entrée, établi et signé sur papier.\n\n" +
         "Cordialement,\nSCI Turgot"
     );
@@ -42,24 +42,19 @@ describe("construireMailRemiseEtatDesLieux", () => {
   it("reprend le lieu de signature, qui peut différer de la ville du logement", () => {
     const mail = construireMailRemiseEtatDesLieux({ ...SORTIE, lieuSignature: "Lyon" });
 
-    expect(mail.corps).toContain("signé le 3 novembre 2026 à Lyon.");
+    expect(mail.corps).toContain("signé le 03/11/2026 à Lyon.");
   });
 
-  it("premier du mois : 1er", () => {
-    const mail = construireMailRemiseEtatDesLieux({ ...SORTIE, dateSignature: "2026-08-01" });
-
-    expect(mail.corps).toContain("signé le 1er août 2026");
-  });
-
+  // Décision 36 du 2026-12-17 : même format que les documents.
   it.each([
-    ["2026-01-15", "15 janvier 2026"],
-    ["2026-02-02", "2 février 2026"],
-    ["2026-12-31", "31 décembre 2026"]
-  ])("%s → %s, sans zéro devant le jour", (dateSignature, attendu) => {
-    expect(construireMailRemiseEtatDesLieux({ ...SORTIE, dateSignature }).corps).toContain(`signé le ${attendu}`);
+    ["2026-08-01", "01/08/2026"],
+    ["2026-02-02", "02/02/2026"],
+    ["2026-12-31", "31/12/2026"]
+  ])("date en JJ/MM/AAAA : %s → %s", (dateSignature, attendu) => {
+    expect(construireMailRemiseEtatDesLieux({ ...SORTIE, dateSignature }).corps).toContain(`signé le ${attendu} à Paris.`);
   });
 
-  it.each(["", "2026-13-01", "03/11/2026", "2026-11"])("refuse une date inexploitable : %s", (dateSignature) => {
+  it.each(["", "2026-13-01", "2026-02-30", "03/11/2026", "2026-11"])("refuse une date inexploitable : %s", (dateSignature) => {
     expect(() => construireMailRemiseEtatDesLieux({ ...SORTIE, dateSignature })).toThrow("Date de signature invalide");
   });
 

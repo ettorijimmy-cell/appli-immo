@@ -8,6 +8,7 @@ import {
   decomposerDate,
   derniereDateAnniversairePassee,
   estEcheanceMoisNonDu,
+  formaterDateCourteFr,
   libelleMoisDepuisDate,
   messageDatePeriodeInvalide,
   periodeRegularisationAnnuelle,
@@ -39,6 +40,7 @@ import { DATABASE_CONNECTION } from "../database/database.module";
 import { IndicesIrlService } from "../indices-irl/indices-irl.service";
 import { ModelesCourrierService } from "../modeles-courrier/modeles-courrier.service";
 import { RegularisationChargesService, type BilanRegularisationBail } from "../regularisation-charges/regularisation-charges.service";
+import { montantCourrier } from "./courrier-revision";
 
 const LIBELLES_TYPE_EQUIPEMENT: Record<string, string> = {
   chaudiere: "chaudière",
@@ -749,9 +751,9 @@ export class TachesJobService {
       const variables = {
         nomLocataire: `${titulaire.prenom} ${titulaire.nom}`,
         libelleBien,
-        montant: bilan.solde,
-        periodeDebut: bilan.periodeDebut,
-        periodeFin: bilan.periodeFin
+        montant: montantCourrier(bilan.solde),
+        periodeDebut: formaterDateCourteFr(bilan.periodeDebut),
+        periodeFin: formaterDateCourteFr(bilan.periodeFin)
       };
       const { objet, corps } = resoudreModeleCourrier({ objet: modele.objet, corps: modele.corps }, variables);
       return { ...donneesBilan, notificationObjet: objet, notificationCorps: corps };
@@ -993,7 +995,7 @@ export class TachesJobService {
         nomLocataire: `${titulaire.prenom} ${titulaire.nom}`,
         libelleBien,
         periode,
-        montant: paiement.montant
+        montant: montantCourrier(paiement.montant)
       };
       const { objet, corps } = resoudreModeleCourrier({ objet: modele.objet, corps: modele.corps }, variables);
       return { notificationObjet: objet, notificationCorps: corps };
@@ -1016,8 +1018,8 @@ export class TachesJobService {
         return {
           nomLocataire,
           libelleBien,
-          montant: paiement.montant,
-          dateEcheance: paiement.dateEcheance,
+          montant: montantCourrier(paiement.montant),
+          dateEcheance: formaterDateCourteFr(paiement.dateEcheance),
           typePaiement: paiement.type === "charges" ? "charges" : "loyer"
         };
       }
@@ -1032,7 +1034,7 @@ export class TachesJobService {
           nomLocataire,
           libelleBien,
           typeEquipement: LIBELLES_TYPE_EQUIPEMENT[equipement.type] ?? equipement.type,
-          dateEcheance: alerte.dateReference
+          dateEcheance: formaterDateCourteFr(alerte.dateReference)
         };
       }
       case "document_expire": {
@@ -1042,7 +1044,7 @@ export class TachesJobService {
           nomLocataire,
           libelleBien,
           nomDocument: document.nomFichier,
-          dateExpiration: document.dateExpiration ?? ""
+          dateExpiration: document.dateExpiration ? formaterDateCourteFr(document.dateExpiration) : ""
         };
       }
       default:
@@ -1171,7 +1173,7 @@ export class TachesJobService {
         nomAssureur: contactLigne.nom,
         libelleBien,
         typeSinistre: sinistreLigne.type,
-        dateDeclaration: sinistreLigne.dateDeclaration
+        dateDeclaration: formaterDateCourteFr(sinistreLigne.dateDeclaration)
       };
       const { objet, corps } = resoudreModeleCourrier({ objet: modele.objet, corps: modele.corps }, variables);
       return { metadata: { notificationObjet: objet, notificationCorps: corps }, sinistreId: sinistreLigne.id };

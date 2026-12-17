@@ -253,7 +253,13 @@ describe.skipIf(!SERVEUR_JETABLE)("Lectures pendant une transaction, une seule c
 
     expect(resultat).toMatchObject({ chargesReelles: "500.00", sens: "faveur_proprietaire", tacheCreee: true });
     const [ligne] = await db.select().from(tache).where(eq(tache.id, resultat.tacheId!));
-    expect(ligne!.metadata).toMatchObject({ notificationObjet: "Régularisation — 1 rue de la Connexion — n°1" });
+    expect(ligne!.metadata).toMatchObject({
+      notificationObjet: "Régularisation — 1 rue de la Connexion — n°1",
+      // Décision 36 : format français dans le courrier, montants bruts dans
+      // les données de la tâche.
+      notificationCorps: "Léa Durand : 420,00 € du 15/03/2024 au 14/03/2025.",
+      solde: "420.00"
+    });
     expect(await db.select().from(bilanRegularisationCharges).where(eq(bilanRegularisationCharges.bailId, bailId))).toHaveLength(1);
   });
 

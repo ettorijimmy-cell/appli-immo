@@ -1,11 +1,28 @@
 import { NotFoundException } from "@nestjs/common";
-import { formaterListeNoms, resoudreModeleCourrier } from "core";
+import {
+  formaterDateCourteFr,
+  formaterListeNoms,
+  formaterMontantChiffres,
+  montantEnCentimes,
+  resoudreModeleCourrier
+} from "core";
 import { appartements, bailLocataires, bien, locataires, modeleCourrier, type Database } from "db";
 import { and, eq, isNull } from "drizzle-orm";
 
 export const CODE_MODELE_REVISION_LOYER = "revision_loyer";
 
 export type CourrierRevision = ReturnType<typeof resoudreModeleCourrier>;
+
+/**
+ * Montant imprimé dans un e-mail : « 1 250,50 », sans « € » (le modèle de
+ * courrier le porte), avec la fonction des documents Word. Décision 36 du
+ * 2026-12-17 : dates JJ/MM/AAAA (formaterDateCourteFr) et montants avec une
+ * virgule dans tous les e-mails ; le format est posé dans les variables,
+ * jamais dans les modèles stockés en base.
+ */
+export function montantCourrier(montant: string): string {
+  return formaterMontantChiffres(montantEnCentimes(montant));
+}
 
 /**
  * Seule fonction qui produit le courrier de révision de loyer : à
@@ -50,9 +67,9 @@ export async function preparerCourrierRevision(
     {
       nomLocataire,
       libelleBien,
-      loyerAvant: params.loyerAvant,
-      loyerApres: params.loyerApres,
-      dateEffet: params.dateEffet
+      loyerAvant: montantCourrier(params.loyerAvant),
+      loyerApres: montantCourrier(params.loyerApres),
+      dateEffet: formaterDateCourteFr(params.dateEffet)
     }
   );
 }

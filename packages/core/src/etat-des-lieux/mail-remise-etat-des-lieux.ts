@@ -1,4 +1,6 @@
-export type PhaseMailRemise = "entree" | "sortie";
+import { estDateIsoValide, formaterDateCourteFr } from "../dates/calendrier";
+
+export type PhaseMailRemise ="entree" | "sortie";
 
 export interface DonneesMailRemise {
   phase: PhaseMailRemise;
@@ -21,28 +23,12 @@ export interface MailRemise {
 
 const LIBELLE_PHASE: Record<PhaseMailRemise, string> = { entree: "d'entrée", sortie: "de sortie" };
 
-const MOIS = [
-  "janvier",
-  "février",
-  "mars",
-  "avril",
-  "mai",
-  "juin",
-  "juillet",
-  "août",
-  "septembre",
-  "octobre",
-  "novembre",
-  "décembre"
-];
-
-function formaterDateLongue(dateIso: string): string {
-  const [annee, mois, jour] = dateIso.split("-").map(Number);
-  const libelleMois = mois ? MOIS[mois - 1] : undefined;
-  if (!annee || !libelleMois || !jour) {
+// JJ/MM/AAAA, comme tous les e-mails et documents (décision 36 du 2026-12-17).
+function formaterDateSignature(dateIso: string): string {
+  if (!estDateIsoValide(dateIso)) {
     throw new Error(`Date de signature invalide : ${dateIso}`);
   }
-  return `${jour === 1 ? "1er" : jour} ${libelleMois} ${annee}`;
+  return formaterDateCourteFr(dateIso);
 }
 
 // Sobre et factuel, sans aucune affirmation juridique : le mail indique ce
@@ -56,7 +42,7 @@ export function construireMailRemiseEtatDesLieux(donnees: DonneesMailRemise): Ma
     corps: [
       "Bonjour,",
       "",
-      `Vous trouverez ci-joint l'état des lieux ${phase} du logement situé ${adresse}, signé le ${formaterDateLongue(donnees.dateSignature)} à ${donnees.lieuSignature}.`,
+      `Vous trouverez ci-joint l'état des lieux ${phase} du logement situé ${adresse}, signé le ${formaterDateSignature(donnees.dateSignature)} à ${donnees.lieuSignature}.`,
       ...(donnees.scanEntreePapierJoint
         ? ["", "Vous trouverez également ci-joint la copie numérisée de l'état des lieux d'entrée, établi et signé sur papier."]
         : []),

@@ -2299,6 +2299,13 @@ erreur explicite listant la ou les variables manquantes plutôt que de
 laisser un `{{cle}}` littéral dans le résultat (jamais de substitution
 silencieuse).
 
+**Format des valeurs** (décision 36 du 2026-12-17) : dates JJ/MM/AAAA
+(`formaterDateCourteFr`) et montants avec une virgule, « 1 250,50 »
+(`montantCourrier`, `apps/backend/src/taches/courrier-revision.ts`), mêmes
+fonctions que les documents Word. Le format est posé dans les variables ; les
+modèles stockés ne changent pas. Les autres clés de `tache.metadata`
+(`solde`, `notificationLoyerApres`…) restent des données brutes.
+
 **`ModelesCourrierService`** : `findByCode(code)` (résolution par le
 consommateur) et `upsertModeleCourrier(...)`, idempotent par `code` —
 réutilisable par tout script de seed futur (quittance à l'Étape 4). Pas

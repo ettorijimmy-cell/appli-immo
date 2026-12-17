@@ -118,7 +118,9 @@ test("révision appliquée : demande aujourd'hui par défaut, effet à la demand
   expect(bailApres.loyerMensuel).toBe("810.81");
   const [tache] = await lire<TacheApi[]>(api, `/taches?type=revision_loyer&bailId=${bail.id}`);
   expect(tache).toMatchObject({ statut: "en_cours", dateEcheance: dateConvenue });
-  expect(tache?.metadata?.["notificationCorps"]).toContain(`à compter du ${aujourdHui}`);
+  expect(tache?.metadata?.["notificationCorps"]).toContain(
+    `: 810,81 € (au lieu de 800,00 €) à compter du ${dateFr(aujourdHui)}.`
+  );
 });
 
 test("loyer corrigé après la création de la tâche : la carte affiche le loyer actuel et la proposition recalculée (lot B4)", async ({
@@ -175,8 +177,8 @@ test("révision appliquée par erreur puis loyer corrigé : courrier en attente 
   await expect(section.getByRole("note", { name: "Avertissement sur le courrier de révision" })).toHaveCount(0);
   const tacheApres = await lire<TacheApi>(api, `/taches/${tache.id}`);
   expect(tacheApres.statut).toBe("en_cours");
-  expect(String(tacheApres.metadata?.notificationCorps)).toContain("810.81");
-  expect(String(tacheApres.metadata?.notificationCorps)).not.toContain("180.81");
+  expect(String(tacheApres.metadata?.notificationCorps)).toContain("810,81 €");
+  expect(String(tacheApres.metadata?.notificationCorps)).not.toContain("180,81");
 
   // Courrier envoyé (tâche faite), puis nouvelle correction : avertissement.
   const marquage = await api.patch(`/taches/${tache.id}/marquer-fait`);

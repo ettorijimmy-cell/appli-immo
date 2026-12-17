@@ -174,7 +174,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
             indiceReferenceValeur: "145.17",
             indicePrecedentValeur: "142.29",
             notificationObjet: "Révision de votre loyer",
-            notificationCorps: "Nouveau loyer : 186.19 €.",
+            notificationCorps: "Nouveau loyer : 186,19 €.",
             notificationLoyerApres: "186.19"
           }
         })
@@ -320,7 +320,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
         // La tâche n'est pas passée à « fait » ; le reste des métadonnées
         // (courrier) est gardé.
         expect(apres.statut).toBe("en_cours");
-        expect(apres.metadata.notificationCorps).toBe("Nouveau loyer : 186.19 €.");
+        expect(apres.metadata.notificationCorps).toBe("Nouveau loyer : 186,19 €.");
         const envoyeLe = apres.metadata.envoyeLe as string;
         expect(new Date(envoyeLe).toISOString()).toBe(envoyeLe);
         expect(erreurs).toHaveBeenCalledTimes(1);
@@ -421,8 +421,8 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
     expect((await correction).messageCourrier).toBe(AVERTISSEMENT_DEJA_ENVOYE);
     // L'e-mail parti annonçait l'ancien montant ; le courrier enregistré
     // n'est pas réécrit après coup.
-    expect(envois).toEqual([{ destinataire: "lea.durand@example.com", corps: "Nouveau loyer : 186.19 €." }]);
-    expect((await statutTache(tacheId)).metadata.notificationCorps).toBe("Nouveau loyer : 186.19 €.");
+    expect(envois).toEqual([{ destinataire: "lea.durand@example.com", corps: "Nouveau loyer : 186,19 €." }]);
+    expect((await statutTache(tacheId)).metadata.notificationCorps).toBe("Nouveau loyer : 186,19 €.");
   });
 
   it("envoi pendant une correction : il attend le verrou, relit le courrier et envoie le courrier corrigé", async () => {
@@ -445,7 +445,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
         .set({
           metadata: {
             ...(ligne!.metadata as Record<string, unknown>),
-            notificationCorps: "Nouveau loyer : 816.19 €.",
+            notificationCorps: "Nouveau loyer : 816,19 €.",
             notificationLoyerApres: "816.19"
           }
         })
@@ -459,7 +459,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
     await correction;
 
     expect((await envoi).statut).toBe("fait");
-    expect(envois).toEqual([{ destinataire: "lea.durand@example.com", corps: "Nouveau loyer : 816.19 €." }]);
+    expect(envois).toEqual([{ destinataire: "lea.durand@example.com", corps: "Nouveau loyer : 816,19 €." }]);
   });
 
   it("envoi et correction simultanés sans entrelacement forcé, cinq essais : jamais un courrier faux sans avertissement", async () => {
@@ -469,12 +469,12 @@ describe.skipIf(!SERVEUR_JETABLE)("Envoi du courrier de révision : verrou de la
       const [envoi, correction] = await Promise.all([envoyer(tacheId), corriger(bailId)]);
       expect(envoi.statut, `essai ${essai}`).toBe("fait");
       expect(envois, `essai ${essai}`).toHaveLength(1);
-      if (envois[0]!.corps.includes("186.19")) {
+      if (envois[0]!.corps.includes("186,19")) {
         // Envoi d'abord : la correction l'a vu et avertit.
         expect(correction.messageCourrier, `essai ${essai}`).toBe(AVERTISSEMENT_DEJA_ENVOYE);
       } else {
         // Correction d'abord : le courrier corrigé est parti.
-        expect(envois[0]!.corps, `essai ${essai}`).toContain("816.19");
+        expect(envois[0]!.corps, `essai ${essai}`).toContain("816,19 € (au lieu de 800,00 €)");
         expect(correction.messageCourrier, `essai ${essai}`).toBe("Le courrier de révision en attente a été mis à jour : 816,19 €.");
       }
     }
