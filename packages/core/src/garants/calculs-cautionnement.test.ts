@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calculerMontantEcheanceLoyer } from "../baux/echeances";
 import { montantEnCentimes } from "../paiements/montant";
 import {
+  calculerDateFinBailInitial,
   calculerDateFinEngagementCaution,
   calculerFinEngagementColocation,
   calculerPlafondCautionnement,
@@ -59,6 +60,35 @@ describe("dernierJourDePeriode", () => {
       expect(() => dernierJourDePeriode(date, 12)).toThrow(/date AAAA-MM-JJ attendue/);
       expect(() => calculerFinEngagementColocation(date)).toThrow(/date AAAA-MM-JJ attendue/);
     }
+  });
+});
+
+// Décision 8 (défaut C4) : la date de fin du bail imprimée est le dernier
+// jour inclus, même règle que l'expiration de l'acte de cautionnement.
+describe("calculerDateFinBailInitial (dernier jour inclus)", () => {
+  it("bail vide de 3 ans du 01/09/2025 → 31/08/2028", () => {
+    expect(calculerDateFinBailInitial("2025-09-01", { typeBail: "vide", regime: "sci_familiale" })).toBe("2028-08-31");
+    expect(calculerDateFinBailInitial("2026-07-01", { typeBail: "vide", regime: "personne_physique" })).toBe(
+      "2029-06-30"
+    );
+  });
+
+  it("bail vide de 6 ans, meublé d'un an, meublé étudiant de 9 mois", () => {
+    expect(calculerDateFinBailInitial("2026-07-01", { typeBail: "vide", regime: "sci_non_familiale" })).toBe(
+      "2032-06-30"
+    );
+    expect(calculerDateFinBailInitial("2026-09-01", { typeBail: "meuble", regime: "standard" })).toBe("2027-08-31");
+    expect(calculerDateFinBailInitial("2026-09-01", { typeBail: "meuble", regime: "etudiant" })).toBe("2027-05-31");
+  });
+
+  it("début un 29/02 ou un 31 : fin le dernier jour du mois d'arrivée", () => {
+    expect(calculerDateFinBailInitial("2028-02-29", { typeBail: "meuble", regime: "standard" })).toBe("2029-02-28");
+    expect(calculerDateFinBailInitial("2028-02-29", { typeBail: "vide", regime: "sci_familiale" })).toBe("2031-02-28");
+  });
+
+  it("bail meublé étudiant : même date que la fin d'engagement de la caution (aucun renouvellement)", () => {
+    const choix = { typeBail: "meuble", regime: "etudiant" } as const;
+    expect(calculerDateFinBailInitial("2026-09-01", choix)).toBe(calculerDateFinEngagementCaution("2026-09-01", choix));
   });
 });
 

@@ -289,6 +289,18 @@ les trois parcours ci-dessus).
 
 ## Dette technique
 
+- **Lot 3 de l'audit du 2026-12-14 (documents)** — décisions 8 à 11 et 24
+  de Jimmy (2026-12-14 et 2026-12-17) :
+  - **C4, date de fin du bail : corrigé** (décision 8, commit « date de
+    fin du bail au dernier jour inclus (C4) »). Le bail imprimait la date
+    de début + durée (ex. 2029-07-01 pour un bail du 2026-07-01), soit le
+    lendemain du dernier jour ; l'acte de cautionnement imprimait déjà le
+    dernier jour inclus. Fonction unique `calculerDateFinBailInitial`
+    (packages/core, `dernierJourDePeriode`, même règle que l'expiration de
+    l'acte) : bail du 2026-07-01 pour 3 ans → 2029-06-30. Le format de la
+    date dans le bail (AAAA-MM-JJ, comme toutes les dates du bail) n'est
+    pas changé ; question posée à Jimmy.
+
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**
   Ouvert le même jour en PRIORITÉ après l'audit (trous constatés le

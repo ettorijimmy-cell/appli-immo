@@ -317,8 +317,10 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(texte).not.toContain("Servitude de résidence principale");
 
     // Durée légale dérivée de est_familiale=true (SCI familiale, 3 ans) :
-    // date de fin = 2026-07-01 + 36 mois = 2029-07-01.
-    expect(texte).toContain("2029-07-01");
+    // date de fin = dernier jour inclus de 36 mois depuis le 2026-07-01
+    // (décision 8, comme l'acte de cautionnement) = 2029-06-30.
+    expect(texte).toMatch(/Date de fin de bail\s*:\s*2029-06-30/);
+    expect(texte).not.toContain("2029-07-01");
 
     // Vraie valeur IRL insérée, jamais un texte à compléter.
     expect(texte).toContain("148.37");
@@ -422,8 +424,9 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     // le nom du bailleur en nom propre.
     expect(texte).toContain("Bernard Martin");
     // Durée légale automatique (3 ans, aucun choix humain) : date de fin =
-    // 2026-07-01 + 36 mois = 2029-07-01, comme le régime SCI familiale.
-    expect(texte).toContain("2029-07-01");
+    // dernier jour inclus de 36 mois depuis le 2026-07-01 = 2029-06-30
+    // (décision 8), comme le régime SCI familiale.
+    expect(texte).toMatch(/Date de fin de bail\s*:\s*2029-06-30/);
     // Les 4 balises de siège social SCI (Adresse/CP/Ville/Tel) restent
     // vides pour un bailleur en nom propre, jamais bloquantes ni une
     // valeur devinée — la génération réussissant déjà le prouve (une

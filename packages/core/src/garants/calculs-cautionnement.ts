@@ -91,6 +91,16 @@ export function dernierJourDePeriode(debut: string, mois: number): string {
  * bail initial (date d'effet + 9 mois − 1 jour). Cas non tranché par les
  * décisions du 2026-11-08, à confirmer.
  */
+/**
+ * Date de fin du bail initial imprimée dans le bail : dernier jour inclus
+ * (décision 8 de Jimmy, défaut C4 de l'audit du 2026-12-14), même règle que
+ * la date d'expiration de l'acte de cautionnement (dernierJourDePeriode).
+ * Ex. : bail du 01/09/2025 pour 3 ans → 31/08/2028.
+ */
+export function calculerDateFinBailInitial(dateEffetBail: string, choixDuree: ChoixDureeBail): string {
+  return dernierJourDePeriode(dateEffetBail, calculerDureeBail(choixDuree).dureeMois);
+}
+
 export function calculerDateFinEngagementCaution(dateEffetBail: string, choixDuree: ChoixDureeBail): string {
   const duree = calculerDureeBail(choixDuree);
   const periodes = duree.reconductionTacite ? 1 + RENOUVELLEMENTS_COUVERTS_PAR_LA_CAUTION : 1;

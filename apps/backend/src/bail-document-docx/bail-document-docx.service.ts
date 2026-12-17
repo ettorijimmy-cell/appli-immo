@@ -11,7 +11,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import {
   adresseBailleurMentionRgpd,
-  ajouterMois,
+  calculerDateFinBailInitial,
   calculerDureeBail,
   calculerStatutDocument,
   calculerLibelleDepotGarantie,
@@ -535,7 +535,8 @@ export class BailDocumentDocxService {
       throw new InternalServerErrorException("Durée du bail indéterminable après validation");
     }
     const duree = calculerDureeBail(choixDuree);
-    const dateFin = ajouterMois(bail.dateDebut, duree.dureeMois);
+    // Dernier jour inclus, comme l'acte de cautionnement (décision 8).
+    const dateFin = calculerDateFinBailInitial(bail.dateDebut, choixDuree);
 
     const titulaire = locatairesDuBail[0] ?? null;
     const colocataire = locatairesDuBail[1] ?? null;
@@ -649,7 +650,7 @@ export class BailDocumentDocxService {
       // balise elle-même côté propriétaire) — la VALEUR injectée est la
       // vraie date de fin calculée depuis la durée légale réelle (3 ou 6
       // ans selon scis.est_familiale, ou 1 an / 9 mois si meublé), jamais
-      // 3 ans en dur.
+      // 3 ans en dur. Dernier jour inclus (décision 8, défaut C4).
       "date début bail + 3ans": dateFin,
 
       // `irlIndisponible` a déjà bloqué la génération plus haut si cette
