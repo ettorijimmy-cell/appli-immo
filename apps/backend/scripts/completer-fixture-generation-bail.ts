@@ -12,6 +12,7 @@ import {
 } from "db";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { irlEstPerime, validerCompletudeGenerationBail, type DonneesCompletudeGenerationBail } from "core";
+import { contexteGarantiesDuBail } from "../src/bail-document-docx/bail-document-docx.service";
 import { BienService } from "../src/bien/bien.service";
 import type { UpdateBienDto } from "../src/bien/dto/update-bien.dto";
 import { RequestContextService } from "../src/common/request-context";
@@ -127,9 +128,14 @@ async function diagnostiquerBail(
     garants: garantsDuBail.map((g) => ({
       dateNaissance: g.dateNaissance,
       lieuNaissance: g.lieuNaissance,
-      nationalite: g.nationalite
+      nationalite: g.nationalite,
+      typeGarantie: g.typeGarantie,
+      numeroContratVisale: g.numeroContratVisale
     })),
-    irlIndisponible
+    irlIndisponible,
+    // Mêmes règles d'acceptation des garanties que la génération réelle
+    // (défaut C7 : champ obligatoire).
+    garanties: contexteGarantiesDuBail({ bail, bienRow, sci, locatairesDuBail, garantsDuBail })
   };
 
   const champsManquants = validerCompletudeGenerationBail(donnees);

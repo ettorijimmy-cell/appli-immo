@@ -20,8 +20,24 @@ const DONNEES_COMPLETES: DonneesCompletudeGenerationBail = {
   },
   locataires: [{ adresse: "1 rue Test", codePostal: "75001", ville: "Paris" }],
   garants: [],
-  irlIndisponible: false
+  irlIndisponible: false,
+  // Obligatoire depuis le défaut C7 : aucun garant, aucune violation.
+  garanties: {
+    assuranceLoyersImpayes: false,
+    bailleur: { type: "sci", estFamiliale: true },
+    locataires: [{ id: "L1", statutEtudes: "aucun" }],
+    garants: []
+  }
 };
+
+// Caution personne physique complète, à surcharger champ par champ.
+const CAUTION = {
+  dateNaissance: "1980-01-01",
+  lieuNaissance: "Lyon",
+  nationalite: "Française",
+  typeGarantie: "personne_physique",
+  numeroContratVisale: null
+} as const;
 
 describe("validerCompletudeGenerationBail", () => {
   it("ne renvoie aucun champ manquant quand tout est renseigné", () => {
@@ -143,7 +159,8 @@ describe("validerCompletudeGenerationBail", () => {
       },
       locataires: [{ adresse: null, codePostal: null, ville: null }],
       garants: [],
-      irlIndisponible: true
+      irlIndisponible: true,
+      garanties: DONNEES_COMPLETES.garanties
     });
     expect(manquants.length).toBe(17);
   });
@@ -156,15 +173,15 @@ describe("validerCompletudeGenerationBail", () => {
   it("signale les champs manquants d'un garant rattaché, numérote si plusieurs", () => {
     const manquantsUnSeul = validerCompletudeGenerationBail({
       ...DONNEES_COMPLETES,
-      garants: [{ dateNaissance: null, lieuNaissance: "Lyon", nationalite: "Française" }]
+      garants: [{ ...CAUTION, dateNaissance: null }]
     });
     expect(manquantsUnSeul).toContain("Garant — date de naissance");
 
     const manquantsPlusieurs = validerCompletudeGenerationBail({
       ...DONNEES_COMPLETES,
       garants: [
-        { dateNaissance: null, lieuNaissance: "Lyon", nationalite: "Française" },
-        { dateNaissance: "1980-01-01", lieuNaissance: null, nationalite: "Française" }
+        { ...CAUTION, dateNaissance: null },
+        { ...CAUTION, lieuNaissance: null }
       ]
     });
     expect(manquantsPlusieurs).toContain("Garant 1 — date de naissance");
@@ -193,9 +210,9 @@ describe("validerCompletudeGenerationBail", () => {
 // Chantier garants (2026-11-08) : champs exigés selon le type de garant, et
 // règles d'acceptation (verifierGarantiesBail) intégrées au contrôle.
 describe("validerCompletudeGenerationBail — garants selon leur type", () => {
-  const cautionIncomplete = { dateNaissance: null, lieuNaissance: null, nationalite: null };
+  const cautionIncomplete = { ...CAUTION, dateNaissance: null, lieuNaissance: null, nationalite: null };
 
-  it("sans type (appel d'avant le commit 3) : caution personne physique, messages inchangés", () => {
+  it("caution personne physique : naissance, lieu et nationalité exigés", () => {
     expect(validerCompletudeGenerationBail({ ...DONNEES_COMPLETES, garants: [cautionIncomplete] })).toEqual([
       "Garant — date de naissance",
       "Garant — lieu de naissance",
@@ -246,7 +263,7 @@ describe("validerCompletudeGenerationBail — garants selon leur type", () => {
     const manquants = validerCompletudeGenerationBail({
       ...DONNEES_COMPLETES,
       sci: { ...DONNEES_COMPLETES.sci!, estFamiliale: null },
-      garants: [{ dateNaissance: "1965-03-20", lieuNaissance: "Lyon", nationalite: "Française", typeGarantie: "personne_physique" }],
+      garants: [CAUTION],
       garanties: {
         assuranceLoyersImpayes: false,
         bailleur: { type: "sci", estFamiliale: null },
@@ -260,7 +277,7 @@ describe("validerCompletudeGenerationBail — garants selon leur type", () => {
   it("caution bloquée par l'assurance loyers impayés : message de la règle", () => {
     const manquants = validerCompletudeGenerationBail({
       ...DONNEES_COMPLETES,
-      garants: [{ dateNaissance: "1965-03-20", lieuNaissance: "Lyon", nationalite: "Française", typeGarantie: "personne_physique" }],
+      garants: [CAUTION],
       garanties: {
         assuranceLoyersImpayes: true,
         bailleur: { type: "sci", estFamiliale: true },

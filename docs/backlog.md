@@ -307,6 +307,16 @@ les trois parcours ci-dessus).
     cautionnement (`formaterValeurIrl`, packages/core). Les montants du
     bail (loyer, charges, dépôt) gardent leur point décimal (650.00) :
     hors décision, question posée à Jimmy.
+  - **C7, champs de garanties facultatifs : corrigé** (commit « champs de
+    garanties obligatoires dans la complétude du bail (C7) »).
+    `DonneesCompletudeGenerationBail.garanties` et, par garant,
+    `typeGarantie` / `numeroContratVisale` sont obligatoires ; les règles
+    d'acceptation (`verifierGarantiesBail`) sont toujours vérifiées. Le
+    commentaire « facultatif le temps du commit 3 », devenu faux, est
+    retiré. `scripts/completer-fixture-generation-bail.ts` fournit ces
+    champs (même contexte que la génération réelle,
+    `contexteGarantiesDuBail`). Aucun changement de comportement : le
+    backend les fournissait déjà.
 
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**

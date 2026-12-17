@@ -75,11 +75,11 @@ export interface DonneesCompletudeGarant {
   dateNaissance: string | null;
   lieuNaissance: string | null;
   nationalite: string | null;
-  // Chantier garants (2026-11-08) : champs exigés selon le type. Facultatifs
-  // le temps que le backend les fournisse (commit 3) : absent = caution
-  // personne physique, comportement d'avant.
-  typeGarantie?: TypeGarantie;
-  numeroContratVisale?: string | null;
+  // Chantier garants (2026-11-08) : champs exigés selon le type de garant.
+  // Obligatoires depuis le défaut C7 de l'audit du 2026-12-14 : le backend
+  // les fournit toujours, un oubli devient une erreur de compilation.
+  typeGarantie: TypeGarantie;
+  numeroContratVisale: string | null;
 }
 
 export interface DonneesCompletudeGenerationBail {
@@ -97,9 +97,9 @@ export interface DonneesCompletudeGenerationBail {
   garants: DonneesCompletudeGarant[];
   irlIndisponible: boolean;
   // Règles d'acceptation des garanties (verifierGarantiesBail, chantier
-  // garants, 2026-11-08). Facultatif le temps que le backend le fournisse
-  // (commit 3) : absent, aucune de ces règles n'est vérifiée.
-  garanties?: ContexteGarantiesBail;
+  // garants, 2026-11-08). Obligatoire (défaut C7) : jamais une génération
+  // dont ces règles n'ont pas été vérifiées.
+  garanties: ContexteGarantiesBail;
 }
 
 // Violations déjà couvertes par un message de cette fonction, jamais
@@ -208,11 +208,9 @@ export function validerCompletudeGenerationBail(donnees: DonneesCompletudeGenera
     }
   });
 
-  if (donnees.garanties) {
-    for (const violation of verifierGarantiesBail(donnees.garanties)) {
-      if (!violationDejaSignalee(violation.code, donnees)) {
-        manquants.push(violation.message);
-      }
+  for (const violation of verifierGarantiesBail(donnees.garanties)) {
+    if (!violationDejaSignalee(violation.code, donnees)) {
+      manquants.push(violation.message);
     }
   }
 
