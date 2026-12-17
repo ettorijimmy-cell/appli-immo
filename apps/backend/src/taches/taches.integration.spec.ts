@@ -1514,19 +1514,33 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
       expect(ligne?.dateEffet).toBe("1999-06-15");
     });
 
-    it("demande le jour de la limite : acceptée", async () => {
+    // Décision 19 du 2026-12-17 : dernier jour accepté = veille de la date
+    // convenue + 1 an (ici le 14/06/2000).
+    it("demande la veille de l'anniversaire suivant (dernier jour) : acceptée", async () => {
       const { bailId, tacheId } = await tacheRevision1999();
-      await tachesService.appliquerRevision(tacheId, "813.98", "2000-06-15");
+      await tachesService.appliquerRevision(tacheId, "813.98", "2000-06-14");
       const [ligne] = await historique(bailId);
-      expect(ligne?.dateEffet).toBe("2000-06-15");
+      expect(ligne?.dateEffet).toBe("2000-06-14");
     });
 
-    it("demande postérieure à la limite : 409, message exact ; rien n'est écrit", async () => {
+    it("demande le jour de l'anniversaire suivant : 409, la veille donnée comme dernier jour ; rien n'est écrit", async () => {
+      const { bailId, tacheId } = await tacheRevision1999();
+      await expect(tachesService.appliquerRevision(tacheId, "813.98", "2000-06-15")).rejects.toThrow(
+        new ConflictException(
+          "Révision impossible : la demande au locataire du 15/06/2000 est postérieure au 14/06/2000, dernier jour du délai d'un an suivant la date de révision du 15/06/1999. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2)."
+        )
+      );
+      expect(await historique(bailId)).toHaveLength(0);
+      const [tacheApres] = await tachesService.findAll({ type: "revision_loyer", bailId });
+      expect(tacheApres?.statut).toBe("a_faire");
+    });
+
+    it("demande postérieure au dernier jour : 409, message exact ; rien n'est écrit", async () => {
       const { bailId, tacheId } = await tacheRevision1999();
       const appel = tachesService.appliquerRevision(tacheId, "813.98", "2000-06-16");
       await expect(appel).rejects.toThrow(ConflictException);
       await expect(tachesService.appliquerRevision(tacheId, "813.98", "2000-06-16")).rejects.toThrow(
-        "Révision impossible : la demande au locataire du 16/06/2000 est postérieure au 15/06/2000, limite d'un an après la date de révision du 15/06/1999. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2)."
+        "Révision impossible : la demande au locataire du 16/06/2000 est postérieure au 14/06/2000, dernier jour du délai d'un an suivant la date de révision du 15/06/1999. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2)."
       );
       expect(await historique(bailId)).toHaveLength(0);
       const [bailApres] = await db.select().from(baux).where(eq(baux.id, bailId));
@@ -1611,7 +1625,8 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
       const { tacheId } = await tacheRevision1999();
       expect(await tachesService.contexteRevision(tacheId)).toEqual({
         dateConvenue: "1999-06-15",
-        dateLimite: "2000-06-15",
+        // Décision 19 : dernier jour accepté (veille de l'anniversaire suivant).
+        dateLimite: "2000-06-14",
         dateDebutBail: "1998-06-15",
         classeDpe: null,
         // Décision 1 de 16 h 40 : loyer lu sur le bail, proposition recalculée.
@@ -1631,19 +1646,21 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         .where(and(eq(alertes.entiteId, bailId), inArray(alertes.type, ["revision_loyer_limite_proche", "revision_loyer_prescrite"])));
     }
 
-    it("60 jours avant la limite : alerte active, message exact ; la veille de la fenêtre : rien", async () => {
+    // Décision 19 : dernier jour accepté le 14/06/2000, fenêtre de 60 jours
+    // dès le 15/04/2000.
+    it("60 jours avant le dernier jour : alerte active, message exact ; la veille de la fenêtre : rien", async () => {
       const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
-      await alertesJobService.genererAlertes("2000-04-15");
+      await alertesJobService.genererAlertes("2000-04-14");
       expect(await alertesDuBail(bail.id)).toHaveLength(0);
 
-      await alertesJobService.genererAlertes("2000-04-16");
+      await alertesJobService.genererAlertes("2000-04-15");
       const [alerte] = await alertesDuBail(bail.id);
       expect(alerte).toMatchObject({
         type: "revision_loyer_limite_proche",
         statut: "active",
-        dateReference: "2000-06-15",
+        dateReference: "2000-06-14",
         message:
-          "Révision du loyer prévue le 15/06/1999 non appliquée : la demande au locataire doit être faite au plus tard le 15/06/2000 (loi n° 89-462, art. 7-1, al. 2, et art. 17-1, I)."
+          "Révision du loyer prévue le 15/06/1999 non appliquée : la demande au locataire doit être faite au plus tard le 14/06/2000 (loi n° 89-462, art. 7-1, al. 2, et art. 17-1, I)."
       });
       // Jamais de tâche dérivée de cette alerte (le job d'alertes crée aussi
       // des échéances et des impayés pour ce bail de test : seules les
@@ -1678,18 +1695,26 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
       expect(lignes).toEqual([{ id: bailId }]);
     }
 
-    it("lendemain de la limite : « révision prescrite », message exact", async () => {
+    it("lendemain de l'anniversaire suivant : « révision prescrite », la veille de cet anniversaire comme dernier jour", async () => {
       const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
       // Saisi le jour de la date convenue, à 23 h 30 heure de Paris (déjà
       // le 15/06 à Paris, encore le 15/06 en UTC à 21 h 30) : signalée.
       await reculerSaisieBail(bail.id, "1999-06-15T21:30:00Z");
+      // Le jour de l'anniversaire suivant : plus de « limite proche » (la
+      // période 1999 n'est plus révisable), pas encore « prescrite » (jour
+      // de séparation des occurrences).
+      await alertesJobService.genererAlertes("2000-06-14");
+      await alertesJobService.genererAlertes("2000-06-15");
+      expect((await alertesDuBail(bail.id)).map((a) => [a.type, a.statut])).toEqual([
+        ["revision_loyer_limite_proche", "resolue"]
+      ]);
       await alertesJobService.genererAlertes("2000-06-16");
       const prescrite = (await alertesDuBail(bail.id)).find((a) => a.type === "revision_loyer_prescrite");
       expect(prescrite).toMatchObject({
         statut: "active",
-        dateReference: "2000-06-15",
+        dateReference: "2000-06-14",
         message:
-          "Révision prescrite le 15/06/2000 : la révision du loyer prévue le 15/06/1999 n'a pas été demandée dans l'année (loi n° 89-462, art. 7-1, al. 2)."
+          "Révision prescrite : la révision du loyer prévue le 15/06/1999 n'a pas été demandée au plus tard le 14/06/2000, dernier jour du délai d'un an (loi n° 89-462, art. 7-1, al. 2)."
       });
     });
 
@@ -1756,6 +1781,68 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
           indicePrecedentValeur: null
         });
         expect(await loyerDuBail(bail.id)).toBe("813.98");
+      });
+
+      // Décision 19 du 2026-12-17 (défaut R5) : contrôle de doublon du job
+      // par période.
+      describe("jour de l'anniversaire suivant (décision 19)", () => {
+        const INDICES_T1_2000 = [
+          ...INDICES_T1,
+          { annee: 2000, trimestre: 1, valeur: "147.00", datePublication: "2000-04-15" }
+        ];
+
+        it("tâche 1999 appliquée avec effet au jour de l'anniversaire 2000 (accepté avant la décision 19) : la tâche 2000 est créée ce jour-là", async () => {
+          const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+          await insererIndices(INDICES_T1_2000);
+          await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+          const [t1999] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+          // Données d'avant la décision 19 : indexation de la tâche 1999 avec
+          // effet le 15/06/2000 (n'est plus acceptée aujourd'hui). Lignes
+          // visées par leurs ids exacts, transaction annulée en fin de test.
+          await db.insert(revisionLoyer).values({
+            bailId: bail.id,
+            tacheId: t1999!.id,
+            dateEffet: "2000-06-15",
+            loyerAvant: "800.00",
+            loyerApres: "813.98",
+            trimestreReference: 1,
+            anneeReference: 1999,
+            indiceReferenceValeur: "145.50",
+            indicePrecedentValeur: "143.00",
+            organisationId
+          });
+          const faites = await db.update(tache).set({ statut: "fait" }).where(eq(tache.id, t1999!.id)).returning({ id: tache.id });
+          expect(faites).toEqual([{ id: t1999!.id }]);
+
+          expect(await tachesJobService.genererTachesRevisionLoyer("2000-06-15")).toBe(1);
+          const taches2000 = (await tachesService.findAll({ type: "revision_loyer", bailId: bail.id })).filter(
+            (t) => t.periodeRecurrence === "2000"
+          );
+          expect(taches2000).toHaveLength(1);
+          expect(taches2000[0]).toMatchObject({ statut: "a_faire", dateEcheance: "2000-06-15" });
+        });
+
+        it("tâche 1999 encore « à faire » le jour de l'anniversaire 2000 : tâche 2000 créée, application de 1999 refusée", async () => {
+          const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+          await insererIndices(INDICES_T1_2000);
+          await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+          const [t1999] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+
+          expect(await tachesJobService.genererTachesRevisionLoyer("2000-06-15")).toBe(1);
+          await expect(tachesService.appliquerRevision(t1999!.id, "813.98", "2000-06-15")).rejects.toThrow(
+            "est postérieure au 14/06/2000, dernier jour du délai d'un an"
+          );
+          const [toujours] = await db.select().from(tache).where(eq(tache.id, t1999!.id));
+          expect(toujours?.statut).toBe("a_faire");
+        });
+
+        it("révision hors Briky datée du jour de l'anniversaire 2000 : rattachée à 2000, aucune tâche 2000", async () => {
+          const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+          await insererIndices(INDICES_T1_2000);
+          await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2000-06-15", nouveauLoyer: "813.98", motif: "Hors Briky" });
+          expect(await tachesJobService.genererTachesRevisionLoyer("2000-06-15")).toBe(0);
+          expect(await tachesService.findAll({ type: "revision_loyer", bailId: bail.id })).toHaveLength(0);
+        });
       });
 
       it("rattachée à sa période : le job ne propose pas de tâche pour cet anniversaire", async () => {

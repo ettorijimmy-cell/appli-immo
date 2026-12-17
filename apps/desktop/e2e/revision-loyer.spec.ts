@@ -222,17 +222,25 @@ test("limite d'un an dépassée : refus affiché, bouton désactivé, loyer inch
   const { logement, bail, tache } = await preparerTacheRevision(api, suffixe);
   // Anniversaire treize mois plus tôt : sa limite est passée depuis un mois.
   const dateConvenueAncienne = plusMois(dateRelative(0), -13);
-  const limite = plusMois(dateConvenueAncienne, 12);
+  // Décision 19 du 2026-12-17 : dernier jour accepté = veille de la date
+  // convenue + 1 an ; le jour date convenue + 1 an est refusé.
+  const anniversaireSuivant = plusMois(dateConvenueAncienne, 12);
+  const dernierJour = plusJours(anniversaireSuivant, -1);
   await reculerDateConvenueTacheEnBase(tache.id, dateConvenueAncienne);
 
   const carte = await carteRevision(page, logement);
-  await expect(carte.getByRole("alert")).toHaveText(
-    `Révision impossible : la demande au locataire du ${dateFr(dateRelative(0))} est postérieure au ${dateFr(limite)}, limite d'un an après la date de révision du ${dateFr(dateConvenueAncienne)}. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2).`
-  );
+  const refus = (demande: string) =>
+    `Révision impossible : la demande au locataire du ${dateFr(demande)} est postérieure au ${dateFr(dernierJour)}, dernier jour du délai d'un an suivant la date de révision du ${dateFr(dateConvenueAncienne)}. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2).`;
+  await expect(carte.getByRole("alert")).toHaveText(refus(dateRelative(0)));
   await expect(carte.getByRole("button", { name: "Appliquer la révision" })).toBeDisabled();
 
-  // Une demande faite à temps (le jour de la limite) débloque.
-  await carte.getByLabel("Date de la demande au locataire").fill(limite);
+  // Le jour de l'anniversaire suivant : encore refusé.
+  await carte.getByLabel("Date de la demande au locataire").fill(anniversaireSuivant);
+  await expect(carte.getByRole("alert")).toHaveText(refus(anniversaireSuivant));
+  await expect(carte.getByRole("button", { name: "Appliquer la révision" })).toBeDisabled();
+
+  // Une demande faite à temps (la veille, dernier jour) débloque.
+  await carte.getByLabel("Date de la demande au locataire").fill(dernierJour);
   await expect(carte.getByRole("alert")).toHaveCount(0);
   await expect(carte.getByRole("button", { name: "Appliquer la révision" })).toBeEnabled();
 

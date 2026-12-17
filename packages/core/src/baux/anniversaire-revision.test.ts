@@ -44,12 +44,38 @@ describe("derniereDateAnniversairePassee", () => {
   });
 });
 
-describe("dateLimiteRevision", () => {
-  it("date convenue + un an", () => {
-    expect(dateLimiteRevision("2026-11-06")).toBe("2027-11-06");
+// Décision 19 du 2026-12-17 : dernier jour accepté = veille de la date
+// convenue + 1 an.
+describe("dateLimiteRevision (dernier jour accepté, décision 19)", () => {
+  it("veille de la date convenue + un an", () => {
+    expect(dateLimiteRevision("2026-11-06")).toBe("2027-11-05");
   });
 
-  it("29/02 : la limite tombe le 28/02 de l'année suivante", () => {
-    expect(dateLimiteRevision("2028-02-29")).toBe("2029-02-28");
+  it("le dernier jour précède toujours l'anniversaire suivant du bail", () => {
+    const dateDebut = "2020-06-15";
+    const convenue = "2025-06-15";
+    const limite = dateLimiteRevision(convenue);
+    expect(limite).toBe("2026-06-14");
+    expect(derniereDateAnniversairePassee(dateDebut, limite)).toBe(convenue);
+    expect(derniereDateAnniversairePassee(dateDebut, "2026-06-15")).toBe("2026-06-15");
+  });
+
+  it("anniversaire au 29/02 : convenu le 29/02/2028, l'an suivant n'a que le 28/02 → dernier jour le 27/02/2029", () => {
+    expect(dateLimiteRevision("2028-02-29")).toBe("2029-02-27");
+  });
+
+  it("anniversaire au 28/02 précédant une année bissextile : dernier jour le 27/02 (un an après le 28/02)", () => {
+    expect(dateLimiteRevision("2027-02-28")).toBe("2028-02-27");
+  });
+
+  it("anniversaire au 01/03 d'une année bissextile : dernier jour le 28/02 suivant", () => {
+    expect(dateLimiteRevision("2028-03-01")).toBe("2029-02-28");
+    expect(dateLimiteRevision("2027-03-01")).toBe("2028-02-29");
+  });
+
+  it("anniversaire au 31 : dernier jour le 30 du même mois l'an suivant ; au 01/01, le 31/12", () => {
+    expect(dateLimiteRevision("2026-01-31")).toBe("2027-01-30");
+    expect(dateLimiteRevision("2026-12-31")).toBe("2027-12-30");
+    expect(dateLimiteRevision("2026-01-01")).toBe("2026-12-31");
   });
 });

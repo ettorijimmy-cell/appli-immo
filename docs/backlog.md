@@ -2244,7 +2244,7 @@ d'intégration et mobile-web.
 | Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
 | Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
 | Plafond du dépôt de garantie | `plafond-depot.spec.ts` | plafond indiqué sous le champ (vide, meublé, sans loyer), refus du serveur affiché à la création, égalité acceptée ; ancien bail actif au-delà du plafond signalé sur sa fiche, dépôt, type et date de début verrouillés, le reste modifiable |
-| Révision de loyer (carte Tâches) | `revision-loyer.spec.ts` | tâche créée par le vrai job (rattrapage, indices publiés fournis en base) ; demande aujourd'hui par défaut, date d'effet à la demande ou à la date convenue, DPE inconnu signalé sans blocage, révision appliquée (loyer, notification) ; limite d'un an dépassée refusée, demande le jour de la limite acceptée ; logement classé G refusé ; loyer corrigé après la création de la tâche : loyer actuel et proposition recalculée affichés, puis appliqués (lot B4). Écritures directes en base (base-e2e.ts) : indices et vérification INSEE, modèle de courrier `revision_loyer` (posé seulement par un script), tâche dont la date convenue est reculée (le temps qui passe) |
+| Révision de loyer (carte Tâches) | `revision-loyer.spec.ts` | tâche créée par le vrai job (rattrapage, indices publiés fournis en base) ; demande aujourd'hui par défaut, date d'effet à la demande ou à la date convenue, DPE inconnu signalé sans blocage, révision appliquée (loyer, notification) ; limite d'un an dépassée refusée, demande le jour de l'anniversaire suivant refusée et la veille (dernier jour, décision 19) acceptée ; logement classé G refusé ; loyer corrigé après la création de la tâche : loyer actuel et proposition recalculée affichés, puis appliqués (lot B4). Écritures directes en base (base-e2e.ts) : indices et vérification INSEE, modèle de courrier `revision_loyer` (posé seulement par un script), tâche dont la date convenue est reculée (le temps qui passe) |
 | Loyer d'un bail actif (lot B4) | `changement-loyer.spec.ts`, `revision-loyer.spec.ts` | correction après une révision appliquée par erreur : message « courrier de révision en attente mis à jour » dans la section « Loyer » et courrier réécrit, puis avertissement « déjà envoyé » une fois la tâche faite ; loyer désactivé dans « Modifier » hors brouillon ; « Corriger le loyer » avec motif, loyer mis à jour, message des échéances à revoir, échéance inchangée ; « Révision faite hors Briky » (bornes de la date d'effet, loyer mis à jour) ; logement classé G refusé avec le message du serveur. Non couverts par l'e2e (intégration seulement) : rattachement à la période pour le job et les alertes, filtre `indexation` de la sortie et du préavis |
 
 Toute erreur de console ou exception de page fait échouer un test
@@ -2713,12 +2713,25 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     même si son montant est juste ; une tâche de révision `a_faire` d'une
     période déjà traitée hors Briky restait ouverte — corrigé (R3, voir
     mineur 1 ci-dessous).
-    Mineur reporté (relecture B4) : le jour de la limite appartient à la
-    période suivante. Une révision hors Briky « tardive » de la période P
-    datée de ce jour traite P+1 et laisse P non traitée (alerte
-    « prescrite » possible) ; de même, une tâche P appliquée le jour de sa
-    limite a son effet à l'anniversaire P+1, et le contrôle de doublon du
-    job (`date_effet = anniversaire`) ne crée alors jamais la tâche P+1.
+    Mineur reporté (relecture B4), jour de la limite : **corrigé** (défaut
+    R5, décision 19 du 2026-12-17, commit « dernier jour de révision la
+    veille de l'anniversaire suivant (R5) »). Le dernier jour accepté pour
+    la période P (date convenue D) est la veille de D + 1 an
+    (`dateLimiteRevision`, fonction unique : refus, carte Tâches, alertes
+    « limite proche » et « prescrite ») ; le jour D + 1 an, l'application
+    de la tâche P est refusée et seule P+1 est possible. Une révision hors
+    Briky datée de D + 1 an est rattachée à P+1 (inchangé, comme le veut
+    la décision). Le contrôle de doublon du job raisonne par période
+    (`traitementPeriodeRevision`) : la tâche P+1 est créée le jour D + 1 an,
+    même si une ancienne indexation de la tâche P y a son effet. Une tâche
+    P encore « à faire » ce jour-là suit le traitement existant d'une
+    révision prescrite : application refusée (bouton désactivé, message
+    donnant la veille comme dernier jour), alerte « prescrite » dès le
+    lendemain ; la tâche reste à annuler à la main. Cas limite assumé
+    (lecture littérale de la décision) : bail commencé un 29/02, date
+    convenue un 28/02 précédant une année bissextile → dernier jour le
+    27/02, anniversaire suivant le 29/02 ; le 28/02 n'est révisable pour
+    aucune période.
     Courrier de révision après « Corriger le loyer » (décisions du
     2026-12-11 17 h 40) : fait (régénération du courrier en attente,
     avertissement si déjà envoyé).

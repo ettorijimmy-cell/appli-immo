@@ -4,7 +4,6 @@ import {
   calculerRevisionLoyer,
   choisirIndicesRevision,
   messageRevisionEnAttenteIndices,
-  dateConvenueRattachee,
   dateFinBornanteRegularisation,
   decomposerDate,
   derniereDateAnniversairePassee,
@@ -29,12 +28,12 @@ import {
   equipements,
   locataires,
   paiements,
-  revisionLoyer,
   sinistre,
   tache,
   type Database
 } from "db";
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { traitementPeriodeRevision } from "../baux/periode-revision";
 import { dateDuJourParis } from "../common/date-paris";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { IndicesIrlService } from "../indices-irl/indices-irl.service";
@@ -249,26 +248,20 @@ export class TachesJobService {
       if (tacheExistante) {
         continue;
       }
-      // Lot B4 : seules les indexations comptent (jamais une correction).
-      // Une indexation sans tâche (révision faite hors Briky, historique)
-      // traite toute sa période [date convenue, limite[ ; une indexation
-      // issue d'une tâche, seulement à sa date exacte (sa tâche est déjà
-      // trouvée plus haut sinon).
-      const indexations = await this.db
-        .select({ dateEffet: revisionLoyer.dateEffet, tacheId: revisionLoyer.tacheId })
-        .from(revisionLoyer)
-        .where(
-          and(
-            eq(revisionLoyer.bailId, bail.id),
-            eq(revisionLoyer.nature, "indexation"),
-            isNull(revisionLoyer.archivedAt)
-          )
-        );
-      const periodeDejaTraitee = indexations.some(
-        (r) =>
-          r.dateEffet === dateAnniversaire ||
-          (r.tacheId === null && dateConvenueRattachee(bail.dateDebut, r.dateEffet) === dateAnniversaire)
-      );
+      // Décision 19 du 2026-12-17 (défaut R5) : contrôle par PÉRIODE, la
+      // même règle que l'application d'une tâche et la révision hors Briky
+      // (traitementPeriodeRevision → packages/core, traitementDeLaPeriode).
+      // Une indexation issue d'une tâche compte pour la date convenue de
+      // sa tâche ; sans tâche, pour la période qui contient sa date
+      // d'effet. Avant : une indexation issue de la tâche P appliquée le
+      // jour de l'anniversaire suivant (accepté jusqu'à la décision 19)
+      // était prise pour la révision de P+1, et la tâche P+1 n'était
+      // jamais créée.
+      const periodeDejaTraitee = await traitementPeriodeRevision(this.db, {
+        bailId: bail.id,
+        dateDebutBail: bail.dateDebut,
+        dateConvenue: dateAnniversaire
+      });
       if (periodeDejaTraitee) {
         continue;
       }

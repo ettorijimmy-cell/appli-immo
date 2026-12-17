@@ -1,4 +1,4 @@
-import { ajouterMois, decomposerDate, estDateIsoValide } from "../dates/calendrier";
+import { ajouterJours, ajouterMois, decomposerDate, estDateIsoValide } from "../dates/calendrier";
 
 // Date convenue de révision du loyer et limite d'un an (lot B du
 // 2026-12-11, tmp/decisions-textes-legaux.md).
@@ -47,13 +47,22 @@ export function derniereDateAnniversairePassee(dateDebut: string, dateReference:
 }
 
 /**
- * Limite d'un an de la révision convenue le `dateConvenue` (art. 7-1, al. 2 ;
- * art. 17-1 I, al. 3 : « dans un délai d'un an suivant sa date de prise
- * d'effet »). Décision 3 de Jimmy (2026-12-11 10 h 47) : une demande au
- * locataire POSTÉRIEURE à cette date est refusée ; une demande faite ce
- * jour-là est acceptée.
+ * DERNIER JOUR ACCEPTÉ pour la révision convenue le `dateConvenue` (art.
+ * 7-1, al. 2 ; art. 17-1 I, al. 3 : « dans un délai d'un an suivant sa date
+ * de prise d'effet »). Règle unique, utilisée partout (refus, carte de
+ * révision, alertes « limite proche » et « prescrite »).
+ *
+ * Décision 19 de Jimmy du 2026-12-17 (remplace la décision 7, modifie la
+ * décision 3 du 2026-12-11) : la veille de la date convenue + 1 an,
+ * incluse. Le jour date convenue + 1 an est l'anniversaire suivant : il
+ * n'appartient qu'à la période suivante (jamais deux indexations le même
+ * jour ; en cas de doute, le délai le plus court). Une demande POSTÉRIEURE
+ * à ce dernier jour est refusée.
+ *
+ * Anniversaire au 29/02 : `ajouterMois` ramène au 28/02 une année non
+ * bissextile ; le dernier jour est alors le 27/02.
  */
 export function dateLimiteRevision(dateConvenue: string): string {
   exigerDate(dateConvenue, "Date convenue");
-  return ajouterMois(dateConvenue, 12);
+  return ajouterJours(ajouterMois(dateConvenue, 12), -1);
 }

@@ -7,7 +7,9 @@ import { etatCarteRevision } from "./textes-revision-loyer";
 
 const contexte = {
   dateConvenue: "2026-11-06",
-  dateLimite: "2027-11-06",
+  // Décision 19 du 2026-12-17 : dernier jour accepté, veille de la date
+  // convenue + 1 an (TachesService.contexteRevision, dateLimiteRevision).
+  dateLimite: "2027-11-05",
   dateDebutBail: "2025-11-06",
   classeDpe: "D" as string | null,
   loyerActuel: "800.00" as string | null,
@@ -29,15 +31,22 @@ describe("etatCarteRevision", () => {
     );
   });
 
-  it("demande après la limite : blocage avec le message de refus du serveur", () => {
+  it("demande après le dernier jour : blocage avec le message de refus du serveur", () => {
     const etat = etatCarteRevision({
-      contexte: { ...contexte, dateConvenue: "2025-11-06", dateLimite: "2026-11-06" },
+      contexte: { ...contexte, dateConvenue: "2025-11-06", dateLimite: "2026-11-05" },
       dateDemande: "2026-12-11",
       aujourdHui: "2026-12-11"
     });
     expect(etat.blocage).toBe(
-      "Révision impossible : la demande au locataire du 11/12/2026 est postérieure au 06/11/2026, limite d'un an après la date de révision du 06/11/2025. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2)."
+      "Révision impossible : la demande au locataire du 11/12/2026 est postérieure au 05/11/2026, dernier jour du délai d'un an suivant la date de révision du 06/11/2025. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2)."
     );
+  });
+
+  it("décision 19 : demande la veille de l'anniversaire suivant acceptée, le jour même bloquée", () => {
+    const veille = etatCarteRevision({ contexte, dateDemande: "2027-11-05", aujourdHui: "2027-11-06" });
+    expect(veille.blocage).toBeNull();
+    const jourMeme = etatCarteRevision({ contexte, dateDemande: "2027-11-06", aujourdHui: "2027-11-06" });
+    expect(jourMeme.blocage).toContain("est postérieure au 05/11/2027, dernier jour du délai d'un an");
   });
 
   it("demande antérieure à la date de début du bail : blocage (décision 2 de 11 h 42) ; le jour même : accepté", () => {
@@ -76,9 +85,10 @@ describe("etatCarteRevision", () => {
   });
 
   it("limite dans moins de 60 jours : rappel de la date limite", () => {
-    const etat = etatCarteRevision({ contexte, dateDemande: "2027-09-07", aujourdHui: "2027-09-07" });
+    const etat = etatCarteRevision({ contexte, dateDemande: "2027-09-06", aujourdHui: "2027-09-06" });
     expect(etat.avertissements).toEqual([
-      "La demande au locataire doit être faite au plus tard le 06/11/2027 (loi n° 89-462, art. 7-1, al. 2)."
+      "La demande au locataire doit être faite au plus tard le 05/11/2027 (loi n° 89-462, art. 7-1, al. 2)."
     ]);
+    expect(etatCarteRevision({ contexte, dateDemande: "2027-09-05", aujourdHui: "2027-09-05" }).avertissements).toEqual([]);
   });
 });

@@ -27,16 +27,17 @@ export function dateEffetRevision(dateConvenue: string, dateDemande: string): st
 }
 
 /**
- * Décision 3 : refus si la demande est POSTÉRIEURE à la limite (date
- * convenue + un an) ; une demande le jour de la limite est acceptée.
- * Renvoie le message de refus, ou null.
+ * Décision 3, modifiée par la décision 19 du 2026-12-17 : refus si la
+ * demande est POSTÉRIEURE au dernier jour accepté (`dateLimiteRevision`,
+ * veille de la date convenue + un an) ; le jour date convenue + un an est
+ * donc refusé. Renvoie le message de refus, ou null.
  */
 export function messageRefusRevisionTardive(dateConvenue: string, dateDemande: string): string | null {
-  const limite = dateLimiteRevision(dateConvenue);
-  if (dateDemande <= limite) {
+  const dernierJour = dateLimiteRevision(dateConvenue);
+  if (dateDemande <= dernierJour) {
     return null;
   }
-  return `Révision impossible : la demande au locataire du ${formaterDateCourteFr(dateDemande)} est postérieure au ${formaterDateCourteFr(limite)}, limite d'un an après la date de révision du ${formaterDateCourteFr(dateConvenue)}. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2).`;
+  return `Révision impossible : la demande au locataire du ${formaterDateCourteFr(dateDemande)} est postérieure au ${formaterDateCourteFr(dernierJour)}, dernier jour du délai d'un an suivant la date de révision du ${formaterDateCourteFr(dateConvenue)}. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2).`;
 }
 
 /**
@@ -71,8 +72,9 @@ export function messageAlerteLimiteRevision(dateConvenue: string, dateLimite: st
   return `Révision du loyer prévue le ${formaterDateCourteFr(dateConvenue)} non appliquée : la demande au locataire doit être faite au plus tard le ${formaterDateCourteFr(dateLimite)} (loi n° 89-462, art. 7-1, al. 2, et art. 17-1, I).`;
 }
 
+/** `dateLimite` : dernier jour accepté (décision 19). */
 export function messageAlerteRevisionPrescrite(dateConvenue: string, dateLimite: string): string {
-  return `Révision prescrite le ${formaterDateCourteFr(dateLimite)} : la révision du loyer prévue le ${formaterDateCourteFr(dateConvenue)} n'a pas été demandée dans l'année (loi n° 89-462, art. 7-1, al. 2).`;
+  return `Révision prescrite : la révision du loyer prévue le ${formaterDateCourteFr(dateConvenue)} n'a pas été demandée au plus tard le ${formaterDateCourteFr(dateLimite)}, dernier jour du délai d'un an (loi n° 89-462, art. 7-1, al. 2).`;
 }
 
 export interface RevisionConcernee {
@@ -88,13 +90,15 @@ export interface RevisionConcernee {
  * des indices IRL : l'alerte doit sonner même si la tâche n'a pas pu être
  * créée (indices en attente, bail activé tard).
  *
- * - « limite proche » : la dernière date convenue non traitée dont la
- *   limite tombe dans les 60 jours (limite incluse). Le jour même d'un
- *   nouvel anniversaire, c'est encore le précédent qui est concerné (la
- *   demande est permise jusqu'à sa limite, ce jour-là inclus).
+ * - « limite proche » : la dernière date convenue non traitée dont le
+ *   dernier jour accepté (`dateLimiteRevision`, veille de l'anniversaire
+ *   suivant, décision 19 du 2026-12-17) tombe dans les 60 jours, ce
+ *   dernier jour inclus. Le jour d'un nouvel anniversaire, la période
+ *   précédente n'est plus révisable : seule la nouvelle est concernée.
  * - « prescrite » : la date convenue précédant le dernier anniversaire,
- *   non traitée, dont la limite (= ce dernier anniversaire) est passée.
- *   Fausse le jour même de l'anniversaire : ce jour sépare deux
+ *   non traitée ; son dernier jour (veille de ce dernier anniversaire) est
+ *   passé. Signalée à partir du lendemain de l'anniversaire, pas le jour
+ *   même : ce jour, où les deux alertes sont fausses, sépare deux
  *   occurrences successives pour le moteur d'alertes. Décision 1 de
  *   11 h 42 : seulement pour une date convenue postérieure ou égale à
  *   `dateSaisieBail` (jour de la saisie du bail dans Briky, Paris) — une
@@ -116,7 +120,9 @@ export function etatAlertesRevisionLoyer(params: {
   const precedent = derniereDateAnniversairePassee(dateDebut, ajouterJours(dernier, -1));
 
   let limiteProche: RevisionConcernee | null = null;
-  const candidatLimite = dateReference === dernier && precedent !== null ? precedent : dernier;
+  // Décision 19 : le jour d'un anniversaire, le dernier jour de la période
+  // précédente (la veille) est passé ; seule la période qui s'ouvre compte.
+  const candidatLimite = dernier;
   const limite = dateLimiteRevision(candidatLimite);
   if (
     !traites.has(candidatLimite) &&

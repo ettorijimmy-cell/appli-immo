@@ -2291,10 +2291,20 @@ ADIL 32). Calcul : packages/core, `derniereDateAnniversairePassee(dateDebut,
 dateReference)` — début + 12 × n mois (`ajouterMois`), toujours depuis la
 date de début : un bail commencé le **29/02** a son anniversaire le
 **28/02** les années non bissextiles et de nouveau le 29/02 les années
-bissextiles. `dateLimiteRevision(dateConvenue)` = date convenue + un an
-(même convention ; art. 7-1, al. 2 et art. 17-1 I, al. 3). Décision 3 du
-2026-12-11 10 h 47 : une demande au locataire **postérieure** à cette date
-est refusée ; une demande faite ce jour-là est acceptée.
+bissextiles. `dateLimiteRevision(dateConvenue)` = **dernier jour accepté** =
+**veille** de la date convenue + un an (même convention `ajouterMois` ;
+art. 7-1, al. 2 et art. 17-1 I, al. 3). Décision 19 de Jimmy du
+2026-12-17 (remplace la décision 7, modifie la décision 3 du 2026-12-11) :
+une demande au locataire **postérieure** à ce dernier jour est refusée ;
+le jour date convenue + un an (anniversaire suivant) est donc refusé pour
+la période P et n'appartient qu'à la période P+1 (jamais deux indexations
+le même jour). Fonction unique, utilisée par le refus
+(`messageRefusRevisionTardive`), la carte Tâches, les alertes « limite
+proche » et « prescrite » et le contexte de la carte. Exemples : convenue
+le 15/06/1999 → dernier jour le 14/06/2000 ; le 29/02/2028 → le 27/02/2029
+(l'an suivant n'a que le 28/02) ; le 28/02/2027 (bail commencé un 29/02)
+→ le 27/02/2028, alors que l'anniversaire suivant du bail est le
+29/02/2028 (le 28/02/2028 n'est révisable pour aucune période).
 
 **Historique des indices (lot B1 du 2026-12-11)** :
 `IndicesIrlService.synchroniser()` demande à l'INSEE les 12 derniers
@@ -2345,11 +2355,17 @@ anniversaire plus ancien n'a **jamais** de tâche (décision 1 du lot B),
 seulement l'alerte de prescription (lot B3, à venir). `periode_recurrence` = **année de
 l'anniversaire** en texte (ex. `'2026'`). Aucune tâche si une tâche
 `revision_loyer` existe déjà pour `(bail_id, periode_recurrence)`, **quel
-que soit son statut** (faite ou annulée : jamais reproposée), ni si une
-ligne `revision_loyer` de nature `indexation` (non archivée) existe déjà à
-cette `date_effet`, ou, **sans tâche** (révision faite hors Briky, lot B4),
-dans la période `[anniversaire, limite[` (`dateConvenueRattachee`). Une
-correction de loyer ne compte jamais. L'index unique
+que soit son statut** (faite ou annulée : jamais reproposée), ni si la
+**période** de cet anniversaire est déjà traitée (décision 19 du
+2026-12-17, défaut R5 ; `traitementPeriodeRevision`, même règle que
+l'application d'une tâche et la révision hors Briky) : indexation non
+archivée issue d'une tâche dont la date convenue est cet anniversaire,
+indexation **sans tâche** (révision faite hors Briky, lot B4) dont la
+`date_effet` est dans la période (`dateConvenueRattachee`, de
+l'anniversaire au dernier jour accepté), ou tâche `en_cours` / `fait` de
+cette date. Avant : une indexation de n'importe quelle tâche datée du jour
+de l'anniversaire bloquait la tâche suivante. Une correction de loyer ne
+compte jamais. L'index unique
 partiel `tache_bail_periode_revision_active_unique` reste la garantie en
 cas de concurrence. Logement classé F ou G (`appartements.classe_dpe`,
 art. 17-1 III) : aucune tâche. Indices : `choisirIndicesRevision` (voir
@@ -2394,8 +2410,10 @@ cet ordre :
   début est accepté) ;
 - logement classé F ou G (`appartements.classe_dpe`, art. 17-1 III) →
   409 `MESSAGE_REVISION_INTERDITE_DPE` ;
-- demande **postérieure** à la limite (date convenue + un an) → 409
-  `messageRefusRevisionTardive` (une demande le jour de la limite passe) ;
+- demande **postérieure** au dernier jour (`dateLimiteRevision`, veille de
+  la date convenue + un an, décision 19) → 409
+  `messageRefusRevisionTardive`, qui donne ce dernier jour (une demande le
+  jour de l'anniversaire suivant est refusée) ;
 - (lot B4) période de cette date convenue déjà traitée (révision faite
   hors Briky, autre indexation, tâche faite) → 409
   `messageRefusPeriodeDejaTraitee` ;
@@ -2420,12 +2438,15 @@ dateDebutBail, classeDpe }`.
 bail `actif` avec clause d'indexation et logement pas classé F ou G
 (entite_id = bail), **sans dépendre des indices IRL** :
 - `revision_loyer_limite_proche` : dernière date convenue non traitée dont
-  la limite tombe dans les 60 jours (limite incluse ; le jour d'un nouvel
-  anniversaire, c'est encore le précédent, demandable ce jour-là) ;
-  `date_reference` = limite ;
+  le dernier jour accepté (veille de l'anniversaire suivant, décision 19)
+  tombe dans les 60 jours, ce jour inclus ; le jour d'un nouvel
+  anniversaire, la période précédente n'est plus demandable ;
+  `date_reference` = dernier jour accepté ;
 - `revision_loyer_prescrite` : date convenue précédant le dernier
-  anniversaire, non traitée, limite passée ; fausse le jour même de
-  l'anniversaire, qui sépare deux occurrences pour le moteur d'alertes.
+  anniversaire, non traitée, dernier jour passé ; `date_reference` et
+  message = ce dernier jour (« … n'a pas été demandée au plus tard le
+  … ») ; signalée à partir du lendemain de l'anniversaire, fausse le jour
+  même, qui sépare deux occurrences pour le moteur d'alertes.
   **Seulement pour une date convenue postérieure ou égale au jour de la
   saisie du bail dans Briky** (`baux.created_at`, date de Paris ; décision 1
   de Jimmy du 2026-12-11 11 h 42) : une date convenue antérieure a pu être
