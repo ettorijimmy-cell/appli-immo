@@ -7,6 +7,7 @@ import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { DocumentsForEntite } from "../documents/DocumentsForEntite";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { ApiError } from "../lib/authenticated-fetch";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { texteArchivageLocataire, texteDesarchivageLocataire, texteRetraitGarant } from "../lib/textes-confirmation";
 import { valeurOuNull } from "../lib/valeur-ou-null";
 import { getAppartement, type Appartement } from "../patrimoine/api";
@@ -590,6 +591,7 @@ function EditLocataireForm({
           <input
             id="locataire-edit-date-naissance"
             type="date"
+            max={aujourdHuiParis()}
             value={dateNaissance}
             onChange={(event) => setDateNaissance(event.target.value)}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"

@@ -1,6 +1,6 @@
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CreateBailDto } from "../baux/dto/create-bail.dto";
 import { UpdateBailDto } from "../baux/dto/update-bail.dto";
 import { CreateBienDto } from "../bien/dto/create-bien.dto";
@@ -105,4 +105,59 @@ it("le message nomme le champ et le format", () => {
   expect(messageDateInvalide("date du versement")).toBe(
     "Date invalide pour « date du versement » : saisissez une date qui existe, au format AAAA-MM-JJ."
   );
+});
+
+// Décision 18 du 2026-12-17 : ces dates ne peuvent pas être après
+// aujourd'hui (date de Paris). Horloge à 23 h 30 UTC le 15/03/2026 : déjà
+// le 16/03 à Paris.
+const CHAMPS_PAS_FUTURS: [string, Classe, string, string][] = [
+  ["CreateEquipementDto", CreateEquipementDto, "dateDernierEntretien", "date du dernier entretien"],
+  ["UpdateEquipementDto", UpdateEquipementDto, "dateDernierEntretien", "date du dernier entretien"],
+  ["CreateGarantDto", CreateGarantDto, "dateNaissance", "date de naissance"],
+  ["UpdateGarantDto", UpdateGarantDto, "dateNaissance", "date de naissance"],
+  ["CreateLocataireDto", CreateLocataireDto, "dateNaissance", "date de naissance"],
+  ["UpdateLocataireDto", UpdateLocataireDto, "dateNaissance", "date de naissance"],
+  ["CreateRemboursementDto", CreateRemboursementDto, "dateRemboursement", "date du remboursement"],
+  ["CreateSinistreDto", CreateSinistreDto, "dateDeclaration", "date de déclaration"],
+  ["UpdateSinistreDto", UpdateSinistreDto, "dateDeclaration", "date de déclaration"]
+];
+
+// Laissées libres (décision 18) : une date future y reste acceptée.
+const CHAMPS_FUTUR_PERMIS: [string, Classe, string][] = [
+  ["CreateDepenseDto", CreateDepenseDto, "dateDepense"],
+  ["CreateBienDto", CreateBienDto, "dateAcquisition"],
+  ["UpdateBienDto", UpdateBienDto, "dateAcquisition"],
+  ["CreateBailDto", CreateBailDto, "dateSignature"],
+  ["UpdateBailDto", UpdateBailDto, "dateSignature"]
+];
+
+describe("dates qui ne peuvent pas être après aujourd'hui (décision 18)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-15T23:30:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe.each(CHAMPS_PAS_FUTURS)("%s.%s", (_nom, classe, propriete, libelle) => {
+    it("le lendemain de la date de Paris : refusé, avec les deux dates", async () => {
+      expect(await erreursDe(classe, propriete, "2026-03-17")).toEqual([
+        `La ${libelle} (17/03/2026) ne peut pas être après aujourd'hui (16/03/2026).`
+      ]);
+    });
+
+    it("la date de Paris (déjà le lendemain en UTC) et la veille : acceptées", async () => {
+      expect(await erreursDe(classe, propriete, "2026-03-16")).toEqual([]);
+      expect(await erreursDe(classe, propriete, "2026-03-15")).toEqual([]);
+    });
+
+    it("une date qui n'existe pas : seul le message « date invalide »", async () => {
+      expect(await erreursDe(classe, propriete, "2027-02-30")).toEqual([messageDateInvalide(libelle)]);
+    });
+  });
+
+  it.each(CHAMPS_FUTUR_PERMIS)("%s.%s : date future toujours acceptée", async (_nom, classe, propriete) => {
+    expect(await erreursDe(classe, propriete, "2027-06-01")).toEqual([]);
+  });
 });

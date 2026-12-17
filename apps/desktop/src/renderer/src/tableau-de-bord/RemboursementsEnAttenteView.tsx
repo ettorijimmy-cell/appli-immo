@@ -135,6 +135,7 @@ function RemboursementForm({
         <input
           id="remboursement-date"
           type="date"
+          max={aujourdHuiParis()}
           value={dateRemboursement}
           onChange={(e) => setDateRemboursement(e.target.value)}
           className="rounded-md border border-slate-300 px-2 py-1 text-sm"

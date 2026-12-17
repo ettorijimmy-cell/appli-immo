@@ -1,5 +1,5 @@
 import { IsEmail, IsIn, IsOptional, IsString, MinLength, ValidateIf } from "class-validator";
-import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
+import { DateValide, messageDateInvalide, PasApresAujourdhui } from "../../common/date-valide.decorator";
 import { LOCATAIRE_STATUTS_ETUDES } from "./create-locataire.dto";
 
 // "archive" en est exclu : l'archivage passe exclusivement par l'endpoint
@@ -52,6 +52,7 @@ export class UpdateLocataireDto {
 
   @IsOptional()
   @DateValide(messageDateInvalide("date de naissance"))
+  @PasApresAujourdhui("date de naissance")
   dateNaissance?: string | null;
 
   // Lieu de naissance (chantier garants, commit 6), vidable.

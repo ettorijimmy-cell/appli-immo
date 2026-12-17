@@ -1,5 +1,5 @@
 import { IsEmail, IsIn, IsOptional, IsString, MinLength } from "class-validator";
-import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
+import { DateValide, messageDateInvalide, PasApresAujourdhui } from "../../common/date-valide.decorator";
 
 export const LOCATAIRE_STATUTS_ETUDES = [
   "non_renseigne",
@@ -40,6 +40,7 @@ export class CreateLocataireDto {
 
   @IsOptional()
   @DateValide(messageDateInvalide("date de naissance"))
+  @PasApresAujourdhui("date de naissance")
   dateNaissance?: string;
 
   // Lieu de naissance (chantier garants, commit 6) : imprimé dans l'acte de

@@ -1684,6 +1684,7 @@ function NewRemboursementTropPercuForm({
         <input
           id="trop-percu-date"
           type="date"
+          max={aujourdHuiParis()}
           value={dateRemboursement}
           onChange={(e) => setDateRemboursement(e.target.value)}
           className="rounded-md border border-slate-300 px-2 py-1 text-sm"
@@ -1857,6 +1858,7 @@ function NewRemboursementDepotForm({
           <input
             id="remboursement-depot-date"
             type="date"
+            max={aujourdHuiParis()}
             value={dateRemboursement}
             onChange={(e) => setDateRemboursement(e.target.value)}
             className="w-full rounded-md border border-slate-300 px-2 py-1 text-sm"

@@ -8,8 +8,20 @@ import { formaterDateCourteFr } from "../dates/calendrier";
  * null si la date est acceptée (le jour même compris).
  */
 export function refusDateVersementFuture(dateVersement: string, aujourdHui: string): string | null {
-  if (dateVersement > aujourdHui) {
-    return `La date du versement (${formaterDateCourteFr(dateVersement)}) ne peut pas être après aujourd'hui (${formaterDateCourteFr(aujourdHui)}).`;
+  return refusDateFuture("date du versement", dateVersement, aujourdHui);
+}
+
+/**
+ * Même règle, même message, pour les autres dates qui ne peuvent pas être
+ * dans le futur (décision 18 de Jimmy du 2026-12-17) : date de naissance
+ * (locataire, garant), date de déclaration d'un sinistre, date du dernier
+ * entretien d'un équipement, date d'un remboursement. `libelle` commence
+ * par « date » (« date de naissance ») ; le message dit « La date de
+ * naissance (…) ne peut pas être après aujourd'hui (…). ».
+ */
+export function refusDateFuture(libelle: string, date: string, aujourdHui: string): string | null {
+  if (date > aujourdHui) {
+    return `La ${libelle} (${formaterDateCourteFr(date)}) ne peut pas être après aujourd'hui (${formaterDateCourteFr(aujourdHui)}).`;
   }
   return null;
 }

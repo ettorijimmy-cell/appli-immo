@@ -5,6 +5,7 @@ import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle, MentionFicheArchiv
 import { BoutonDesarchiver } from "../components/BoutonDesarchiver";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { estArchive, lignesVisibles } from "../lib/archives";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { listContacts, type Contact } from "../contacts/api";
 import { DocumentsForEntite } from "../documents/DocumentsForEntite";
@@ -303,6 +304,7 @@ export function SinistresView(): React.JSX.Element {
             <input
               type="date"
               required
+              max={aujourdHuiParis()}
               value={formulaire.dateDeclaration}
               onChange={(e) => setFormulaire({ ...formulaire, dateDeclaration: e.target.value })}
               className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1"

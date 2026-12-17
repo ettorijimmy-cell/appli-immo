@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { refusDateVersementFuture } from "./date-versement";
+import { refusDateFuture, refusDateVersementFuture } from "./date-versement";
+
+describe("refusDateFuture (décision 18)", () => {
+  it("la veille et le jour même : acceptés", () => {
+    expect(refusDateFuture("date de naissance", "2026-12-16", "2026-12-17")).toBeNull();
+    expect(refusDateFuture("date de naissance", "2026-12-17", "2026-12-17")).toBeNull();
+  });
+
+  it("le lendemain : refusé, même style de message que le versement", () => {
+    expect(refusDateFuture("date de déclaration", "2026-12-18", "2026-12-17")).toBe(
+      "La date de déclaration (18/12/2026) ne peut pas être après aujourd'hui (17/12/2026)."
+    );
+    expect(refusDateFuture("date du dernier entretien", "2027-01-01", "2026-12-31")).toBe(
+      "La date du dernier entretien (01/01/2027) ne peut pas être après aujourd'hui (31/12/2026)."
+    );
+  });
+});
 
 describe("refusDateVersementFuture", () => {
   it("accepte le jour même et toute date passée", () => {

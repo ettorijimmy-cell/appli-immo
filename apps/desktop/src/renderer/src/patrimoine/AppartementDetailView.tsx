@@ -27,6 +27,7 @@ import { DocumentsForEntite } from "../documents/DocumentsForEntite";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { estArchive } from "../lib/archives";
 import { ApiError } from "../lib/authenticated-fetch";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { texteArchivageEquipement, texteDesarchivageAppartement, texteDesarchivageEquipement } from "../lib/textes-confirmation";
 import { valeurNumeriqueOuNull, valeurOuNull } from "../lib/valeur-ou-null";
 import { BailActuelTab, HistoriqueBauxTab } from "./BailTabs";
@@ -492,6 +493,7 @@ function NewEquipementForm({
           <input
             id="equipement-date"
             type="date"
+            max={aujourdHuiParis()}
             value={dateDernierEntretien}
             onChange={(event) => setDateDernierEntretien(event.target.value)}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
@@ -989,6 +991,7 @@ function EditEquipementRow({
       <td className="py-2">
         <input
           type="date"
+          max={aujourdHuiParis()}
           value={dateDernierEntretien}
           onChange={(event) => setDateDernierEntretien(event.target.value)}
           className="w-full rounded-md border border-slate-300 px-2 py-1 text-sm"

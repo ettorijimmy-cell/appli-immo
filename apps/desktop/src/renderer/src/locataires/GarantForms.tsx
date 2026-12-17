@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { uploadDocument } from "../documents/api";
 import { ApiError } from "../lib/authenticated-fetch";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { resoudreAffichageChampManquant } from "../patrimoine/libelles-champs-manquants";
 import { createGarant, genererActeCautionnement, updateGarant, type Garant, type GarantTypeSaisissable } from "./api";
 import {
@@ -212,6 +213,7 @@ function ChampsGarantFormulaire({
           id={id("date-naissance")}
           type="date"
           placeholder="Date de naissance"
+          max={aujourdHuiParis()}
           value={champs.dateNaissance}
           onChange={(event) => modifier({ dateNaissance: event.target.value })}
           className={CLASSE_CHAMP}

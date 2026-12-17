@@ -1,5 +1,5 @@
 import { IsIn, IsOptional, IsString, IsUUID } from "class-validator";
-import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
+import { DateValide, messageDateInvalide, PasApresAujourdhui } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 const REMBOURSEMENT_TYPES = ["trop_percu", "depot_garantie"] as const;
@@ -49,6 +49,7 @@ export class CreateRemboursementDto {
   commentaire?: string;
 
   @DateValide(messageDateInvalide("date du remboursement"))
+  @PasApresAujourdhui("date du remboursement")
   dateRemboursement!: string;
 
   @IsIn(PAIEMENT_MODES)

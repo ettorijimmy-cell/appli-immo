@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { ApiError } from "../lib/authenticated-fetch";
+import { aujourdHuiParis } from "../lib/date-paris";
 import { texteArchivageLocataire } from "../lib/textes-confirmation";
 import { archiveLocataire, createLocataire, listLocataires, type Locataire, type LocataireStatutEtudes } from "./api";
 import { ChampStatutEtudes } from "./ChampStatutEtudes";
@@ -286,6 +287,7 @@ function NewLocataireForm({ onCreated }: { onCreated: () => void }): React.JSX.E
           <input
             id="locataire-date-naissance"
             type="date"
+            max={aujourdHuiParis()}
             value={dateNaissance}
             onChange={(event) => setDateNaissance(event.target.value)}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"

@@ -1,5 +1,5 @@
 import { IsIn, IsOptional, IsString, IsUUID } from "class-validator";
-import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
+import { DateValide, messageDateInvalide, PasApresAujourdhui } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
 export const SINISTRE_TYPES = [
@@ -45,6 +45,7 @@ export class CreateSinistreDto {
   contactAssureurId?: string;
 
   @DateValide(messageDateInvalide("date de déclaration"))
+  @PasApresAujourdhui("date de déclaration")
   dateDeclaration!: string;
 
   @IsOptional()

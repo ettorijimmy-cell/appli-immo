@@ -2450,10 +2450,17 @@ heure de Paris, ces dates donnent la veille :
   `montantEnCentimes` / `normaliserMontant`. Non prioritaire : les
   relevés de Jimmy n'en ont pas. « 1234,56 » et « 1 234,56 » (espace,
   U+00A0, U+202F) sont bien lus 1 234,56 € (test unitaire).
-- **Date de calendrier impossible** (30/02) non refusée par
-  `normaliserDateCsv`.
-- **Versement daté dans le futur** accepté : refus ou signalement ? (à
-  trancher).
+- **Corrigé** (`e094157`, défaut T8, décision 4 du 2026-12-14) : date de
+  calendrier impossible (30/02) refusée par `normaliserDateCsv` et par
+  tous les DTO (400) ; versement daté après aujourd'hui (date de Paris)
+  refusé.
+- **Corrigé** (décision 18 du 2026-12-17, commit « dates futures
+  refusées … (décision 18) ») : même refus (400, même message que le
+  versement) pour la date de naissance (locataire, garant), la date de
+  déclaration d'un sinistre, la date du dernier entretien d'un équipement
+  et la date d'un remboursement ; borne « aujourd'hui » sur les champs du
+  desktop. Laissées libres : date de dépense, date d'acquisition d'un
+  bien, date de signature d'un bail.
 - **Mineurs des relectures** :
   - le solde affiché reprend le texte brut de la ligne (« 413,5 »
     s'affiche « 413.5 ») ;

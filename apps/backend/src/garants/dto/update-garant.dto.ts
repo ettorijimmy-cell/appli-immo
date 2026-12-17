@@ -1,5 +1,5 @@
 import { IsEmail, IsIn, IsOptional, IsString, IsUUID, MinLength, ValidateIf } from "class-validator";
-import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
+import { DateValide, messageDateInvalide, PasApresAujourdhui } from "../../common/date-valide.decorator";
 import { GARANT_TYPES_SAISISSABLES, MESSAGE_TYPE_GARANTIE_REFUSE, type GarantTypeSaisissable } from "./create-garant.dto";
 
 export class UpdateGarantDto {
@@ -63,6 +63,7 @@ export class UpdateGarantDto {
   // jamais une interdiction de correction manuelle.
   @IsOptional()
   @DateValide(messageDateInvalide("date de naissance"))
+  @PasApresAujourdhui("date de naissance")
   dateNaissance?: string | null;
 
   @IsOptional()
