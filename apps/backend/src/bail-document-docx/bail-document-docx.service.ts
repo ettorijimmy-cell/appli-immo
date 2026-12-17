@@ -13,6 +13,7 @@ import {
   adresseBailleurMentionRgpd,
   calculerDateFinBailInitial,
   calculerDureeBail,
+  formaterValeurIrl,
   calculerStatutDocument,
   calculerLibelleDepotGarantie,
   calculerLoyerPrecedentLocataire,
@@ -657,8 +658,9 @@ export class BailDocumentDocxService {
       // valeur n'était pas disponible/fraîche — jamais un texte à
       // compléter inséré ici (docs/backlog.md, section "Édition d'un
       // bail").
-      "dernière valeur indice Insee IRL": derniereValeurIrl?.valeur ?? VIDE,
-      "dernier indice Insee IRL connu": derniereValeurIrl?.valeur ?? VIDE,
+      // Virgule décimale, comme l'acte de cautionnement (décision 9).
+      "dernière valeur indice Insee IRL": derniereValeurIrl ? formaterValeurIrl(derniereValeurIrl.valeur) : VIDE,
+      "dernier indice Insee IRL connu": derniereValeurIrl ? formaterValeurIrl(derniereValeurIrl.valeur) : VIDE,
 
       "mettre un champ à compléter le cas échéant": bail.honorairesLocataire ?? NEANT,
 

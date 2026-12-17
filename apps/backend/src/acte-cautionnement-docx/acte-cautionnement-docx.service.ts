@@ -16,6 +16,7 @@ import {
   formaterDateCourteFr,
   formaterDureeBail,
   formaterMontantChiffres,
+  formaterValeurIrl,
   libelleMoisDepuisDate,
   montantEnCentimes,
   montantEnLettres,
@@ -204,11 +205,11 @@ export class ActeCautionnementDocxService {
 
       // Clause de révision : mêmes valeurs que le bail (mois de départ,
       // dernière valeur de l'IRL), plus le trimestre de référence du bail.
-      // IRL avec une virgule décimale dans l'acte (« 146,23 », décision du
-      // 2026-11-10) ; le bail l'imprime encore avec un point.
+      // IRL avec une virgule décimale (« 146,23 », décision du 2026-11-10),
+      // même fonction que le bail (décision 9).
       moisRevision: libelleMoisDepuisDate(bail.dateDebut),
       irlTrimestre: libelleTrimestre(bail.trimestreReferenceRevision!),
-      irlValeur: derniereValeurIrl!.valeur.replace(".", ","),
+      irlValeur: formaterValeurIrl(derniereValeurIrl!.valeur),
 
       plafondChiffres: formaterMontantChiffres(plafondCentimes),
       plafondLettres: montantEnLettres(plafondCentimes),

@@ -322,8 +322,11 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(texte).toMatch(/Date de fin de bail\s*:\s*2029-06-30/);
     expect(texte).not.toContain("2029-07-01");
 
-    // Vraie valeur IRL insérée, jamais un texte à compléter.
-    expect(texte).toContain("148.37");
+    // Vraie valeur IRL insérée, jamais un texte à compléter ; virgule
+    // décimale aux deux endroits du bail (décision 9, comme l'acte).
+    expect(texte).toMatch(/Valeur IRL\s*:\s*148,37/);
+    expect(texte).toMatch(/au jour des présentes est\s*148,37/);
+    expect(texte).not.toContain("148.37");
     expect(texte).not.toContain("non disponible");
 
     // Locataire seul (pas de colocation) : jamais la clause d'extinction de

@@ -300,6 +300,13 @@ les trois parcours ci-dessus).
     l'acte) : bail du 2026-07-01 pour 3 ans → 2029-06-30. Le format de la
     date dans le bail (AAAA-MM-JJ, comme toutes les dates du bail) n'est
     pas changé ; question posée à Jimmy.
+  - **C5, IRL avec un point : corrigé** (décision 9, commit « IRL imprimé
+    avec une virgule dans le bail (C5) »). Les deux balises IRL du bail
+    (« Valeur IRL » des conditions particulières et « L'indice INSEE au
+    jour des présentes ») impriment 148,37 ; même fonction que l'acte de
+    cautionnement (`formaterValeurIrl`, packages/core). Les montants du
+    bail (loyer, charges, dépôt) gardent leur point décimal (650.00) :
+    hors décision, question posée à Jimmy.
 
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**
