@@ -2106,7 +2106,15 @@ demande « dont charges » pour un loyer, prérempli par
 total − charges (`detaillerLoyerCharges` ; 400 si charges < 0 ou > total, ou
 pour un autre type que loyer) ; champ facultatif dans l'API, les deux
 colonnes restent alors `NULL`.
-Aucun écran ne permet aujourd'hui de les compléter (docs/backlog.md). Refus
+« Compléter loyer / charges » (Finances, et carte de la tâche après un
+refus) les renseigne : `PATCH /paiements/:id/completer-detail` `{ charges }`,
+sous le verrou du bail, `updated_by` et `journal_audit` (`modification`,
+`action: completer_detail_loyer`) ; total, statut et versements inchangés ;
+409 si l'échéance est archivée ou a déjà les deux montants, 400 si ce n'est
+pas un loyer. Effet sur la régularisation des charges : le versement compte
+dans les bilans calculés ensuite dont la période contient sa date ; un bilan
+enregistré n'est jamais modifié, et ses versements n'entrent pas dans le
+suivant (périodes contiguës, sans recouvrement). Refus
 en 400 avec `champsManquants` (liste exacte, en français), affichée sur la
 carte de la tâche, pour « Générer la quittance » comme pour « Envoyer ».
 Date de règlement résolue via le dernier `versements` actif du paiement

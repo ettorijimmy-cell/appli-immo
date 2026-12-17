@@ -417,14 +417,15 @@ les trois parcours ci-dessus).
     sans ce champ (desktop installé avant, nombreux appelants de test).
     Provisions : valeur actuelle du bail, leurs changements ne sont pas
     historisés. Couvert par l'e2e (`loyer-charges.spec.ts`).
-  - **Quittance impossible pour une échéance sans détail loyer / charges
-    (ouvert, décision 41).** Échéances saisies à la main avant « dont
-    charges », antérieures au 2026-08-31, ou d'entrée d'un bail activé avant
-    le 2026-09-17 : `paiements.loyer_hors_charges` et `charges` sont vides,
-    la quittance est refusée et aucun écran ne permet de les compléter. Le
-    versement est aussi exclu du calcul des provisions de la régularisation
-    des charges (journalisé seulement). Une échéance saisie à la main
-    empêche aussi le job de créer celle du même mois.
+  - **« Compléter loyer / charges » — fait** (décision 41 du 2026-12-17),
+    pour une échéance sans détail : saisie à la main avant « dont charges »,
+    antérieure au 2026-08-31, ou d'entrée d'un bail activé avant le
+    2026-09-17. Dans Finances et sur la carte de la tâche de quittance
+    refusée ; le total ne change jamais. Couvert par l'e2e
+    (`loyer-charges.spec.ts`, `quittance-tache.spec.ts`).
+    Limites connues : un versement dont la période est déjà bilantée n'est
+    pas rattrapé dans la régularisation des charges ; une échéance saisie à
+    la main empêche toujours le job de créer celle du même mois.
   - **Format des e-mails : aligné sur les documents** (décision 36 du
     2026-12-17, commit « dates et montants des e-mails au format
     français »). Dates JJ/MM/AAAA et montants avec une virgule dans les

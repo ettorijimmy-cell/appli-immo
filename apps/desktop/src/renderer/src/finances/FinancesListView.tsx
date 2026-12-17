@@ -20,7 +20,9 @@ import {
   type Versement
 } from "./api";
 import { ChampDontCharges, useLoyerPrevu, valeurCharges } from "./ChampDontCharges";
+import { CompleterDetailLoyerModal } from "./CompleterDetailLoyerModal";
 import { chargerContexteBail, creerCachesContexteBail, type ContexteBail } from "./contexte-bail";
+import { detailACompleter } from "./detail-loyer";
 
 const PAIEMENT_TYPES: PaiementType[] = ["loyer", "charges", "depot_garantie"];
 const PAIEMENT_MODES: PaiementMode[] = ["virement", "cheque", "especes", "caf"];
@@ -92,6 +94,7 @@ export function FinancesListView({
   }, [refresh]);
 
   const [paiementAArchiver, setPaiementAArchiver] = useState<PaiementAffichable | null>(null);
+  const [paiementACompleter, setPaiementACompleter] = useState<PaiementAffichable | null>(null);
 
   const visibles = paiements
     .filter((p) => (showArchived ? true : p.archivedAt === null))
@@ -227,6 +230,16 @@ export function FinancesListView({
                         <td className="py-2 text-right">
                           {paiement.archivedAt === null && (
                             <>
+                              {detailACompleter(paiement) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPaiementACompleter(paiement)}
+                                  title="Le détail loyer / charges manque : sans lui, pas de quittance."
+                                  className="mr-3 text-sm text-amber-700 hover:text-amber-800"
+                                >
+                                  Compléter loyer / charges
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setExpandedId((v) => (v === paiement.id ? null : paiement.id))}
@@ -259,6 +272,17 @@ export function FinancesListView({
             </div>
           ))}
         </div>
+      )}
+
+      {paiementACompleter && (
+        <CompleterDetailLoyerModal
+          paiement={paiementACompleter}
+          onTermine={() => {
+            setPaiementACompleter(null);
+            void refresh();
+          }}
+          onAnnuler={() => setPaiementACompleter(null)}
+        />
       )}
 
       {paiementAArchiver && (

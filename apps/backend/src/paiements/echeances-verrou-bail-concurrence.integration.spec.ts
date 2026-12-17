@@ -288,6 +288,53 @@ describe.skipIf(!SERVEUR_JETABLE)(
       expect(apres?.montant).toBe("700.00");
     });
 
+    // « Compléter loyer / charges » (décision 41 du 2026-12-17).
+    it("compléter loyer / charges : attend le verrou du bail, puis 409 si l'échéance a été archivée, détail toujours vide", async () => {
+      const { bailId, paiementId } = await creerEcheance();
+      const { aAttendu, issue } = await sousLeVerrouDuBail(
+        bailId,
+        () => avecContexte(() => moduleRef.get(PaiementsService).completerDetail(paiementId, { charges: "30.00" })),
+        archiverEcheance(paiementId)
+      );
+      expect(aAttendu).toBe(true);
+      expect(messageDe(issue)).toBe(MESSAGE_FICHE_ARCHIVEE);
+      const [apres] = await db.select().from(paiements).where(eq(paiements.id, paiementId));
+      expect(apres).toMatchObject({ loyerHorsCharges: null, charges: null });
+    });
+
+    it("compléter loyer / charges : calculé sur le total changé pendant le verrou", async () => {
+      const { bailId, paiementId } = await creerEcheance();
+      const { aAttendu, issue } = await sousLeVerrouDuBail(
+        bailId,
+        () => avecContexte(() => moduleRef.get(PaiementsService).completerDetail(paiementId, { charges: "30.00" })),
+        async (tx) => {
+          await tx.update(paiements).set({ montant: "650.00" }).where(eq(paiements.id, paiementId));
+        }
+      );
+      expect(aAttendu).toBe(true);
+      expect(issue.ok && issue.valeur).toMatchObject({ montant: "650.00", loyerHorsCharges: "620.00", charges: "30.00" });
+    });
+
+    it("deux compléments simultanés : un seul réussit, l'autre 409, à chaque essai", async () => {
+      for (let essai = 0; essai < 5; essai++) {
+        const { paiementId } = await creerEcheance();
+        const completer = (charges: string) =>
+          avecContexte(() => moduleRef.get(PaiementsService).completerDetail(paiementId, { charges }));
+        const resultats = await Promise.allSettled([completer("30.00"), completer("40.00")]);
+        const reussis = resultats.filter((r) => r.status === "fulfilled");
+        const refus = resultats.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+        expect(reussis, `essai ${essai}`).toHaveLength(1);
+        expect((refus[0]!.reason as Error).message, `essai ${essai}`).toBe(
+          "Le loyer et les charges de cette échéance sont déjà renseignés."
+        );
+        const [apres] = await db.select().from(paiements).where(eq(paiements.id, paiementId));
+        expect(apres, `essai ${essai}`).toMatchObject({
+          loyerHorsCharges: reussis[0]!.value.loyerHorsCharges,
+          charges: reussis[0]!.value.charges
+        });
+      }
+    });
+
     it("ajout d'un versement : attend le verrou du bail, puis 409 si l'échéance a été archivée, aucun versement actif", async () => {
       const { bailId, paiementId } = await creerEcheance();
       const { aAttendu, issue } = await sousLeVerrouDuBail(

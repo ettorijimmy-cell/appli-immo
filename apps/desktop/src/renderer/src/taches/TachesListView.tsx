@@ -1,5 +1,8 @@
 import { formaterDateCourteFr } from "core";
 import { useCallback, useEffect, useState } from "react";
+import { getPaiement, type Paiement } from "../finances/api";
+import { CompleterDetailLoyerModal } from "../finances/CompleterDetailLoyerModal";
+import { detailACompleter } from "../finances/detail-loyer";
 import { ApiError } from "../lib/authenticated-fetch";
 import { messageErreurAvecChampsManquants } from "../lib/message-erreur-api";
 import { obtenirStatutBoiteMailDediee } from "../messagerie/api";
@@ -171,6 +174,21 @@ function TacheItem({
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [isSendingNotification, setIsSendingNotification] = useState(false);
   const [notificationError, setNotificationError] = useState<string | null>(null);
+  // Quittance refusée faute du détail loyer / charges : échéance à
+  // compléter sur place (décision 41 du 2026-12-17).
+  const [echeanceACompleter, setEcheanceACompleter] = useState<Paiement | null>(null);
+  const [completerOuvert, setCompleterOuvert] = useState(false);
+
+  async function proposerComplement(): Promise<void> {
+    if (tache.type !== "quittance_mensuelle" || !tache.paiementId) return;
+    try {
+      const paiement = await getPaiement(tache.paiementId);
+      setEcheanceACompleter(detailACompleter(paiement) ? paiement : null);
+    } catch {
+      // Le refus reste affiché ; l'échéance se complète aussi dans Finances.
+      setEcheanceACompleter(null);
+    }
+  }
 
   async function handleMarquerFait(): Promise<void> {
     await marquerTacheFait(tache.id);
@@ -193,6 +211,7 @@ function TacheItem({
       // que « Générer la quittance ».
       setNotificationError(messageErreurAvecChampsManquants(err, "Impossible d'envoyer la notification"));
       setIsSendingNotification(false);
+      await proposerComplement();
     }
   }
 
@@ -221,6 +240,7 @@ function TacheItem({
           ? err.message
           : messageErreurAvecChampsManquants(err, "Impossible de générer la quittance")
       );
+      await proposerComplement();
     } finally {
       setIsGeneratingDocument(false);
     }
@@ -296,6 +316,27 @@ function TacheItem({
               <span role="alert" className="text-xs text-red-600">
                 {notificationError}
               </span>
+            )}
+            {echeanceACompleter && (
+              <button
+                type="button"
+                onClick={() => setCompleterOuvert(true)}
+                className="text-sm text-amber-700 hover:text-amber-800"
+              >
+                Compléter loyer / charges
+              </button>
+            )}
+            {echeanceACompleter && completerOuvert && (
+              <CompleterDetailLoyerModal
+                paiement={echeanceACompleter}
+                onTermine={() => {
+                  setCompleterOuvert(false);
+                  setEcheanceACompleter(null);
+                  setDocumentError(null);
+                  setNotificationError(null);
+                }}
+                onAnnuler={() => setCompleterOuvert(false)}
+              />
             )}
             {!metadataNotification && motifNotificationIndisponible && (
               <span className="text-xs text-amber-600">Notification indisponible : {motifNotificationIndisponible}</span>

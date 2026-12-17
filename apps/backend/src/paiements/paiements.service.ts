@@ -29,11 +29,13 @@ import {
   type Database
 } from "db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { AuditService } from "../audit/audit.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
 import { exigerRembourseBailCouvert } from "../common/plafond-rembourse-bail";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
+import type { CompleterDetailDto } from "./dto/completer-detail.dto";
 import type { CreatePaiementDto } from "./dto/create-paiement.dto";
 import type { RapprocherCsvDto } from "./dto/rapprocher-csv.dto";
 import type { UpdatePaiementDto } from "./dto/update-paiement.dto";
@@ -44,7 +46,8 @@ type PaiementRow = typeof paiements.$inferSelect;
 export class PaiementsService {
   constructor(
     @Inject(DATABASE_CONNECTION) private readonly db: Database,
-    private readonly requestContext: RequestContextService
+    private readonly requestContext: RequestContextService,
+    private readonly auditService: AuditService
   ) {}
 
   async create(dto: CreatePaiementDto) {
@@ -222,6 +225,39 @@ export class PaiementsService {
         },
         this.requestContext.getUtilisateurId(),
         "Paiement introuvable"
+      );
+      return this.versDto(paiement as PaiementRow);
+    });
+  }
+
+  // « Compléter loyer / charges » (décision 41 du 2026-12-17) : renseigne le
+  // détail d'une échéance de loyer qui ne l'a pas (saisie à la main avant
+  // « dont charges », antérieure au 2026-08-31…). Le total, le statut et les
+  // versements ne changent jamais ; un détail déjà renseigné ne se modifie
+  // pas par ce chemin. Bail résilié ou archivé accepté : sa dernière
+  // quittance peut rester à faire.
+  async completerDetail(id: string, dto: CompleterDetailDto) {
+    const lu = await this.resoudrePaiementAvecAppartenance(id);
+    exigerDetailACompleter(lu);
+
+    return this.db.transaction(async (tx) => {
+      // Sous le verrou du bail, comme update() : deux compléments simultanés
+      // ne réussissent pas tous les deux, et le total lu est le bon.
+      const existant = await this.verrouillerBailEtRelireEcheance(tx, lu);
+      exigerDetailACompleter(existant);
+      const detail = detaillerOuRefuser(existant.montant, dto.charges);
+      const utilisateurId = this.requestContext.getUtilisateurId();
+
+      const paiement = await modifierFiche(tx, paiements, id, { ...detail }, utilisateurId, "Paiement introuvable");
+      await this.auditService.logModification(
+        {
+          entiteType: "paiements",
+          entiteId: id,
+          utilisateurId,
+          donneesAvant: { loyerHorsCharges: existant.loyerHorsCharges, charges: existant.charges },
+          donneesApres: { action: "completer_detail_loyer", montant: existant.montant, ...detail }
+        },
+        tx
       );
       return this.versDto(paiement as PaiementRow);
     });
@@ -505,6 +541,18 @@ export class PaiementsService {
       loyerHorsCharges: paiement.loyerHorsCharges,
       charges: paiement.charges
     };
+  }
+}
+
+// Refus de « Compléter loyer / charges » : échéance archivée (409), autre
+// type qu'un loyer (400), détail déjà complet (409).
+function exigerDetailACompleter(echeance: PaiementRow): void {
+  exigerNonArchiveePourModifier(echeance);
+  if (echeance.type !== "loyer") {
+    throw new BadRequestException("Seule une échéance de loyer a un détail loyer / charges.");
+  }
+  if (echeance.loyerHorsCharges !== null && echeance.charges !== null) {
+    throw new ConflictException("Le loyer et les charges de cette échéance sont déjà renseignés.");
   }
 }
 

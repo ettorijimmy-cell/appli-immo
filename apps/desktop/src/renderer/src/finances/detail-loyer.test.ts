@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { texteLoyerHorsCharges } from "./detail-loyer";
+import { detailACompleter, texteLoyerHorsCharges } from "./detail-loyer";
+
+describe("detailACompleter", () => {
+  const sansDetail = { type: "loyer", archivedAt: null, loyerHorsCharges: null, charges: null } as const;
+
+  it("vrai pour un loyer actif dont l'un des deux montants manque", () => {
+    expect(detailACompleter(sansDetail)).toBe(true);
+    expect(detailACompleter({ ...sansDetail, charges: "30.00" })).toBe(true);
+  });
+
+  it("faux si le détail est complet, l'échéance archivée, ou d'un autre type", () => {
+    expect(detailACompleter({ ...sansDetail, loyerHorsCharges: "470.00", charges: "0.00" })).toBe(false);
+    expect(detailACompleter({ ...sansDetail, archivedAt: "2026-12-01T10:00:00Z" })).toBe(false);
+    expect(detailACompleter({ ...sansDetail, type: "depot_garantie" })).toBe(false);
+  });
+});
 
 describe("texteLoyerHorsCharges", () => {
   it("affiche la différence au format français", () => {

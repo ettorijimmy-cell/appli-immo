@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { CompleterDetailDto } from "./dto/completer-detail.dto";
 import { CreatePaiementDto } from "./dto/create-paiement.dto";
 import { LoyerPrevuDto } from "./dto/loyer-prevu.dto";
 import { RapprocherCsvDto } from "./dto/rapprocher-csv.dto";
@@ -39,6 +40,12 @@ export class PaiementsController {
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdatePaiementDto) {
     return this.paiementsService.update(id, dto);
+  }
+
+  // « Compléter loyer / charges » (décision 41).
+  @Patch(":id/completer-detail")
+  completerDetail(@Param("id") id: string, @Body() dto: CompleterDetailDto) {
+    return this.paiementsService.completerDetail(id, dto);
   }
 
   @Patch(":id/archiver")

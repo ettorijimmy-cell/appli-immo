@@ -542,6 +542,17 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
         "Montant des charges (échéance saisie à la main, ou antérieure au 31/08/2026)"
       ]
     });
+
+    // « Compléter loyer / charges » (décision 41 du 2026-12-17) : la même
+    // quittance se génère, avec le détail saisi et le total inchangé.
+    const texte = await requestContextService.executerAvecContexte({ utilisateurId: userId }, async () => {
+      await moduleRef.get(PaiementsService).completerDetail(echeance.id, { charges: "30.00" });
+      return texteDuDocx(await quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeance.id));
+    });
+    expect(texte).toContain("470,00");
+    expect(texte).toContain("30,00");
+    expect(texte).toContain("500,00");
+    expect(texte).toContain("mars 2026");
   });
 
   it("bloque si aucun titulaire actif n'est rattaché au bail", async () => {

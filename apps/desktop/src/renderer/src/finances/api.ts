@@ -166,6 +166,13 @@ export function updatePaiement(id: string, input: UpdatePaiementInput): Promise<
   return authenticatedFetch<Paiement>(`/paiements/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
+export function completerDetailPaiement(id: string, charges: string): Promise<Paiement> {
+  return authenticatedFetch<Paiement>(`/paiements/${id}/completer-detail`, {
+    method: "PATCH",
+    body: JSON.stringify({ charges })
+  });
+}
+
 export function archivePaiement(id: string): Promise<Paiement> {
   return authenticatedFetch<Paiement>(`/paiements/${id}/archiver`, { method: "PATCH" });
 }

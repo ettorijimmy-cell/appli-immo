@@ -44,6 +44,22 @@ export class AuditService {
     await this.logAccesDonneeSensible({ ...input, entiteType: "document_sensible" });
   }
 
+  // Modification ponctuelle à garder en mémoire (« Compléter loyer /
+  // charges », décision 41 du 2026-12-17), écrite dans la transaction de
+  // l'appelant. `utilisateurId` null hors requête HTTP.
+  async logModification(
+    input: {
+      entiteType: string;
+      entiteId: string;
+      utilisateurId: string | null;
+      donneesAvant: Record<string, unknown>;
+      donneesApres: Record<string, unknown>;
+    },
+    executeur: Pick<Database, "insert">
+  ): Promise<void> {
+    await executeur.insert(journalAudit).values({ ...input, action: "modification" });
+  }
+
   // Création d'une déclaration à valeur de preuve (remise du bail à la
   // caution, chantier garants, commit 6), écrite dans la transaction de
   // l'appelant : la ligne de journal n'existe jamais sans la déclaration.

@@ -278,6 +278,14 @@ describe.skipIf(!SERVEUR_JETABLE)("Lectures pendant une transaction, une seule c
     expect(envois).toHaveLength(envoisAvant);
     const [apres] = await db.select().from(tache).where(eq(tache.id, ligne!.id));
     expect(apres).toEqual(ligne);
+
+    // « Compléter loyer / charges » (décision 41) : le même envoi part. Sans
+    // charges, pour ne pas changer les provisions du bilan testé plus bas
+    // (base partagée par les tests de ce fichier).
+    await moduleRef.get(PaiementsService).completerDetail(paiement.id, { charges: "0.00" });
+    expect((await moduleRef.get(TachesService).envoyerNotification(ligne!.id)).statut).toBe("fait");
+    expect(envois).toHaveLength(envoisAvant + 1);
+    expect(envois.at(-1)).toEqual({ destinataire: "lea.durand@example.com", pieceJointe: `quittance-${paiement.id}.docx` });
   });
 
   it("bilan de régularisation : calcul, tâche et courrier, enregistrés ensemble", async () => {
