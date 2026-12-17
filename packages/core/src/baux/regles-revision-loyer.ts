@@ -27,13 +27,17 @@ export function dateEffetRevision(dateConvenue: string, dateDemande: string): st
 }
 
 /**
- * Décision 3, modifiée par la décision 19 du 2026-12-17 : refus si la
- * demande est POSTÉRIEURE au dernier jour accepté (`dateLimiteRevision`,
- * veille de la date convenue + un an) ; le jour date convenue + un an est
- * donc refusé. Renvoie le message de refus, ou null.
+ * Décision 3, modifiée par les décisions 19 et 22 du 2026-12-17 : refus si
+ * la demande est POSTÉRIEURE au dernier jour accepté (`dateLimiteRevision`,
+ * veille de l'anniversaire suivant du bail) ; le jour de cet anniversaire
+ * est donc refusé. Renvoie le message de refus, ou null.
  */
-export function messageRefusRevisionTardive(dateConvenue: string, dateDemande: string): string | null {
-  const dernierJour = dateLimiteRevision(dateConvenue);
+export function messageRefusRevisionTardive(
+  dateDebutBail: string,
+  dateConvenue: string,
+  dateDemande: string
+): string | null {
+  const dernierJour = dateLimiteRevision(dateDebutBail, dateConvenue);
   if (dateDemande <= dernierJour) {
     return null;
   }
@@ -92,7 +96,8 @@ export interface RevisionConcernee {
  *
  * - « limite proche » : la dernière date convenue non traitée dont le
  *   dernier jour accepté (`dateLimiteRevision`, veille de l'anniversaire
- *   suivant, décision 19 du 2026-12-17) tombe dans les 60 jours, ce
+ *   suivant du bail, décisions 19 et 22 du 2026-12-17) tombe dans les
+ *   60 jours, ce
  *   dernier jour inclus. Le jour d'un nouvel anniversaire, la période
  *   précédente n'est plus révisable : seule la nouvelle est concernée.
  * - « prescrite » : la date convenue précédant le dernier anniversaire,
@@ -123,7 +128,7 @@ export function etatAlertesRevisionLoyer(params: {
   // Décision 19 : le jour d'un anniversaire, le dernier jour de la période
   // précédente (la veille) est passé ; seule la période qui s'ouvre compte.
   const candidatLimite = dernier;
-  const limite = dateLimiteRevision(candidatLimite);
+  const limite = dateLimiteRevision(dateDebut, candidatLimite);
   if (
     !traites.has(candidatLimite) &&
     dateReference >= ajouterJours(limite, -JOURS_ALERTE_AVANT_LIMITE_REVISION) &&
@@ -134,7 +139,7 @@ export function etatAlertesRevisionLoyer(params: {
 
   let prescrite: RevisionConcernee | null = null;
   if (precedent !== null && dateReference > dernier && precedent >= dateSaisieBail && !traites.has(precedent)) {
-    prescrite = { dateConvenue: precedent, dateLimite: dateLimiteRevision(precedent) };
+    prescrite = { dateConvenue: precedent, dateLimite: dateLimiteRevision(dateDebut, precedent) };
   }
   return { limiteProche, prescrite };
 }

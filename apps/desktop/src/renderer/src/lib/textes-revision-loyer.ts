@@ -76,6 +76,6 @@ export function etatCarteRevision(params: {
       : (messageRefusDemandeAvantDebutBail(contexte.dateDebutBail, dateDemande) ??
         (revisionInterditeParDpe(classeDpe)
           ? MESSAGE_REVISION_INTERDITE_DPE
-          : messageRefusRevisionTardive(contexte.dateConvenue, dateDemande)));
+          : messageRefusRevisionTardive(contexte.dateDebutBail, contexte.dateConvenue, dateDemande)));
   return { texteDateEffet, blocage, avertissements };
 }

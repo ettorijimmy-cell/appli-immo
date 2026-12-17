@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ajouterJours } from "../dates/calendrier";
 import {
   dateEffetRevision,
   etatAlertesRevisionLoyer,
@@ -33,40 +34,54 @@ describe("dateEffetRevision (décision 2 : pas d'effet rétroactif)", () => {
   });
 });
 
-// Décision 3 modifiée par la décision 19 du 2026-12-17 : dernier jour
-// accepté = veille de la date convenue + 1 an.
-describe("messageRefusRevisionTardive (décisions 3 et 19)", () => {
+// Décision 3 modifiée par les décisions 19 et 22 du 2026-12-17 : dernier
+// jour accepté = veille de l'anniversaire suivant du bail.
+describe("messageRefusRevisionTardive (décisions 3, 19 et 22)", () => {
   const refusDu = (demande: string, dernierJour: string) =>
     `Révision impossible : la demande au locataire du ${demande} est postérieure au ${dernierJour}, dernier jour du délai d'un an suivant la date de révision du 06/11/2025. Faute d'avoir manifesté sa volonté d'appliquer la révision dans ce délai, le bailleur est réputé y avoir renoncé pour l'année écoulée (loi n° 89-462, art. 17-1, I, et art. 7-1, al. 2).`;
 
-  it("la veille de la date convenue + 1 an : acceptée", () => {
-    expect(messageRefusRevisionTardive("2025-11-06", "2026-11-05")).toBeNull();
+  it("la veille de l'anniversaire suivant : acceptée", () => {
+    expect(messageRefusRevisionTardive("2024-11-06", "2025-11-06", "2026-11-05")).toBeNull();
   });
 
-  it("le jour de la date convenue + 1 an : refusée, la veille donnée comme dernier jour", () => {
-    expect(messageRefusRevisionTardive("2025-11-06", "2026-11-06")).toBe(refusDu("06/11/2026", "05/11/2026"));
+  it("le jour de l'anniversaire suivant : refusée, la veille donnée comme dernier jour", () => {
+    expect(messageRefusRevisionTardive("2024-11-06", "2025-11-06", "2026-11-06")).toBe(
+      refusDu("06/11/2026", "05/11/2026")
+    );
   });
 
   it("le lendemain : refusée", () => {
-    expect(messageRefusRevisionTardive("2025-11-06", "2026-11-07")).toBe(refusDu("07/11/2026", "05/11/2026"));
+    expect(messageRefusRevisionTardive("2024-11-06", "2025-11-06", "2026-11-07")).toBe(
+      refusDu("07/11/2026", "05/11/2026")
+    );
   });
 
-  it("convenue le 29/02 (année bissextile) : dernier jour le 27/02 suivant, le 28/02 refusé", () => {
-    expect(messageRefusRevisionTardive("2028-02-29", "2029-02-27")).toBeNull();
-    expect(messageRefusRevisionTardive("2028-02-29", "2029-02-28")).not.toBeNull();
-    expect(messageRefusRevisionTardive("2028-02-29", "2029-03-01")).not.toBeNull();
+  it("bail commencé un 29/02, convenue le 28/02/2027 : le 28/02/2028 accepté (décision 22), le 29/02/2028 refusé", () => {
+    expect(messageRefusRevisionTardive("2024-02-29", "2027-02-28", "2028-02-28")).toBeNull();
+    expect(messageRefusRevisionTardive("2024-02-29", "2027-02-28", "2028-02-29")).not.toBeNull();
+  });
+
+  it("bail commencé un 29/02, convenue le 29/02/2028 : dernier jour le 27/02/2029, le 28/02 refusé", () => {
+    expect(messageRefusRevisionTardive("2024-02-29", "2028-02-29", "2029-02-27")).toBeNull();
+    expect(messageRefusRevisionTardive("2024-02-29", "2028-02-29", "2029-02-28")).not.toBeNull();
+    expect(messageRefusRevisionTardive("2024-02-29", "2028-02-29", "2029-03-01")).not.toBeNull();
+  });
+
+  it("bail commencé un 28/02, convenue le 28/02/2027 : le 27/02/2028 est le dernier jour", () => {
+    expect(messageRefusRevisionTardive("2026-02-28", "2027-02-28", "2028-02-27")).toBeNull();
+    expect(messageRefusRevisionTardive("2026-02-28", "2027-02-28", "2028-02-28")).not.toBeNull();
   });
 
   it("convenue le 01/03 d'une année précédant une bissextile : le 29/02 est le dernier jour", () => {
-    expect(messageRefusRevisionTardive("2027-03-01", "2028-02-29")).toBeNull();
-    expect(messageRefusRevisionTardive("2027-03-01", "2028-03-01")).not.toBeNull();
+    expect(messageRefusRevisionTardive("2026-03-01", "2027-03-01", "2028-02-29")).toBeNull();
+    expect(messageRefusRevisionTardive("2026-03-01", "2027-03-01", "2028-03-01")).not.toBeNull();
   });
 
   it("convenue le 31 : dernier jour le 30, le 31 refusé", () => {
-    expect(messageRefusRevisionTardive("2025-01-31", "2026-01-30")).toBeNull();
-    expect(messageRefusRevisionTardive("2025-01-31", "2026-01-31")).not.toBeNull();
-    expect(messageRefusRevisionTardive("2025-12-31", "2026-12-30")).toBeNull();
-    expect(messageRefusRevisionTardive("2025-12-31", "2026-12-31")).not.toBeNull();
+    expect(messageRefusRevisionTardive("2024-01-31", "2025-01-31", "2026-01-30")).toBeNull();
+    expect(messageRefusRevisionTardive("2024-01-31", "2025-01-31", "2026-01-31")).not.toBeNull();
+    expect(messageRefusRevisionTardive("2024-12-31", "2025-12-31", "2026-12-30")).toBeNull();
+    expect(messageRefusRevisionTardive("2024-12-31", "2025-12-31", "2026-12-31")).not.toBeNull();
   });
 });
 
@@ -110,8 +125,8 @@ describe("messages fixes", () => {
 describe("etatAlertesRevisionLoyer (décision 4)", () => {
   const base = { dateDebut: "2024-11-06", dateSaisieBail: "2024-11-06", anniversairesTraites: [] as string[] };
 
-  // Décision 19 du 2026-12-17 : `dateLimite` = dernier jour accepté, veille
-  // de la date convenue + 1 an.
+  // Décisions 19 et 22 du 2026-12-17 : `dateLimite` = dernier jour accepté,
+  // veille de l'anniversaire suivant du bail.
   it("60 jours avant le dernier jour : alerte « limite proche » ; le 61e jour avant : rien", () => {
     // Anniversaire 06/11/2026, dernier jour 05/11/2027, alerte dès le 06/09/2027.
     expect(etatAlertesRevisionLoyer({ ...base, dateReference: "2027-09-05" }).limiteProche).toBeNull();
@@ -192,32 +207,55 @@ describe("etatAlertesRevisionLoyer (décision 4)", () => {
     ).toEqual({ dateConvenue: "2026-11-06", dateLimite: "2027-11-05" });
   });
 
-  it("début au 29/02 : convenue le 28/02/2027, dernier jour le 27/02/2028 ; « prescrite » après l'anniversaire du 29/02/2028", () => {
+  it("début au 29/02 : convenue le 28/02/2027, dernier jour le 28/02/2028 ; « prescrite » après l'anniversaire du 29/02/2028 (décision 22)", () => {
     // Date convenue 28/02/2027 (anniversaire d'un début au 29/02/2024 en
-    // année non bissextile) ; date convenue + 1 an = 28/02/2028, dernier
-    // jour accepté le 27/02/2028. L'anniversaire suivant du bail est le
-    // 29/02/2028.
+    // année non bissextile). L'anniversaire suivant du bail est le
+    // 29/02/2028 : dernier jour accepté le 28/02/2028, sans jour vide.
     const bissextile = {
       dateDebut: "2024-02-29",
       dateSaisieBail: "2024-02-29",
       anniversairesTraites: ["2025-02-28", "2026-02-28"]
     };
     expect(etatAlertesRevisionLoyer({ ...bissextile, dateReference: "2028-02-27" })).toEqual({
-      limiteProche: { dateConvenue: "2027-02-28", dateLimite: "2028-02-27" },
+      limiteProche: { dateConvenue: "2027-02-28", dateLimite: "2028-02-28" },
       prescrite: null
     });
     expect(etatAlertesRevisionLoyer({ ...bissextile, dateReference: "2028-02-28" })).toEqual({
-      limiteProche: null,
+      limiteProche: { dateConvenue: "2027-02-28", dateLimite: "2028-02-28" },
       prescrite: null
     });
+    // Le jour de l'anniversaire : aucune alerte (séparation des occurrences).
     expect(etatAlertesRevisionLoyer({ ...bissextile, dateReference: "2028-02-29" })).toEqual({
       limiteProche: null,
       prescrite: null
     });
     expect(etatAlertesRevisionLoyer({ ...bissextile, dateReference: "2028-03-01" }).prescrite).toEqual({
       dateConvenue: "2027-02-28",
-      dateLimite: "2028-02-27"
+      dateLimite: "2028-02-28"
     });
+  });
+
+  it("début au 29/02, sur 9 ans : « prescrite » toujours précédée d'un jour sans alerte, et sa limite est la veille de l'anniversaire", () => {
+    // Aucune révision faite : chaque jour d'anniversaire sépare deux
+    // occurrences de « prescrite » (moteur d'alertes).
+    const params = { dateDebut: "2024-02-29", dateSaisieBail: "2024-02-29", anniversairesTraites: [] as string[] };
+    const anomalies: string[] = [];
+    for (let jour = "2025-02-28"; jour <= "2034-03-31"; jour = ajouterJours(jour, 1)) {
+      const etat = etatAlertesRevisionLoyer({ ...params, dateReference: jour });
+      if (etat.prescrite !== null) {
+        const veille = etatAlertesRevisionLoyer({ ...params, dateReference: ajouterJours(jour, -1) });
+        if (veille.prescrite !== null && veille.prescrite.dateConvenue !== etat.prescrite.dateConvenue) {
+          anomalies.push(`${jour} : deux « prescrite » successives sans jour vide`);
+        }
+        if (etat.prescrite.dateLimite >= jour) {
+          anomalies.push(`${jour} : « prescrite » avant son dernier jour`);
+        }
+      }
+      if (etat.limiteProche !== null && etat.limiteProche.dateLimite < jour) {
+        anomalies.push(`${jour} : « limite proche » après son dernier jour`);
+      }
+    }
+    expect(anomalies).toEqual([]);
   });
 
   it("avant le premier anniversaire : aucune alerte", () => {

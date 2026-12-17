@@ -39,13 +39,14 @@ const MESSAGE_DPE_INCONNU =
 
 async function preparerTacheRevision(
   api: APIRequestContext,
-  suffixe: string
-): Promise<{ logement: Logement; bail: BailApi; tache: TacheApi; dateConvenue: string }> {
+  suffixe: string,
+  anneesDepuisDebut = 1
+): Promise<{ logement: Logement; bail: BailApi; tache: TacheApi; dateDebut: string; dateConvenue: string }> {
   const aujourdHui = dateRelative(0);
   const logement = await creerLogement(api, suffixe);
   // Dernier anniversaire il y a dix jours : la tâche naît par rattrapage.
-  const dateDebut = plusJours(plusMois(aujourdHui, -12), -10);
-  const dateConvenue = plusMois(dateDebut, 12);
+  const dateDebut = plusJours(plusMois(aujourdHui, -12 * anneesDepuisDebut), -10);
+  const dateConvenue = plusMois(dateDebut, 12 * anneesDepuisDebut);
   const { bail } = await creerBailActif(api, logement.appartement.id, { loyerMensuel: "800.00", dateDebut });
   await modifier<BailApi>(api, `/baux/${bail.id}`, { trimestreReferenceRevision: 3 });
 
@@ -63,7 +64,7 @@ async function preparerTacheRevision(
   if (!tache) throw new Error("tâche de révision attendue");
   expect(tache).toMatchObject({ statut: "a_faire", dateEcheance: dateConvenue });
   expect(tache.metadata).toMatchObject({ loyerActuel: "800.00", loyerPropose: "810.81", anneeReference });
-  return { logement, bail, tache, dateConvenue };
+  return { logement, bail, tache, dateDebut, dateConvenue };
 }
 
 async function carteRevision(page: Page, logement: Logement): Promise<Locator> {
@@ -219,12 +220,13 @@ test("loyer corrigé sous le loyer d'avant la révision : courrier mis à jour, 
 });
 
 test("limite d'un an dépassée : refus affiché, bouton désactivé, loyer inchangé", async ({ page, api, suffixe }) => {
-  const { logement, bail, tache } = await preparerTacheRevision(api, suffixe);
-  // Anniversaire treize mois plus tôt : sa limite est passée depuis un mois.
-  const dateConvenueAncienne = plusMois(dateRelative(0), -13);
-  // Décision 19 du 2026-12-17 : dernier jour accepté = veille de la date
-  // convenue + 1 an ; le jour date convenue + 1 an est refusé.
-  const anniversaireSuivant = plusMois(dateConvenueAncienne, 12);
+  // Bail de deux ans : la tâche est reportée sur le premier anniversaire,
+  // une vraie date convenue du bail, dont la limite est passée.
+  const { logement, bail, tache, dateDebut, dateConvenue } = await preparerTacheRevision(api, suffixe, 2);
+  const dateConvenueAncienne = plusMois(dateDebut, 12);
+  // Décisions 19 et 22 du 2026-12-17 : dernier jour accepté = veille de
+  // l'anniversaire suivant du bail ; le jour de cet anniversaire est refusé.
+  const anniversaireSuivant = dateConvenue;
   const dernierJour = plusJours(anniversaireSuivant, -1);
   await reculerDateConvenueTacheEnBase(tache.id, dateConvenueAncienne);
 

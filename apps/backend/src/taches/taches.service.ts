@@ -160,7 +160,7 @@ export class TachesService {
     }
     return {
       dateConvenue: tacheRow.dateEcheance,
-      dateLimite: dateLimiteRevision(tacheRow.dateEcheance),
+      dateLimite: dateLimiteRevision(ligne.dateDebut, tacheRow.dateEcheance),
       dateDebutBail: ligne.dateDebut,
       classeDpe: ligne.classeDpe,
       // Décision 1 de 16 h 40 : loyer lu sur le bail (une correction faite
@@ -265,7 +265,7 @@ export class TachesService {
     }
     // Décision 3 (art. 17-1 I al. 3, art. 7-1 al. 2) : refus si la demande
     // est postérieure à la limite d'un an.
-    const refusTardif = messageRefusRevisionTardive(dateConvenue, dateDemande);
+    const refusTardif = messageRefusRevisionTardive(bail.dateDebut, dateConvenue, dateDemande);
     if (refusTardif) {
       throw new ConflictException(refusTardif);
     }

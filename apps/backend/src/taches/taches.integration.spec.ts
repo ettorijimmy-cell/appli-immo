@@ -1585,7 +1585,7 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         dateDemande: null as unknown as string // JSON `null` tel que reçu, hors typage
       });
       await expect(appel).rejects.toThrow(
-        new ConflictException(messageRefusRevisionTardive("1999-06-15", dateDuJourParis()) as string)
+        new ConflictException(messageRefusRevisionTardive("1998-06-15", "1999-06-15", dateDuJourParis()) as string)
       );
     });
 

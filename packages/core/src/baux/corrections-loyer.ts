@@ -187,10 +187,10 @@ export const MESSAGE_DEPOT_VIDE_HORS_BROUILLON = "Le dépôt de garantie d'un ba
 /**
  * Rattache une révision faite hors Briky à la période de la date convenue
  * qui la précède : de la date convenue D au dernier jour accepté
- * (`dateLimiteRevision`, veille de D + 1 an) inclus. Décision 19 du
- * 2026-12-17 (remplace la décision 7) : le jour D + 1 an est l'anniversaire
- * suivant, il appartient à la période suivante seulement. Null avant le
- * premier anniversaire (aucune révision convenue).
+ * (`dateLimiteRevision`, veille de l'anniversaire suivant du bail) inclus.
+ * Décisions 19 et 22 du 2026-12-17 (remplacent la décision 7) : le jour de
+ * l'anniversaire suivant appartient à la période suivante seulement. Null
+ * avant le premier anniversaire (aucune révision convenue).
  */
 export function dateConvenueRattachee(dateDebutBail: string, dateEffet: string): string | null {
   return derniereDateAnniversairePassee(dateDebutBail, dateEffet);

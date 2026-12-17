@@ -53,16 +53,31 @@ export function derniereDateAnniversairePassee(dateDebut: string, dateReference:
  * révision, alertes « limite proche » et « prescrite »).
  *
  * Décision 19 de Jimmy du 2026-12-17 (remplace la décision 7, modifie la
- * décision 3 du 2026-12-11) : la veille de la date convenue + 1 an,
- * incluse. Le jour date convenue + 1 an est l'anniversaire suivant : il
- * n'appartient qu'à la période suivante (jamais deux indexations le même
- * jour ; en cas de doute, le délai le plus court). Une demande POSTÉRIEURE
- * à ce dernier jour est refusée.
+ * décision 3 du 2026-12-11), précisée par la décision 22 du même jour : la
+ * veille de l'anniversaire SUIVANT DU BAIL, incluse, calculé depuis
+ * `dateDebutBail` (premier anniversaire du bail strictement postérieur à
+ * `dateConvenue`), et non depuis la date convenue. Ce jour-là s'ouvre la
+ * période suivante (jamais deux indexations le même jour ; en cas de doute,
+ * le délai le plus court). Une demande POSTÉRIEURE à ce dernier jour est
+ * refusée.
  *
- * Anniversaire au 29/02 : `ajouterMois` ramène au 28/02 une année non
- * bissextile ; le dernier jour est alors le 27/02.
+ * Seule différence avec « date convenue + 1 an − 1 jour » : un bail commencé
+ * un 29/02. Ses anniversaires tombent le 28/02 les années non bissextiles et
+ * le 29/02 les années bissextiles ; pour la date convenue du 28/02/2027,
+ * l'anniversaire suivant est le 29/02/2028, le dernier jour est donc le
+ * 28/02/2028 (et non le 27/02) : aucun jour ne reste sans période
+ * révisable.
  */
-export function dateLimiteRevision(dateConvenue: string): string {
+export function dateLimiteRevision(dateDebutBail: string, dateConvenue: string): string {
+  exigerDate(dateDebutBail, "Date de début");
   exigerDate(dateConvenue, "Date convenue");
-  return ajouterJours(ajouterMois(dateConvenue, 12), -1);
+  const debut = decomposerDate(dateDebutBail);
+  const convenue = decomposerDate(dateConvenue);
+  let annees = Math.max(1, convenue.annee - debut.annee);
+  let suivant = ajouterMois(dateDebutBail, 12 * annees);
+  while (suivant <= dateConvenue) {
+    annees += 1;
+    suivant = ajouterMois(dateDebutBail, 12 * annees);
+  }
+  return ajouterJours(suivant, -1);
 }

@@ -2716,7 +2716,8 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     Mineur reporté (relecture B4), jour de la limite : **corrigé** (défaut
     R5, décision 19 du 2026-12-17, commit « dernier jour de révision la
     veille de l'anniversaire suivant (R5) »). Le dernier jour accepté pour
-    la période P (date convenue D) est la veille de D + 1 an
+    la période P (date convenue D) est la veille de D + 1 an, précisément
+    la veille de l'anniversaire suivant du bail depuis la décision 22
     (`dateLimiteRevision`, fonction unique : refus, carte Tâches, alertes
     « limite proche » et « prescrite ») ; le jour D + 1 an, l'application
     de la tâche P est refusée et seule P+1 est possible. Une révision hors
@@ -2727,11 +2728,14 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     P encore « à faire » ce jour-là suit le traitement existant d'une
     révision prescrite : application refusée (bouton désactivé, message
     donnant la veille comme dernier jour), alerte « prescrite » dès le
-    lendemain ; la tâche reste à annuler à la main. Cas limite assumé
-    (lecture littérale de la décision) : bail commencé un 29/02, date
-    convenue un 28/02 précédant une année bissextile → dernier jour le
-    27/02, anniversaire suivant le 29/02 ; le 28/02 n'est révisable pour
-    aucune période.
+    lendemain ; la tâche reste à annuler à la main. Cas du 29/02 :
+    **corrigé** (décision 22 du 2026-12-17, commit « dernier jour de
+    révision : veille de l'anniversaire suivant du bail (29/02) ») : le
+    dernier jour est la veille de l'anniversaire suivant **du bail**,
+    calculé depuis la date de début (`dateLimiteRevision(dateDebutBail,
+    dateConvenue)`). Bail commencé un 29/02, date convenue le 28/02/2027 :
+    dernier jour le 28/02/2028 (et non plus le 27/02), aucun jour sans
+    période révisable ; tests de core jour par jour sur 10 ans.
     Courrier de révision après « Corriger le loyer » (décisions du
     2026-12-11 17 h 40) : fait (régénération du courrier en attente,
     avertissement si déjà envoyé).

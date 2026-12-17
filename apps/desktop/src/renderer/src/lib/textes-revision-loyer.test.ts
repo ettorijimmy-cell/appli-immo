@@ -7,8 +7,9 @@ import { etatCarteRevision } from "./textes-revision-loyer";
 
 const contexte = {
   dateConvenue: "2026-11-06",
-  // Décision 19 du 2026-12-17 : dernier jour accepté, veille de la date
-  // convenue + 1 an (TachesService.contexteRevision, dateLimiteRevision).
+  // Décisions 19 et 22 du 2026-12-17 : dernier jour accepté, veille de
+  // l'anniversaire suivant du bail (TachesService.contexteRevision,
+  // dateLimiteRevision).
   dateLimite: "2027-11-05",
   dateDebutBail: "2025-11-06",
   classeDpe: "D" as string | null,
@@ -47,6 +48,19 @@ describe("etatCarteRevision", () => {
     expect(veille.blocage).toBeNull();
     const jourMeme = etatCarteRevision({ contexte, dateDemande: "2027-11-06", aujourdHui: "2027-11-06" });
     expect(jourMeme.blocage).toContain("est postérieure au 05/11/2027, dernier jour du délai d'un an");
+  });
+
+  it("décision 22 : bail commencé un 29/02, convenue le 28/02/2027 : le 28/02/2028 accepté, le 29/02/2028 bloqué", () => {
+    const bissextile = {
+      ...contexte,
+      dateDebutBail: "2024-02-29",
+      dateConvenue: "2027-02-28",
+      dateLimite: "2028-02-28"
+    };
+    expect(etatCarteRevision({ contexte: bissextile, dateDemande: "2028-02-28", aujourdHui: "2028-02-29" }).blocage).toBeNull();
+    expect(
+      etatCarteRevision({ contexte: bissextile, dateDemande: "2028-02-29", aujourdHui: "2028-02-29" }).blocage
+    ).toContain("est postérieure au 28/02/2028, dernier jour du délai d'un an");
   });
 
   it("demande antérieure à la date de début du bail : blocage (décision 2 de 11 h 42) ; le jour même : accepté", () => {

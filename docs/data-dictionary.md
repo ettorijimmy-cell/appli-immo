@@ -2301,20 +2301,25 @@ ADIL 32). Calcul : packages/core, `derniereDateAnniversairePassee(dateDebut,
 dateReference)` — début + 12 × n mois (`ajouterMois`), toujours depuis la
 date de début : un bail commencé le **29/02** a son anniversaire le
 **28/02** les années non bissextiles et de nouveau le 29/02 les années
-bissextiles. `dateLimiteRevision(dateConvenue)` = **dernier jour accepté** =
-**veille** de la date convenue + un an (même convention `ajouterMois` ;
-art. 7-1, al. 2 et art. 17-1 I, al. 3). Décision 19 de Jimmy du
-2026-12-17 (remplace la décision 7, modifie la décision 3 du 2026-12-11) :
+bissextiles. `dateLimiteRevision(dateDebutBail, dateConvenue)` = **dernier
+jour accepté** = **veille de l'anniversaire suivant du bail** (premier
+anniversaire de `date_debut` strictement postérieur à la date convenue,
+même convention `ajouterMois` ; art. 7-1, al. 2 et art. 17-1 I, al. 3).
+Décision 19 de Jimmy du 2026-12-17 (remplace la décision 7, modifie la
+décision 3 du 2026-12-11), précisée par la décision 22 du même jour :
 une demande au locataire **postérieure** à ce dernier jour est refusée ;
-le jour date convenue + un an (anniversaire suivant) est donc refusé pour
-la période P et n'appartient qu'à la période P+1 (jamais deux indexations
-le même jour). Fonction unique, utilisée par le refus
-(`messageRefusRevisionTardive`), la carte Tâches, les alertes « limite
-proche » et « prescrite » et le contexte de la carte. Exemples : convenue
-le 15/06/1999 → dernier jour le 14/06/2000 ; le 29/02/2028 → le 27/02/2029
-(l'an suivant n'a que le 28/02) ; le 28/02/2027 (bail commencé un 29/02)
-→ le 27/02/2028, alors que l'anniversaire suivant du bail est le
-29/02/2028 (le 28/02/2028 n'est révisable pour aucune période).
+le jour de l'anniversaire suivant est donc refusé pour la période P et
+n'appartient qu'à la période P+1 (jamais deux indexations le même jour).
+Fonction unique, utilisée par le refus (`messageRefusRevisionTardive`,
+qui reçoit aussi la date de début), la carte Tâches, les alertes
+« limite proche » et « prescrite » et le contexte de la carte. Exemples :
+convenue le 15/06/1999 (bail du 15/06/1998) → dernier jour le
+14/06/2000. Bail commencé le 29/02/2024 : convenue le 28/02/2027 → le
+28/02/2028 (anniversaire suivant le 29/02/2028) ; convenue le 29/02/2028
+→ le 27/02/2029 (anniversaire suivant le 28/02/2029). Chaque jour
+appartient ainsi à une seule période révisable, sans jour vide (vérifié
+jour par jour sur 10 ans par les tests de core, pour des baux commencés
+un 29/02, un 28/02, un 01/03 et un 15/06).
 
 **Historique des indices (lot B1 du 2026-12-11)** :
 `IndicesIrlService.synchroniser()` demande à l'INSEE les 12 derniers
@@ -2421,7 +2426,7 @@ cet ordre :
 - logement classé F ou G (`appartements.classe_dpe`, art. 17-1 III) →
   409 `MESSAGE_REVISION_INTERDITE_DPE` ;
 - demande **postérieure** au dernier jour (`dateLimiteRevision`, veille de
-  la date convenue + un an, décision 19) → 409
+  l'anniversaire suivant du bail, décisions 19 et 22) → 409
   `messageRefusRevisionTardive`, qui donne ce dernier jour (une demande le
   jour de l'anniversaire suivant est refusée) ;
 - (lot B4) période de cette date convenue déjà traitée (révision faite
