@@ -9,6 +9,7 @@ import {
   indicesIrl,
   journalAudit,
   organisations,
+  proprietaire,
   utilisateurs,
   type Database
 } from "db";
@@ -175,10 +176,23 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
         });
         sciId = sci.id;
       }
+      const [fiche] = sciId
+        ? []
+        : await db
+            .insert(proprietaire)
+            .values({
+              organisationId,
+              prenom: "Jean",
+              nom: "Exemple",
+              adresse: "3 place du Bailleur",
+              codePostal: "19200",
+              ville: "Ussel"
+            })
+            .returning();
       const bien = await bienService.create(userId, {
         type: "immeuble",
         proprietaireType: bailleur,
-        ...(sciId ? { sciId } : { nomProprietaire: "Jean Exemple" }),
+        ...(sciId ? { sciId } : { proprietaireId: fiche!.id }),
         nom: "Immeuble des Tilleuls",
         adresse: "17 avenue du Test",
         codePostal: "19100",
@@ -358,13 +372,29 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
       expect(texte).toContain("Adresse actuelle : [À COMPLÉTER]");
     });
 
-    it("bailleur personne physique : nom du propriétaire, adresse à compléter, aucun représentant", async () => {
+    it("bailleur personne physique : nom et adresse de la fiche propriétaire, aucun représentant", async () => {
       const { caution } = await creerDossier({ bailleur: "personne_physique" });
       const texte = await generer(caution.id);
       expect(texte).toContain("Nom et prénom / Dénomination : Jean Exemple");
-      expect(texte).toContain("Adresse : [À COMPLÉTER]");
+      expect(texte).toContain("Adresse : 3 place du Bailleur, 19200 Ussel");
       expect(texte).not.toContain("représentée par");
       expect(texte).toContain("Durée initiale du bail : 3 ans.");
+    });
+
+    it("bailleur personne physique sans adresse : génération refusée, champs manquants listés", async () => {
+      const { caution } = await creerDossier({ bailleur: "personne_physique" });
+      await db
+        .update(proprietaire)
+        .set({ adresse: null, codePostal: null, ville: null })
+        .where(eq(proprietaire.organisationId, organisationId));
+      const erreur = await generer(caution.id).then(
+        () => null,
+        (e: unknown) => e
+      );
+      expect(erreur).toBeInstanceOf(BadRequestException);
+      expect((erreur as BadRequestException).getResponse()).toMatchObject({
+        champsManquants: ["Adresse du propriétaire", "Code postal du propriétaire", "Ville du propriétaire"]
+      });
     });
 
     it("bailleur SCI sans gérant renseigné : mention à compléter, jamais de blocage", async () => {

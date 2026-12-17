@@ -8,6 +8,7 @@
  */
 
 const LIEU_SCI = "Fiche de la SCI, bouton « Modifier »";
+const LIEU_PROPRIETAIRE = "Fiche du propriétaire (Patrimoine), bouton « Modifier »";
 const LIEU_BIEN = "Fiche du bien, bouton « Modifier »";
 const LIEU_APPARTEMENT = "Fiche de l'appartement, bouton « Modifier »";
 const LIEU_LOCATAIRE = "Fiche du locataire, bouton « Modifier »";
@@ -38,6 +39,10 @@ const CORRESPONDANCES_FIXES: Record<string, AffichageChampManquant> = {
   "Adresse du siège social de la SCI": { libelle: "Adresse du siège social de la SCI", lieu: LIEU_SCI },
   "Code postal du siège social de la SCI": { libelle: "Code postal du siège social de la SCI", lieu: LIEU_SCI },
   "Ville du siège social de la SCI": { libelle: "Ville du siège social de la SCI", lieu: LIEU_SCI },
+  // Bailleur en nom propre (packages/core, adresseProprietaireManquante).
+  "Adresse du propriétaire": { libelle: "Adresse du propriétaire", lieu: LIEU_PROPRIETAIRE },
+  "Code postal du propriétaire": { libelle: "Code postal du propriétaire", lieu: LIEU_PROPRIETAIRE },
+  "Ville du propriétaire": { libelle: "Ville du propriétaire", lieu: LIEU_PROPRIETAIRE },
   "Année de construction de l'immeuble": { libelle: "Année de construction de l'immeuble", lieu: LIEU_BIEN },
   "Type d'habitat de l'immeuble (collectif/individuel)": {
     libelle: "Type d'habitat de l'immeuble (collectif ou individuel)",
@@ -91,7 +96,7 @@ const CORRESPONDANCES_FIXES: Record<string, AffichageChampManquant> = {
   "Trimestre IRL de référence du bail": { libelle: "Trimestre IRL de référence du bail", lieu: LIEU_BAIL },
   "Bailleur — nom": {
     libelle: "Nom du bailleur (SCI ou propriétaire)",
-    lieu: "Fiche de la SCI ou du bien, bouton « Modifier »"
+    lieu: "Fiche de la SCI ou du propriétaire, bouton « Modifier »"
   },
   "Génération de bail non disponible pour ce type de bien": {
     libelle: "Génération de bail non disponible pour ce type de bien",

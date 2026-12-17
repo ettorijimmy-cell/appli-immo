@@ -3,6 +3,7 @@ import { date, decimal, integer, pgEnum, pgTable, text, uuid, check } from "driz
 import { auditColumns } from "./columns.helpers";
 import { immeubleRegimeJuridiqueEnum, immeubleTypeHabitatEnum } from "./immeubles";
 import { organisations } from "./organisations";
+import { proprietaire } from "./proprietaire";
 import { scis } from "./scis";
 
 // Niveau générique au-dessus d'appartement, introduit pour représenter un
@@ -34,13 +35,20 @@ export const bien = pgTable(
     sciId: uuid("sci_id").references(() => scis.id),
     // Nom du bailleur en nom propre (Module Tâches, Étape 4 — quittance
     // mensuelle, 2026-08-31) : requis exclusivement quand proprietaireType
-    // = 'personne_physique' (voir bien_proprietaire_coherent ci-dessous),
-    // NULL pour un bien en SCI (le nom du bailleur y est déjà sci.nom).
+    // = 'personne_physique' (voir bien_sci_id_coherent ci-dessous), NULL pour un bien en SCI (le nom du bailleur y est déjà sci.nom).
     // Corrige un trou latent découvert en auditant bail-document-docx
     // .service.ts, qui échouait (NotFoundException) pour tout bien en nom
     // propre faute d'alternative à sci.nom — voir BienService
     // .resoudreNomBailleur.
+    // Depuis la fiche propriétaire (C6, migration 0085) : simple repli,
+    // écrit à la création, jamais relu tant que proprietaireId est
+    // renseigné. Retrait prévu après la transition (docs/backlog.md, C6).
     nomProprietaire: text("nom_proprietaire"),
+    // Fiche du propriétaire en nom propre (C6, décisions 26 et 27) : requise
+    // pour 'personne_physique', NULL pour une SCI
+    // (bien_proprietaire_coherent). Même organisation que le bien, vérifié
+    // par BienService.create. Non modifiable ensuite (décision 26).
+    proprietaireId: uuid("proprietaire_id").references(() => proprietaire.id),
     // Clé de scoping multi-tenant réelle, peuplée depuis l'organisation de
     // l'utilisateur courant à la création (même source que
     // organisation_sci.organisation_id pour une SCI) — indépendamment du
@@ -88,6 +96,10 @@ export const bien = pgTable(
     check(
       "bien_sci_id_coherent",
       sql`(${table.proprietaireType} = 'sci' AND ${table.sciId} IS NOT NULL AND ${table.nomProprietaire} IS NULL) OR (${table.proprietaireType} = 'personne_physique' AND ${table.sciId} IS NULL AND ${table.nomProprietaire} IS NOT NULL)`
+    ),
+    check(
+      "bien_proprietaire_coherent",
+      sql`(${table.proprietaireType} = 'sci' AND ${table.proprietaireId} IS NULL) OR (${table.proprietaireType} = 'personne_physique' AND ${table.proprietaireId} IS NOT NULL)`
     ),
     check("bien_nom_requis_si_immeuble", sql`${table.type} != 'immeuble' OR ${table.nom} IS NOT NULL`)
   ]

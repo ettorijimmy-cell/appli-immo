@@ -5,6 +5,7 @@
 // AVANT toute génération. Les règles d'acceptation (verifierGarantiesBail)
 // s'y ajoutent, limitées à cette caution et aux violations communes.
 import type { ChoixDureeBail } from "../baux/calculer-duree-bail";
+import { adresseProprietaireManquante, type AdressePostale } from "../biens/proprietaire";
 import {
   resoudreLocataireGaranti,
   verifierGarantiesBail,
@@ -44,7 +45,9 @@ export interface DonneesCompletudeActeCautionnement {
     trimestreReferenceRevision: number | null;
     irlIndisponible: boolean;
   };
-  bailleur: { nom: string | null };
+  // adresseProprietaire : fiche d'un bailleur en nom propre, les trois
+  // champs sont exigés (C6, décision 26) ; null pour une SCI.
+  bailleur: { nom: string | null; adresseProprietaire: AdressePostale | null };
   garanties: ContexteGarantiesBail;
 }
 
@@ -107,6 +110,9 @@ export function validerCompletudeActeCautionnement(donnees: DonneesCompletudeAct
   }
   if (vide(donnees.bailleur.nom)) {
     manquants.push("Bailleur — nom");
+  }
+  if (donnees.bailleur.adresseProprietaire !== null) {
+    manquants.push(...adresseProprietaireManquante(donnees.bailleur.adresseProprietaire));
   }
 
   for (const violation of verifierGarantiesBail(donnees.garanties)) {

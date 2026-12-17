@@ -9,6 +9,7 @@ import {
   createDbClient,
   DEFAULT_DEV_DATABASE_URL,
   organisations,
+  proprietaire,
   scis,
   utilisateurs,
   type Database
@@ -26,6 +27,8 @@ import { CommonModule } from "../common/common.module";
 import { RequestContextService } from "../common/request-context";
 import { EncryptionModule } from "../crypto/encryption.module";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
+import { ProprietairesModule } from "../proprietaires/proprietaires.module";
+import { ProprietairesService } from "../proprietaires/proprietaires.service";
 import { ScisModule } from "../scis/scis.module";
 import { ScisService } from "../scis/scis.service";
 import { UsersModule } from "../users/users.module";
@@ -140,6 +143,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Archivage bien / SCI pendant la création d'u
         UsersModule,
         AuthModule,
         ScisModule,
+        ProprietairesModule,
         BienModule,
         AppartementsModule,
         BauxModule
@@ -376,6 +380,60 @@ describe.skipIf(!SERVEUR_JETABLE)("Archivage bien / SCI pendant la création d'u
       "Cette SCI est archivée : aucun bien ne peut y être rattaché tant qu'elle n'est pas désarchivée."
     );
     expect(await db.select().from(bien).where(eq(bien.sciId, sci.id))).toHaveLength(0);
+  });
+
+  // Fiche propriétaire (C6) : mêmes verrous que la SCI, dans les deux sens.
+  function creerFicheProprietaire(nom: string) {
+    return avecContexte(() => moduleRef.get(ProprietairesService).create(contexte.utilisateurId, { nom }));
+  }
+
+  it("bien en cours de création pour un propriétaire pendant son archivage : l'archivage attend, puis 409", async () => {
+    const fiche = await creerFicheProprietaire("Propriétaire archivé en concurrence");
+    const { aAttendu, issue } = await pendantUneCreation(
+      async (tx) => {
+        await tx.insert(bien).values({
+          type: "maison",
+          proprietaireType: "personne_physique",
+          proprietaireId: fiche.id,
+          nomProprietaire: fiche.nom,
+          organisationId: contexte.organisationId,
+          adresse: "13 rue du Verrou",
+          codePostal: "69001",
+          ville: "Lyon"
+        });
+      },
+      () => avecContexte(() => moduleRef.get(ProprietairesService).archive(fiche.id))
+    );
+    expect(aAttendu).toBe(true);
+    expect(messageDe(issue)).toBe("Archivez d'abord le bien de ce propriétaire.");
+    const [ligne] = await db.select().from(proprietaire).where(eq(proprietaire.id, fiche.id));
+    expect(ligne?.archivedAt).toBeNull();
+  });
+
+  it("création d'un bien pour un propriétaire pendant son archivage : attend, puis 409, aucun bien", async () => {
+    const fiche = await creerFicheProprietaire("Propriétaire en cours d'archivage");
+    const { aAttendu, issue } = await pendantUneCreation(
+      async (tx) => {
+        await tx.select({ id: proprietaire.id }).from(proprietaire).where(eq(proprietaire.id, fiche.id)).for("update");
+        await tx.update(proprietaire).set({ statut: "archive", archivedAt: new Date() }).where(eq(proprietaire.id, fiche.id));
+      },
+      () =>
+        avecContexte(() =>
+          moduleRef.get(BienService).create(contexte.utilisateurId, {
+            type: "maison",
+            proprietaireType: "personne_physique",
+            proprietaireId: fiche.id,
+            adresse: "14 rue du Verrou",
+            codePostal: "69001",
+            ville: "Lyon"
+          })
+        )
+    );
+    expect(aAttendu).toBe(true);
+    expect(messageDe(issue)).toBe(
+      "Ce propriétaire est archivé : aucun bien ne peut lui être rattaché tant qu'il n'est pas désarchivé."
+    );
+    expect(await db.select().from(bien).where(eq(bien.proprietaireId, fiche.id))).toHaveLength(0);
   });
 
   it("création d'un bail pendant l'archivage de son appartement : attend, puis 409, aucun bail", async () => {

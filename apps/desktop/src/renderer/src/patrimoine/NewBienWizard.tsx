@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { deduireNombrePiecesDepuisType, estTypeResidentiel } from "core";
+import { deduireNombrePiecesDepuisType, estTypeResidentiel, nomCompletProprietaire } from "core";
 import { messageErreurApi } from "../lib/message-erreur-api";
+import { listProprietaires, type Proprietaire } from "../proprietaires/api";
+import { ProprietaireForm } from "../proprietaires/ProprietaireForm";
 import { listScis, type Sci } from "../scis/api";
 import {
   createAppartement,
@@ -19,6 +21,8 @@ import {
 const APPARTEMENT_TYPES: AppartementType[] = ["T1", "T2", "T3", "T4", "T5", "T6"];
 const TYPES_HABITAT: BienTypeHabitat[] = ["collectif", "individuel"];
 const REGIMES_JURIDIQUES: BienRegimeJuridique[] = ["mono_propriete", "copropriete"];
+
+const NOUVEAU_PROPRIETAIRE = "nouveau";
 
 type Etape = "proprietaire" | "type" | "details";
 
@@ -42,13 +46,18 @@ export function NewBienWizard({
   const [scis, setScis] = useState<Sci[]>([]);
   const [proprietaireType, setProprietaireType] = useState<BienProprietaireType>("sci");
   const [sciId, setSciId] = useState(sciIdPreselectionne ?? "");
-  const [nomProprietaire, setNomProprietaire] = useState("");
+  const [proprietaires, setProprietaires] = useState<Proprietaire[]>([]);
+  // "" : aucun choix ; NOUVEAU_PROPRIETAIRE : formulaire de création affiché.
+  const [proprietaireId, setProprietaireId] = useState("");
   const [type, setType] = useState<BienType>("immeuble");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     void listScis().then((toutes) => setScis(toutes.filter((sci) => sci.statut !== "archive")));
+    listProprietaires()
+      .then((tous) => setProprietaires(tous.filter((proprietaire) => proprietaire.statut !== "archive")))
+      .catch((erreur: unknown) => setError(messageErreurApi(erreur, "Impossible de charger les propriétaires")));
   }, []);
 
   function handleEtapeProprietaireSuivant(): void {
@@ -56,8 +65,8 @@ export function NewBienWizard({
       setError("Choisissez une SCI.");
       return;
     }
-    if (proprietaireType === "personne_physique" && !nomProprietaire) {
-      setError("Indiquez le nom du propriétaire.");
+    if (proprietaireType === "personne_physique" && !proprietaireId) {
+      setError("Choisissez un propriétaire.");
       return;
     }
     setError(null);
@@ -123,15 +132,23 @@ export function NewBienWizard({
 
           {proprietaireType === "personne_physique" && (
             <div className="space-y-1">
-              <label htmlFor="bien-nom-proprietaire" className="text-sm font-medium text-slate-700">
-                Nom du propriétaire
+              <label htmlFor="bien-proprietaire" className="text-sm font-medium text-slate-700">
+                Propriétaire en nom propre
               </label>
-              <input
-                id="bien-nom-proprietaire"
-                value={nomProprietaire}
-                onChange={(event) => setNomProprietaire(event.target.value)}
+              <select
+                id="bien-proprietaire"
+                value={proprietaireId}
+                onChange={(event) => setProprietaireId(event.target.value)}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-              />
+              >
+                <option value="">Choisir un propriétaire…</option>
+                {proprietaires.map((proprietaire) => (
+                  <option key={proprietaire.id} value={proprietaire.id}>
+                    {nomCompletProprietaire(proprietaire)}
+                  </option>
+                ))}
+                <option value={NOUVEAU_PROPRIETAIRE}>+ Nouveau propriétaire</option>
+              </select>
             </div>
           )}
 
@@ -141,18 +158,34 @@ export function NewBienWizard({
             </p>
           )}
 
-          <div className="flex justify-between">
-            <button type="button" onClick={onCancel} className="text-sm text-slate-500 hover:text-slate-700">
-              Annuler
-            </button>
-            <button
-              type="button"
-              onClick={handleEtapeProprietaireSuivant}
-              className="rounded-md bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-800"
-            >
-              Suivant
-            </button>
-          </div>
+          {proprietaireType === "personne_physique" && proprietaireId === NOUVEAU_PROPRIETAIRE ? (
+            // Fiche créée tout de suite (pas avec le bien) : les refus du
+            // serveur s'affichent ici, et un nouvel essai à l'étape 3 ne la
+            // crée jamais deux fois.
+            <ProprietaireForm
+              libelleValider="Créer le propriétaire et continuer"
+              onAnnuler={onCancel}
+              onEnregistre={(proprietaire) => {
+                setProprietaires((actuels) => [...actuels, proprietaire]);
+                setProprietaireId(proprietaire.id);
+                setError(null);
+                setEtape("type");
+              }}
+            />
+          ) : (
+            <div className="flex justify-between">
+              <button type="button" onClick={onCancel} className="text-sm text-slate-500 hover:text-slate-700">
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleEtapeProprietaireSuivant}
+                className="rounded-md bg-indigo-700 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-800"
+              >
+                Suivant
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -199,7 +232,7 @@ export function NewBienWizard({
           type={type}
           proprietaireType={proprietaireType}
           sciId={proprietaireType === "sci" ? sciId : undefined}
-          nomProprietaire={proprietaireType === "personne_physique" ? nomProprietaire : undefined}
+          proprietaireId={proprietaireType === "personne_physique" ? proprietaireId : undefined}
           onPrecedent={() => setEtape("type")}
           onCancel={onCancel}
           onCreated={onCreated}
@@ -215,7 +248,7 @@ function DetailsStep({
   type,
   proprietaireType,
   sciId,
-  nomProprietaire,
+  proprietaireId,
   onPrecedent,
   onCancel,
   onCreated,
@@ -225,7 +258,7 @@ function DetailsStep({
   type: BienType;
   proprietaireType: BienProprietaireType;
   sciId: string | undefined;
-  nomProprietaire: string | undefined;
+  proprietaireId: string | undefined;
   onPrecedent: () => void;
   onCancel: () => void;
   onCreated: (bien: Bien) => void;
@@ -286,7 +319,7 @@ function DetailsStep({
         type,
         proprietaireType,
         ...(sciId && { sciId }),
-        ...(nomProprietaire && { nomProprietaire }),
+        ...(proprietaireId && { proprietaireId }),
         adresse,
         codePostal,
         ville,

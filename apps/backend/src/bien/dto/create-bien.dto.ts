@@ -29,9 +29,16 @@ export class CreateBienDto {
   @IsUUID()
   sciId?: string;
 
-  // Symétrique de sciId pour proprietaireType='personne_physique' (requis
-  // dans ce cas, doit être absent si 'sci') — même contrainte
-  // bien_sci_id_coherent, vérifiée dans BienService.create.
+  // Symétrique de sciId pour proprietaireType='personne_physique' (C6) :
+  // fiche du propriétaire, requise dans ce cas, absente si 'sci'. Vérifié
+  // dans BienService.create.
+  @IsOptional()
+  @IsUUID()
+  proprietaireId?: string;
+
+  // Anciennes versions du desktop (avant la fiche propriétaire) : le nom
+  // seul, à la place de proprietaireId. BienService.create retrouve ou crée
+  // la fiche. À retirer avec la colonne bien.nom_proprietaire.
   @IsOptional()
   @IsString()
   @MinLength(1)

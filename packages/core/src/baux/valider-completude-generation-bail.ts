@@ -7,6 +7,7 @@
  * Couvre les champs explicitement désignés comme bloquants :
  * `scis.est_familiale` (détermine la durée légale du bail vide),
  * `scis.telephone`, `scis.adresse`/`code_postal`/`ville` (siège social),
+ * `proprietaire.adresse`/`code_postal`/`ville` (bien en nom propre),
  * `immeubles.annee_construction` (aucune tranche de construction affichable
  * sans elle), `immeubles.type_habitat`/`regime_juridique`,
  * `appartements.equipement_cuisine`/`dependances_annexes`,
@@ -35,6 +36,7 @@
  * 2026-08-27, docs/backlog.md.
  */
 
+import { adresseProprietaireManquante, type AdressePostale } from "../biens/proprietaire";
 import { estTypeResidentiel, type TypeBien } from "../biens/type-bien";
 import {
   verifierGarantiesBail,
@@ -91,6 +93,9 @@ export interface DonneesCompletudeGenerationBail {
   // le bug bailleur de bail-document-docx.service.ts (docs/backlog.md,
   // 2026-08-31), qui échouait avant même d'atteindre cette validation.
   sci: DonneesCompletudeSci | null;
+  // Adresse de la fiche propriétaire d'un bien en nom propre (C6, décision
+  // 26) : les trois champs sont exigés. null pour une SCI.
+  adresseProprietaire: AdressePostale | null;
   immeuble: DonneesCompletudeImmeuble;
   appartement: DonneesCompletudeAppartement;
   locataires: DonneesCompletudeLocataire[];
@@ -139,6 +144,9 @@ export function validerCompletudeGenerationBail(donnees: DonneesCompletudeGenera
     if (donnees.sci.ville === null) {
       manquants.push("Ville du siège social de la SCI");
     }
+  }
+  if (donnees.adresseProprietaire !== null) {
+    manquants.push(...adresseProprietaireManquante(donnees.adresseProprietaire));
   }
   if (donnees.immeuble.anneeConstruction === null) {
     manquants.push("Année de construction de l'immeuble");

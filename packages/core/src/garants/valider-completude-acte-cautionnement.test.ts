@@ -26,7 +26,10 @@ const COMPLET: DonneesCompletudeActeCautionnement = {
     trimestreReferenceRevision: 2,
     irlIndisponible: false
   },
-  bailleur: { nom: "Jean Exemple" },
+  bailleur: {
+    nom: "Jean Exemple",
+    adresseProprietaire: { adresse: "3 place du Bailleur", codePostal: "19100", ville: "Brive" }
+  },
   garanties: {
     assuranceLoyersImpayes: false,
     bailleur: { type: "personne_physique" },
@@ -83,7 +86,7 @@ describe("validerCompletudeActeCautionnement", () => {
         trimestreReferenceRevision: null,
         irlIndisponible: true
       },
-      bailleur: { nom: null }
+      bailleur: { nom: null, adresseProprietaire: null }
     });
     expect(manquants).toEqual([
       "Loyer du bail",
@@ -93,6 +96,16 @@ describe("validerCompletudeActeCautionnement", () => {
       "Indice de référence des loyers (IRL) — aucune valeur récente disponible",
       "Bailleur — nom"
     ]);
+  });
+
+  it("bailleur en nom propre sans adresse : les champs manquants sont listés ; SCI : jamais", () => {
+    const avec = (adresseProprietaire: DonneesCompletudeActeCautionnement["bailleur"]["adresseProprietaire"]) =>
+      validerCompletudeActeCautionnement({ ...COMPLET, bailleur: { nom: "Jean Exemple", adresseProprietaire } });
+    expect(avec({ adresse: null, codePostal: null, ville: "Brive" })).toEqual([
+      "Adresse du propriétaire",
+      "Code postal du propriétaire"
+    ]);
+    expect(avec(null)).toEqual([]);
   });
 
   it("locataire garanti : identité introuvable, ou aucun locataire au bail", () => {

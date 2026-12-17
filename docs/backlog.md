@@ -356,6 +356,26 @@ les trois parcours ci-dessus).
     (`formaterDateCourteFr`, `formaterMontantChiffres`). Surface avec une
     virgule aussi. Test sur le texte complet du document, modèle de test et
     modèle réel.
+  - **C6, fiche propriétaire : fait** (décisions 10 et 26 à 29 du
+    2026-12-17). Table `proprietaire` et `bien.proprietaire_id` (migration
+    0085, avec reprise des biens en nom propre), routes `/proprietaires`,
+    archivage refusé tant qu'un bien est actif. Détail :
+    docs/data-dictionary.md, « proprietaire ».
+    Documents : bail (en-tête, mention RGPD) et acte de cautionnement
+    portent le nom et l'adresse de la fiche, génération refusée sans
+    adresse ; la quittance porte l'adresse du bailleur (fiche ou siège de
+    la SCI) sous son nom, sans blocage si elle manque.
+    Desktop : propriétaire choisi ou créé dans « Nouveau bien », section
+    « Propriétaires en nom propre » et fiche dans Patrimoine ; couvert par
+    l'e2e (`fiche-proprietaire.spec.ts`).
+    Déploiement : migration **avant** le backend ; entre les deux, l'ancien
+    backend ne peut pas créer de bien en nom propre (contrainte
+    `bien_proprietaire_coherent`). Ensuite, l'ancien desktop continue de
+    marcher (nom seul accepté).
+    Suites, hors périmètre : changer le propriétaire d'un bien existant ;
+    retirer la colonne `bien.nom_proprietaire` et le champ
+    `nomProprietaire` de `POST /biens` quand plus aucun ancien desktop
+    n'est installé.
   - **C7, champs de garanties facultatifs : corrigé** (commit « champs de
     garanties obligatoires dans la complétude du bail (C7) »).
     `DonneesCompletudeGenerationBail.garanties` et, par garant,
@@ -1886,14 +1906,10 @@ les trois parcours ci-dessus).
   et `apps/backend/scripts/completer-fixture-generation-bail.ts`, qui ne
   les fournit pas.
 
-- **Adresse d'un bailleur personne physique non stockée (ouvert,
-  2026-11-11).** Aucune colonne ne porte l'adresse d'un propriétaire en nom
-  propre (`biens.nom_proprietaire` seulement). L'acte de cautionnement
-  imprime « [À COMPLÉTER] » (`acte-cautionnement-docx.service.ts:177`).
-  Le bail, lui, laisse les champs d'adresse **vides** (balises « Adresse de
-  la SCI », etc., `bail-document-docx.service.ts:554-557`), sans marque
-  « [À COMPLÉTER] ». À ajouter au schéma avant le premier bail réel en nom
-  propre.
+- **Adresse d'un bailleur personne physique non stockée (ouvert le
+  2026-11-11) — corrigé le 2026-12-17** par la fiche propriétaire (C6) :
+  bail et acte de cautionnement impriment son adresse, et leur génération
+  est refusée si elle manque.
 
 - **Information annuelle de la caution (Code civil, art. 2302) — non
   faite, décision de Jimmy (ouvert, 2026-11-11).** Aucun envoi ni rappel
@@ -2356,6 +2372,7 @@ d'intégration et mobile-web.
 | 9. Archivage du patrimoine | `archivage.spec.ts` | refus tant qu'un bail est actif ; archivage et désarchivage dans l'ordre |
 | 10. Création d'un bail | `creation-bail.spec.ts` | montants avec virgule, loyer à 0 refusé, activation, échéances au centime, bail Word généré ; archivage d'un brouillon ; bail sans état des lieux sans fausse erreur |
 | 11. Import CSV | `import-csv.spec.ts` | ligne exacte, solde d'une échéance partielle, ligne sans correspondance, débit ; double-clic ; deux avertissements du réimport et masquage |
+| 12. Propriétaire en nom propre (C6) | `fiche-proprietaire.spec.ts` | bien créé avec un nouveau propriétaire ; bail refusé sans adresse (3 champs listés), généré une fois l'adresse saisie sur la fiche ; propriétaire existant choisi ; archivage refusé avec un bien actif, puis archivé et désarchivé |
 | Erreurs simulées | `erreurs-simulees.spec.ts` | 500 à l'enregistrement d'un versement, 401 en cours de session, réseau coupé au chargement d'une fiche |
 | Régularisation « faite » | `regularisation-faite.spec.ts` | Q5 (70,00 € remboursés + 30,00 € retenus, justificatif), Q1 (solde entièrement remboursé), Q2 (signalement affiché puis retiré) |
 | Plafond du dépôt de garantie | `plafond-depot.spec.ts` | plafond indiqué sous le champ (vide, meublé, sans loyer), refus du serveur affiché à la création, égalité acceptée ; ancien bail actif au-delà du plafond signalé sur sa fiche, dépôt, type et date de début verrouillés, le reste modifiable |
@@ -3861,9 +3878,10 @@ Jimmy, mot pour mot, dans le modèle réel ET la fixture de test
   ajouté devant le nom seulement s'il n'y figure pas déjà, en mot entier
   en tête, sans tenir compte de la casse (« GME » → « SCI GME »).
   L'en-tête LE BAILLEUR garde le nom tel que saisi ;
-- nom propre : « {nom du propriétaire}, {domicile}, traite… », domicile
-  = `organisations.adresse/code_postal/ville`, ou « [À COMPLÉTER :
-  adresse du bailleur] » s'il n'est pas renseigné (jamais bloquant).
+- nom propre : « {nom du propriétaire}, {domicile}, traite… », nom et
+  domicile de la fiche propriétaire depuis C6 (2026-12-17 ; avant :
+  adresse de l'organisation). Sans adresse, la génération du bail est
+  refusée.
 
 L'adresse est imprimée telle que saisie sur la fiche SCI (même rendu que
 l'en-tête). Limites, laissées ouvertes :
@@ -3878,17 +3896,10 @@ l'en-tête). Limites, laissées ouvertes :
 
 Points de la relecture du 2026-12-12, acceptés et laissés ouverts
 (décisions 6 et 8 de 17 h 06 ; Jimmy n'a que des SCI) :
-- **bailleur en nom propre : adresse toujours « [À COMPLÉTER : adresse
-  du bailleur] »** (relecture, important 1). Aucun code n'écrit
-  `organisations.adresse/code_postal/ville` (seul `seed-user` la pose à
-  la création) : ni écran, ni endpoint. L'avertissement « champs
-  manquants » du desktop ne le signale pas ; correction dans Word ;
-- **bailleur en nom propre : adresse de l'organisation, pas du
-  propriétaire nommé** (relecture, important 2). Le nom vient de
-  `bien.nom_proprietaire`, l'adresse de l'organisation du bien : pour un
-  bien au nom d'un tiers (conjoint…), nom et adresse ne correspondent
-  pas. À traiter avec le point précédent (saisie d'une adresse du
-  propriétaire, SaaS) ;
+- **bailleur en nom propre : adresse absente, ou de l'organisation et non
+  du propriétaire nommé** (relecture, importants 1 et 2) — **corrigé**
+  avec la fiche propriétaire (C6, décision 29 du 2026-12-17) : nom et
+  adresse viennent de la même fiche ;
 - mineur 1 : « SCI » ajouté devant des formes non prévues (« S.C.I.
   GME » → « La SCI S.C.I. GME », « Société civile immobilière GME » →
   « La SCI Société civile immobilière GME ») — conforme à la règle
@@ -3901,8 +3912,8 @@ Points de la relecture du 2026-12-12, acceptés et laissés ouverts
   la branche nom propre de la mention (couverte seulement par les tests
   d'intégration) ;
 - mineur 5 : `organisations.adresse/code_postal/ville` ne sont pas
-  décrites dans docs/data-dictionary.md (manque antérieur), alors que la
-  mention RGPD les lit.
+  décrites dans docs/data-dictionary.md (manque antérieur). Plus lues par
+  la mention RGPD depuis C6 (2026-12-17).
 
 ### État des lieux (en cours, priorité 2)
 

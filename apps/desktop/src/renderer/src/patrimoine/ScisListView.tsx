@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { adresseProprietaireManquante, formaterAdresseUneLigne, nomCompletProprietaire } from "core";
 import { archiveSci, createSci, listScis, type CreateSciInput, type Sci } from "../scis/api";
 import { archiveBien, libelleBien, listBiens, BIEN_TYPE_LABELS, type Bien } from "./api";
 import { NewBienWizard } from "./NewBienWizard";
 import { ARCHIVED_ROW_CLASSNAME, ArchiveBadge, ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { ApiError } from "../lib/authenticated-fetch";
-import { texteArchivageBien, texteArchivageSci } from "../lib/textes-confirmation";
+import { texteArchivageBien, texteArchivageProprietaire, texteArchivageSci } from "../lib/textes-confirmation";
+import { archiveProprietaire, listProprietaires, type Proprietaire } from "../proprietaires/api";
+import { ProprietaireForm } from "../proprietaires/ProprietaireForm";
 
 // "" = non renseigné (clé omise à la création, jamais `false`) — distinct
 // de "false", jamais présélectionné par défaut (docs/data-dictionary.md).
@@ -14,10 +17,12 @@ type EstFamilialeChoix = "" | "true" | "false";
 
 export function ScisListView({
   onSelect,
-  onSelectBien
+  onSelectBien,
+  onSelectProprietaire
 }: {
   onSelect: (sciId: string) => void;
   onSelectBien: (bienId: string) => void;
+  onSelectProprietaire: (proprietaireId: string) => void;
 }): React.JSX.Element {
   const [scis, setScis] = useState<Sci[]>([]);
   const [biensNomPropre, setBiensNomPropre] = useState<Bien[]>([]);
@@ -26,14 +31,24 @@ export function ScisListView({
   const [showSciForm, setShowSciForm] = useState(false);
   const [showBienWizard, setShowBienWizard] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  // Archivage en attente de confirmation (SCI ou bien en nom propre).
-  const [aArchiver, setAArchiver] = useState<{ sci: Sci } | { bien: Bien } | null>(null);
+  const [proprietaires, setProprietaires] = useState<Proprietaire[]>([]);
+  const [showProprietaireForm, setShowProprietaireForm] = useState(false);
+  // Archivage en attente de confirmation (SCI, propriétaire ou bien en nom
+  // propre).
+  const [aArchiver, setAArchiver] = useState<{ sci: Sci } | { bien: Bien } | { proprietaire: Proprietaire } | null>(
+    null
+  );
 
   const refresh = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [toutesScis, tousBiens] = await Promise.all([listScis(), listBiens()]);
+      const [toutesScis, tousBiens, tousProprietaires] = await Promise.all([
+        listScis(),
+        listBiens(),
+        listProprietaires()
+      ]);
       setScis(toutesScis);
+      setProprietaires(tousProprietaires);
       // Un bien en nom propre (proprietaireType='personne_physique') n'a
       // aucune SCI parente : c'est le seul endroit où il apparaît dans la
       // navigation (docs/backlog.md, migration bien, Étape 5).
@@ -49,6 +64,10 @@ export function ScisListView({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const visibleProprietaires = showArchived
+    ? proprietaires
+    : proprietaires.filter((proprietaire) => proprietaire.statut !== "archive");
 
   return (
     <div className="space-y-8">
@@ -75,7 +94,11 @@ export function ScisListView({
             setShowBienWizard(false);
             void refresh();
           }}
-          onCancel={() => setShowBienWizard(false)}
+          onCancel={() => {
+            setShowBienWizard(false);
+            // Un propriétaire a pu être créé à l'étape 1.
+            void refresh();
+          }}
         />
       )}
 
@@ -160,6 +183,80 @@ export function ScisListView({
       </div>
 
       <div>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-700">Propriétaires en nom propre</h2>
+          <button
+            type="button"
+            onClick={() => setShowProprietaireForm((value) => !value)}
+            className="text-sm text-indigo-700 hover:text-indigo-800"
+          >
+            {showProprietaireForm ? "Annuler" : "+ Nouveau propriétaire"}
+          </button>
+        </div>
+
+        {showProprietaireForm && (
+          <ProprietaireForm
+            libelleValider="Créer le propriétaire"
+            onEnregistre={() => {
+              setShowProprietaireForm(false);
+              void refresh();
+            }}
+          />
+        )}
+
+        {isLoading ? null : visibleProprietaires.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">Aucun propriétaire en nom propre pour le moment.</p>
+        ) : (
+          <table className="mt-2 w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-500">
+                <th className="py-2 font-medium">Nom</th>
+                <th className="py-2 font-medium">Adresse</th>
+                <th className="py-2 font-medium">Statut</th>
+                <th className="py-2 font-medium" />
+              </tr>
+            </thead>
+            <tbody>
+              {visibleProprietaires.map((proprietaire) => (
+                <tr
+                  key={proprietaire.id}
+                  className={`border-b border-slate-100 ${proprietaire.statut === "archive" ? ARCHIVED_ROW_CLASSNAME : ""}`}
+                >
+                  <td className="py-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectProprietaire(proprietaire.id)}
+                      className="text-indigo-700 hover:underline"
+                    >
+                      {nomCompletProprietaire(proprietaire)}
+                    </button>
+                    {proprietaire.statut === "archive" && <ArchiveBadge />}
+                  </td>
+                  <td className="py-2">
+                    {adresseProprietaireManquante(proprietaire).length > 0
+                      ? "À compléter"
+                      : formaterAdresseUneLigne(proprietaire)}
+                  </td>
+                  <td className="py-2">{proprietaire.statut}</td>
+                  <td className="py-2 text-right">
+                    {proprietaire.statut === "actif" && (
+                      <button
+                        type="button"
+                        onClick={() => setAArchiver({ proprietaire })}
+                        className="text-sm text-slate-500 hover:text-red-600"
+                      >
+                        Archiver
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div>
         <h2 className="text-sm font-semibold text-slate-700">Biens en nom propre</h2>
         {(() => {
           const visibleBiens = showArchived
@@ -221,8 +318,18 @@ export function ScisListView({
 
       {aArchiver && (
         <ConfirmationActionModal
-          {...("sci" in aArchiver ? texteArchivageSci(aArchiver.sci) : texteArchivageBien(aArchiver.bien))}
-          action={() => ("sci" in aArchiver ? archiveSci(aArchiver.sci.id) : archiveBien(aArchiver.bien.id))}
+          {...("sci" in aArchiver
+            ? texteArchivageSci(aArchiver.sci)
+            : "bien" in aArchiver
+              ? texteArchivageBien(aArchiver.bien)
+              : texteArchivageProprietaire(aArchiver.proprietaire))}
+          action={() =>
+            "sci" in aArchiver
+              ? archiveSci(aArchiver.sci.id)
+              : "bien" in aArchiver
+                ? archiveBien(aArchiver.bien.id)
+                : archiveProprietaire(aArchiver.proprietaire.id)
+          }
           onTermine={() => {
             setAArchiver(null);
             void refresh();

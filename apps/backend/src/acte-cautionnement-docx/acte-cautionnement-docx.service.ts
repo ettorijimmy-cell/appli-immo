@@ -110,7 +110,7 @@ export class ActeCautionnementDocxService {
     const parties = await this.bailDocumentDocxService.chargerPartiesDuBail(garant.bailId);
     const { bail, appartement, bienRow, sci, liensLocataires, locatairesDuBail } = parties;
     const { derniereValeurIrl, irlIndisponible } = await this.bailDocumentDocxService.chargerIrl();
-    const nomBailleur = await this.bienService.resoudreNomBailleur(bienRow.id);
+    const bailleur = await this.bienService.resoudreBailleur(bienRow.id);
     const garanties = contexteGarantiesDuBail(parties);
     const choixDuree = choixDureeDuBail({ bail, bienRow, sci, regimeDureeMeuble: dto.regimeDureeMeuble });
 
@@ -149,7 +149,7 @@ export class ActeCautionnementDocxService {
         trimestreReferenceRevision: bail.trimestreReferenceRevision,
         irlIndisponible
       },
-      bailleur: { nom: nomBailleur },
+      bailleur: { nom: bailleur?.nom ?? null, adresseProprietaire: sci ? null : (bailleur?.adresse ?? null) },
       garanties
     });
     if (champsManquants.length > 0) {
@@ -159,7 +159,8 @@ export class ActeCautionnementDocxService {
       });
     }
     // Garanti par validerCompletudeActeCautionnement (liste vide) : loyer,
-    // durée, trimestre, IRL et locataire garanti renseignés.
+    // durée, trimestre, IRL, bailleur et locataire garanti renseignés.
+    const { nom: bailleurNom, adresse: adresseBailleur } = bailleur!;
     const dureeChoisie = choixDuree!;
     const locataire = locataireGaranti!;
     const nomLocataire = `${locataire.prenom} ${locataire.nom}`;
@@ -170,12 +171,12 @@ export class ActeCautionnementDocxService {
     const totalCentimes = loyerCentimes + chargesCentimes;
 
     const donnees: Record<string, string | boolean> = {
-      bailleurNom: nomBailleur!,
+      bailleurNom,
       // Bailleur SCI : siège social et gérant, comme dans le bail. Bailleur
-      // personne physique : adresse absente de la base, à compléter.
+      // personne physique : adresse de sa fiche, exigée par la complétude.
       representantSci: sci !== null,
       gerant: sci && sci.prenomGerant && sci.nomGerant ? `${sci.prenomGerant} ${sci.nomGerant}` : GERANT_MANQUANT,
-      bailleurAdresse: sci ? adresse(sci.adresse, sci.codePostal, sci.ville) : A_COMPLETER,
+      bailleurAdresse: adresse(adresseBailleur.adresse, adresseBailleur.codePostal, adresseBailleur.ville),
 
       locataireNom: nomLocataire,
       locataireNaissance: naissance(locataire.dateNaissance, locataire.lieuNaissance),

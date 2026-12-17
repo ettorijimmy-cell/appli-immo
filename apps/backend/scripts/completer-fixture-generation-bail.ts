@@ -112,6 +112,7 @@ async function diagnostiquerBail(
       codePostal: sci.codePostal,
       ville: sci.ville
     },
+    adresseProprietaire: null,
     immeuble: {
       anneeConstruction: bienRow.anneeConstruction,
       typeHabitat: bienRow.typeHabitat,

@@ -10,6 +10,7 @@ import {
   etatsDesLieux,
   locataires,
   organisations,
+  proprietaire,
   type Database
 } from "db";
 import { eq, sql } from "drizzle-orm";
@@ -30,12 +31,18 @@ describe("etat_des_lieux_envoi — contraintes de la table (intégration Postgre
     db = await begin();
     const [organisation] = await db.insert(organisations).values({ type: "particulier", nom: "Org Envoi Test" }).returning();
     if (!organisation) throw new Error("Organisation de test non créée");
+    const [fiche] = await db
+      .insert(proprietaire)
+      .values({ organisationId: organisation.id, prenom: "Jean", nom: "Bailleur" })
+      .returning();
+    if (!fiche) throw new Error("Propriétaire de test non créé");
     const [bienLigne] = await db
       .insert(bien)
       .values({
         organisationId: organisation.id,
         type: "maison",
         proprietaireType: "personne_physique",
+        proprietaireId: fiche.id,
         nomProprietaire: "Jean Bailleur",
         nom: "Bien Envoi Test",
         adresse: "1 rue de l'Essai",

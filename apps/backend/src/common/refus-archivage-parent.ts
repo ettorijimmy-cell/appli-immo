@@ -1,7 +1,8 @@
-// Messages de refus d'archivage d'un bien ou d'une SCI (petites suites,
-// décision 5 du 2026-11-22) : ils disent quoi faire d'abord, avec le
-// nombre de fiches encore actives. Utilisés par BienService.archive et
-// ScisService.archive.
+// Messages de refus d'archivage d'un bien, d'une SCI (petites suites,
+// décision 5 du 2026-11-22) ou d'un propriétaire (C6, décision 26) : ils
+// disent quoi faire d'abord, avec le nombre de fiches encore actives.
+// Utilisés par BienService.archive, ScisService.archive et
+// ProprietairesService.archive.
 
 export function messageBauxActifsBien(nombre: number): string {
   return nombre === 1
@@ -23,4 +24,10 @@ export function messageBauxActifsSci(nombre: number): string {
 
 export function messageBiensNonArchives(nombre: number): string {
   return nombre === 1 ? "Archivez d'abord le bien de cette SCI." : `Archivez d'abord les ${nombre} biens de cette SCI.`;
+}
+
+export function messageBiensProprietaireNonArchives(nombre: number): string {
+  return nombre === 1
+    ? "Archivez d'abord le bien de ce propriétaire."
+    : `Archivez d'abord les ${nombre} biens de ce propriétaire.`;
 }

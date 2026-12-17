@@ -1,12 +1,13 @@
 import { ConflictException, NotFoundException } from "@nestjs/common";
+import { nomCompletProprietaire } from "core";
 import { journalAudit, type Database } from "db";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 // Désarchivage d'une fiche (petites suites, commit 10, décisions de Jimmy
 // du 2026-11-29) : POST /<ressource>/:id/desarchiver, pour SCI, bien,
-// appartement, équipement, candidat, sinistre, événement, locataire et
-// contact seulement (jamais bail, paiement, versement, remboursement,
+// propriétaire, appartement, équipement, candidat, sinistre, événement,
+// locataire et contact seulement (jamais bail, paiement, versement, remboursement,
 // document, état des lieux ni préavis). Ordre :
 // 1. 404 d'appartenance (resoudre…AvecAppartenance du service) ;
 // 2. 409 « Cette fiche n'est pas archivée. » ;
@@ -134,6 +135,10 @@ export function nomBien(ligne: { nom: string | null; adresse: string }): string 
 // d'abord (décision de Jimmy du 2026-11-30).
 export function messageSciArchivee(sci: { nom: string }): string {
   return `La SCI « ${sci.nom} » est archivée : désarchivez-la d'abord.`;
+}
+
+export function messageProprietaireArchive(proprietaire: { prenom: string | null; nom: string }): string {
+  return `Le propriétaire « ${nomCompletProprietaire(proprietaire)} » est archivé : désarchivez-le d'abord.`;
 }
 
 export function messageBienArchive(ligne: { nom: string | null; adresse: string }): string {

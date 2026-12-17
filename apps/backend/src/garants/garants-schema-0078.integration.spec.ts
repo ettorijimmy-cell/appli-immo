@@ -10,6 +10,7 @@ import {
   garants,
   locataires,
   organisations,
+  proprietaire,
   utilisateurs,
   type Database
 } from "db";
@@ -51,12 +52,14 @@ describe("Migration 0078 — garants, contexte et remise du bail (intégration P
       })
       .returning();
     utilisateurId = utilisateur!.id;
+    const [fiche] = await db.insert(proprietaire).values({ organisationId, nom: "Propriétaire Migration" }).returning();
     const [bienLigne] = await db
       .insert(bien)
       .values({
         organisationId,
         type: "maison",
         proprietaireType: "personne_physique",
+        proprietaireId: fiche!.id,
         nomProprietaire: "Propriétaire Migration",
         adresse: "1 rue de Test",
         codePostal: "75001",

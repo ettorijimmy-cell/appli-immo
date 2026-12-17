@@ -12,6 +12,7 @@ import {
   texteArchivageEvenement,
   texteArchivageLocataire,
   texteArchivagePaiement,
+  texteArchivageProprietaire,
   texteArchivageSci,
   texteArchivageSinistre,
   texteDesarchivageAppartement,
@@ -21,23 +22,25 @@ import {
   texteDesarchivageEquipement,
   texteDesarchivageEvenement,
   texteDesarchivageLocataire,
+  texteDesarchivageProprietaire,
   texteDesarchivageSci,
   texteDesarchivageSinistre
 } from "./textes-confirmation";
 
 // Commit 10 des petites suites (désarchivage, décisions de Jimmy du
-// 2026-11-29) : 9 fiches se désarchivent ; leurs confirmations d'archivage
+// 2026-11-29 ; propriétaire ajouté avec C6) : 10 fiches se désarchivent ; leurs confirmations d'archivage
 // ne disent plus « ne peut pas être annulé ». Bail, paiement, versement,
 // remboursement, document, état des lieux et préavis : toujours
 // irréversibles.
 
-describe("confirmations d'archivage : réversibles pour les 9 fiches désarchivables", () => {
+describe("confirmations d'archivage : réversibles pour les 10 fiches désarchivables", () => {
   it("la phrase dit comment annuler", () => {
     expect(PHRASE_ARCHIVAGE_REVERSIBLE).toBe("L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »).");
   });
 
   it.each([
     ["SCI", texteArchivageSci({ nom: "SCI Turgot" })],
+    ["propriétaire", texteArchivageProprietaire({ prenom: null, nom: "Bernard Martin" })],
     ["bien", texteArchivageBien({ nom: "Immeuble", adresse: "1 rue", proprietaireType: "sci" })],
     ["appartement", texteArchivageAppartement({ numero: "3B" })],
     ["équipement", texteArchivageEquipement({ type: "chaudiere" })],
@@ -86,8 +89,19 @@ describe("confirmations de désarchivage", () => {
       messageRepli: "Impossible de désarchiver ce bien."
     });
     expect(texteDesarchivageBien({ nom: "Maison", adresse: "1 rue", proprietaireType: "personne_physique" }).explication).toBe(
-      "Maison réapparaîtra dans la liste, au statut « actif ». Il sera de nouveau proposé dans l'écran Fiscalité (déclaration 2044). Si sa SCI est archivée, désarchivez-la d'abord. Ses appartements archivés restent archivés : désarchivez-les un par un."
+      "Maison réapparaîtra dans la liste, au statut « actif ». Il sera de nouveau proposé dans l'écran Fiscalité (déclaration 2044). Si son propriétaire est archivé, désarchivez-le d'abord. Ses appartements archivés restent archivés : désarchivez-les un par un."
     );
+  });
+
+  it("propriétaire en nom propre", () => {
+    expect(texteDesarchivageProprietaire({ prenom: "Bernard", nom: "Martin" })).toEqual({
+      ...communs,
+      titre: "Désarchiver le propriétaire ?",
+      explication:
+        "Bernard Martin réapparaîtra dans le patrimoine et sera de nouveau proposé à la création d'un bien. Ses biens archivés restent archivés : désarchivez-les un par un.",
+      libelleConfirmer: "Désarchiver le propriétaire",
+      messageRepli: "Impossible de désarchiver ce propriétaire."
+    });
   });
 
   it("appartement", () => {

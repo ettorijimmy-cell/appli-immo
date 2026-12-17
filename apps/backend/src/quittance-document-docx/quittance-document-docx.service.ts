@@ -1,11 +1,12 @@
 import { readFileSync } from "fs";
 import path from "path";
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   centimesVersMontant,
   decomposerDate,
   estEcheanceMoisNonDu,
+  formaterAdresseUneLigne,
   formaterDateCourteFr,
   formaterListeNoms,
   libelleMoisDepuisDate,
@@ -22,14 +23,17 @@ import { BienService } from "../bien/bien.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
+import { BALISE_ADRESSE, BALISE_LIGNE_ADRESSE, placerAdresseBailleur } from "./adresse-bailleur-quittance";
 
 // Vide jamais utilisé ici, contrairement à bail-document-docx : chaque
 // balise de la quittance est bloquante (validerCompletudeGenerationQuittance)
-// — aucun champ optionnel dans ce document, jamais un "Néant" ou un blanc
+// — aucun champ optionnel dans ce document (sauf l'adresse du bailleur,
+// voir genererDocumentQuittanceDocx), jamais un "Néant" ou un blanc
 // silencieux sur un document à valeur probante (Module Tâches, Étape 4,
 // docs/backlog.md).
 @Injectable()
 export class QuittanceDocumentDocxService {
+  private readonly logger = new Logger(QuittanceDocumentDocxService.name);
   private readonly templatePath: string;
 
   constructor(
@@ -103,7 +107,8 @@ export class QuittanceDocumentDocxService {
 
     // Bailleur : même service partagé que bail-document-docx (corrige le
     // même bug SCI-only à la source, docs/backlog.md, 2026-08-31).
-    const nomBailleur = await this.bienService.resoudreNomBailleur(bienRow.id);
+    const bailleur = await this.bienService.resoudreBailleur(bienRow.id);
+    const nomBailleur = bailleur?.nom ?? null;
 
     const liensLocataires = await this.db
       .select()
@@ -167,7 +172,10 @@ export class QuittanceDocumentDocxService {
       "Date d'emission": dateDuJourParis()
     };
 
-    const buffer = this.rendreDocument(donneesBalises);
+    // Adresse du bailleur (C6, décision 29) : fiche propriétaire ou siège de
+    // la SCI. Seule mention facultative : absente, la quittance porte le nom
+    // seul, jamais un blocage.
+    const buffer = this.rendreDocument(donneesBalises, formaterAdresseUneLigne(bailleur!.adresse));
 
     const utilisateurId = this.requestContext.getUtilisateurId();
     if (utilisateurId) {
@@ -197,11 +205,21 @@ export class QuittanceDocumentDocxService {
     return dernierVersement?.dateVersement ?? null;
   }
 
-  private rendreDocument(donneesBalises: Record<string, string>): Buffer {
+  private rendreDocument(donneesBalises: Record<string, string>, adresseBailleur: string | null): Buffer {
     const contenu = readFileSync(this.templatePath, "binary");
     const zip = new PizZip(contenu);
+    const documentXml = placerAdresseBailleur(zip.file("word/document.xml")!.asText());
+    if (documentXml === null) {
+      this.logger.warn("Modèle de quittance sans ligne « Bailleur : {Nom du bailleur} » : adresse du bailleur non imprimée.");
+    } else {
+      zip.file("word/document.xml", documentXml);
+    }
     const document = new Docxtemplater(zip, { paragraphLoop: true, linebreaks: true });
-    document.render(donneesBalises);
+    document.render({
+      ...donneesBalises,
+      [BALISE_ADRESSE]: adresseBailleur ?? "",
+      [BALISE_LIGNE_ADRESSE]: adresseBailleur === null ? "" : `\n${adresseBailleur}`
+    });
     return document.getZip().generate({ type: "nodebuffer" }) as Buffer;
   }
 }

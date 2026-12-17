@@ -48,7 +48,6 @@ import {
   garants,
   indicesIrl,
   locataires,
-  organisations,
   paiements,
   scis,
   versements,
@@ -351,38 +350,24 @@ export class BailDocumentDocxService {
     const { bail, appartement, bienRow, sci, liensLocataires, locatairesDuBail, garantsDuBail } =
       await this.chargerPartiesDuBail(bailId);
 
-    // Bailleur : sci.nom (bien en SCI) ou bien.nomProprietaire (nom propre,
-    // atteignable depuis la migration Bien, 2026-08-25) — résolu via le
-    // service partagé BienService.resoudreNomBailleur (corrige le bug
-    // découvert lors de l'audit Étape 4 quittance, docs/backlog.md,
-    // 2026-08-31 : cette méthode levait NotFoundException dès que
-    // bien.sciId était NULL, cas réel et valide pour un bien en nom
-    // propre, pas seulement théorique).
-    const nomBailleur = await this.bienService.resoudreNomBailleur(bienRow.id);
-    if (!nomBailleur) {
+    // Bailleur : la SCI, ou la fiche propriétaire d'un bien en nom propre
+    // (C6) — résolu par le service partagé BienService.resoudreBailleur,
+    // comme l'acte de cautionnement et la quittance.
+    const bailleur = await this.bienService.resoudreBailleur(bienRow.id);
+    if (!bailleur) {
       throw new NotFoundException("Bailleur introuvable (nom de la SCI ou du propriétaire manquant)");
     }
+    const nomBailleur = bailleur.nom;
 
     // Mention d'information RGPD (décisions de Jimmy du 2026-12-12,
     // tmp/decisions-rgpd.md) : identité et adresse du bailleur en tête de
     // l'article « PROTECTION DES DONNEES PERSONNELLES ». SCI : « La SCI
     // {nom}, {siège}, représentée par son gérant » (« SCI » ajouté
-    // seulement s'il manque, décision 2 ; siège déjà exigé par la
-    // complétude). Nom propre : « {nom}, {domicile} », domicile du bailleur
-    // particulier = organisations.adresse/code_postal/ville (décision 3),
-    // marque « [À COMPLÉTER] » s'il n'est pas renseigné. L'en-tête LE
-    // BAILLEUR n'est pas touché.
-    let adresseBailleurRgpd: string;
-    if (sci) {
-      adresseBailleurRgpd = adresseBailleurMentionRgpd(sci);
-    } else {
-      const [organisationBailleur] = await this.db
-        .select({ adresse: organisations.adresse, codePostal: organisations.codePostal, ville: organisations.ville })
-        .from(organisations)
-        .where(eq(organisations.id, bienRow.organisationId))
-        .limit(1);
-      adresseBailleurRgpd = adresseBailleurMentionRgpd(organisationBailleur ?? { adresse: null, codePostal: null, ville: null });
-    }
+    // seulement s'il manque, décision 2). Nom propre : « {nom},
+    // {domicile} », adresse de la fiche propriétaire (décision 29 du
+    // 2026-12-17, au lieu de celle de l'organisation). Adresse déjà exigée
+    // par la complétude dans les deux cas.
+    const adresseBailleurRgpd = adresseBailleurMentionRgpd(bailleur.adresse);
 
     // Seules les cautions personne physique sont imprimées dans le bail
     // (bloc GARANTS SOLIDAIRES, numérotation, accords, lignes d'annexe) :
@@ -409,6 +394,7 @@ export class BailDocumentDocxService {
             ville: sci.ville
           }
         : null,
+      adresseProprietaire: sci ? null : bailleur.adresse,
       immeuble: {
         anneeConstruction: bienRow.anneeConstruction,
         typeHabitat: bienRow.typeHabitat,
@@ -610,15 +596,14 @@ export class BailDocumentDocxService {
       // Balise nommée "Nom de la SCI" dans le fichier Word d'origine (figée
       // côté propriétaire, non renommable) mais porte désormais le nom du
       // bailleur quel que soit son mode de détention — voir nomBailleur
-      // ci-dessus. Les 4 balises suivantes (siège social) restent propres
-      // à une SCI, sans équivalent pour un bailleur en nom propre : VIDE
-      // dans ce cas, jamais bloquant (voir DonneesCompletudeGenerationBail
-      // .sci, packages/core).
+      // ci-dessus. De même pour les 4 balises suivantes : siège social de
+      // la SCI, ou adresse et téléphone de la fiche propriétaire (C6 ;
+      // téléphone facultatif en nom propre, VIDE s'il manque).
       "Nom de la SCI": nomBailleur,
-      "Adresse de la SCI": sci?.adresse ?? VIDE,
-      "code postal SCI": sci?.codePostal ?? VIDE,
-      "Ville SCI": sci?.ville ?? VIDE,
-      "téléphone SCI": sci?.telephone ?? VIDE,
+      "Adresse de la SCI": bailleur.adresse.adresse ?? VIDE,
+      "code postal SCI": bailleur.adresse.codePostal ?? VIDE,
+      "Ville SCI": bailleur.adresse.ville ?? VIDE,
+      "téléphone SCI": bailleur.telephone ?? VIDE,
       // Sans objet pour un bailleur en nom propre (sci === null) : la
       // valeur n'est jamais évaluée dans ce cas, le paragraphe entier
       // disparaît via le drapeau representantSci (voir rendreDocument).

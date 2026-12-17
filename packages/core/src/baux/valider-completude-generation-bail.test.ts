@@ -10,6 +10,7 @@ const DONNEES_COMPLETES: DonneesCompletudeGenerationBail = {
     codePostal: "75002",
     ville: "Paris"
   },
+  adresseProprietaire: null,
   immeuble: { anneeConstruction: 1998, typeHabitat: "collectif", regimeJuridique: "copropriete" },
   appartement: {
     equipementCuisine: "Plaques, four, réfrigérateur",
@@ -76,9 +77,15 @@ describe("validerCompletudeGenerationBail", () => {
     expect(manquants).toContain("Ville du siège social de la SCI");
   });
 
-  it("bailleur en nom propre (sci: null) : aucun champ sci.* exigé", () => {
-    const manquants = validerCompletudeGenerationBail({ ...DONNEES_COMPLETES, sci: null });
-    expect(manquants).toEqual([]);
+  it("bailleur en nom propre (sci: null) : aucun champ sci.* exigé, adresse du propriétaire exigée", () => {
+    const enNomPropre = (adresseProprietaire: DonneesCompletudeGenerationBail["adresseProprietaire"]) =>
+      validerCompletudeGenerationBail({ ...DONNEES_COMPLETES, sci: null, adresseProprietaire });
+    expect(enNomPropre({ adresse: "3 place du Bailleur", codePostal: "19100", ville: "Brive" })).toEqual([]);
+    expect(enNomPropre({ adresse: null, codePostal: " ", ville: null })).toEqual([
+      "Adresse du propriétaire",
+      "Code postal du propriétaire",
+      "Ville du propriétaire"
+    ]);
   });
 
   it("signale l'année de construction manquante", () => {
@@ -149,6 +156,7 @@ describe("validerCompletudeGenerationBail", () => {
     const manquants = validerCompletudeGenerationBail({
       bienType: "immeuble",
       sci: { telephone: null, estFamiliale: null, adresse: null, codePostal: null, ville: null },
+      adresseProprietaire: null,
       immeuble: { anneeConstruction: null, typeHabitat: null, regimeJuridique: null },
       appartement: {
         equipementCuisine: null,

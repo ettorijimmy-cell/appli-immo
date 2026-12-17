@@ -64,6 +64,7 @@ export * from "./etat-des-lieux/entree-papier-etat-des-lieux";
 export * from "./etat-des-lieux/elements-pieces-etat-des-lieux";
 export * from "./etat-des-lieux/champs-entree-vides";
 export * from "./biens/type-bien";
+export * from "./biens/proprietaire";
 export * from "./modeles-courrier/resoudre-modele-courrier";
 export * from "./baux/calculer-revision-loyer";
 export * from "./texte/normaliser-texte";

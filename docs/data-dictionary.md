@@ -54,12 +54,12 @@ préavis ou des appartements non archivés ; d'une SCI, s'il reste un bail
 actif ou en préavis sur ses biens ou des biens non archivés.
 
 **Désarchivage** (`9f7a609`) : `POST /<ressource>/:id/desarchiver` pour
-SCI, bien, appartement, équipement, candidat, sinistre, événement du
-calendrier, locataire, contact — jamais bail, paiement, versement,
-remboursement, document, état des lieux, préavis. Ordre : 404
+SCI, propriétaire, bien, appartement, équipement, candidat, sinistre,
+événement du calendrier, locataire, contact — jamais bail, paiement,
+versement, remboursement, document, état des lieux, préavis. Ordre : 404
 d'appartenance → 409 « Cette fiche n'est pas archivée. » → 409 si le parent
 est archivé (parent relu en `FOR KEY SHARE`, message qui le nomme ;
-parents : bien ← SCI, appartement ← bien, équipement ← appartement,
+parents : bien ← SCI ou propriétaire, appartement ← bien, équipement ← appartement,
 candidat ← appartement visé, sinistre et événement ← bien ou appartement ;
 un lien vers un contact, un candidat ou un sinistre archivé ne bloque pas)
 → UPDATE conditionnel. Jamais de cascade. Statut rétabli : SCI `active`,
@@ -129,6 +129,26 @@ automatiquement à la création d'une SCI — voir
 | type_habitat | enum, nullable | `collectif` \| `individuel` — mention du contrat-type (décret n° 2015-587), pilote aussi les blocs conditionnels `{#collectif}`/`{#individuel}` du modèle Word. **Obligatoire à la création** (`CreateImmeubleDto`) : fait connu immédiatement par le propriétaire, contrairement à `annee_construction` qui reste facultatif. Schéma nullable pour ne pas casser les immeubles déjà créés ; modifiable ensuite via `UpdateImmeubleDto` (optionnel). Bloque la génération du bail si `null` (`validerCompletudeGenerationBail`) |
 | regime_juridique | enum, nullable | `mono_propriete` \| `copropriete` — idem (obligatoire à la création, nullable en schéma, bloque la génération si `null`, pilote `{#copropriete}`/`{#monopropriete}`) |
 
+## proprietaire (fiche propriétaire, C6, migration 0085, 2026-12-17)
+Personne physique qui détient un ou plusieurs biens en nom propre
+(décisions 10 et 26 à 29 de Jimmy). Un bien a un seul propriétaire, jamais
+d'indivision ni de couple (décision 27) : `bien.proprietaire_id`. Colonnes
+communes habituelles (`id`, `created_at`, `updated_at`, `updated_by`,
+`version`, `archived_at`). Route `/proprietaires` (`ProprietairesService`).
+| Champ | Type | Description |
+|---|---|---|
+| organisation_id | uuid | Scoping multi-organisation (404 pour une fiche d'une autre organisation) ; toujours celle du bien rattaché, vérifié par `BienService.create` |
+| prenom | text, nullable | Vide sur les fiches reprises par la migration (décision 28) |
+| nom | text | Sur une fiche reprise : le nom complet. Nom imprimé : « Prénom Nom », ou le nom seul (`nomCompletProprietaire`, packages/core) |
+| adresse, code_postal, ville | text, nullable | Domicile du propriétaire, imprimé dans les documents. Facultatifs à la création ; nécessaires pour générer le bail et l'acte de cautionnement |
+| email, telephone | text, nullable | Coordonnées ; le téléphone est imprimé dans l'en-tête « LE BAILLEUR » du bail |
+| statut | enum | `actif` \| `archive`. Archivage refusé (409) tant qu'un bien non archivé est rattaché ; désarchivage d'un bien refusé si son propriétaire est archivé |
+
+**Reprise (migration 0085)** : une fiche par couple (`organisation_id`,
+`nom_proprietaire`) distinct, biens archivés compris, nom complet dans
+`nom`, prénom et coordonnées vides. Changer le propriétaire d'un bien
+existant : hors périmètre (décision 26).
+
 ## bien (migration bien, 2026-08-26)
 Niveau générique introduit au-dessus d'appartement, remplaçant à terme
 `immeubles` comme source de vérité pour la création/gestion du patrimoine
@@ -144,7 +164,8 @@ déjà rattachés à une ligne existante — voir sort différé, section
 | type | enum | `immeuble` \| `maison` \| `appartement_isole` \| `parking` \| `bureau` \| `local_commercial` |
 | proprietaire_type | enum | `sci` \| `personne_physique` — détermine la cohérence de `sci_id` (contrainte `bien_sci_id_coherent`) |
 | sci_id | uuid, nullable | Informationnel/légal uniquement (fiscalité, futur module Charges et fiscalité — déclaration 2072) — **jamais** le mécanisme de scoping multi-tenant. `NULL` si `proprietaire_type = 'personne_physique'`, requis sinon |
-| nom_proprietaire | text, nullable | Nom du bailleur en nom propre (Module Tâches, Étape 4 — quittance mensuelle, 2026-08-31). Symétrique de `sci_id` : requis si `proprietaire_type = 'personne_physique'`, `NULL` sinon (contrainte `bien_sci_id_coherent` actualisée pour couvrir les deux colonnes). Résolu vers un affichage unique par `BienService.resoudreNomBailleur(bienId)` — service partagé entre `bail-document-docx` et `quittance-document-docx`, aucun des deux ne doit résoudre cette logique lui-même. Corrige un bug latent découvert en auditant `bail-document-docx.service.ts` : avant ce correctif, la génération du document de bail levait `NotFoundException("SCI introuvable")` dès que `sci_id` était `NULL`, cas réel et valide depuis la migration Bien, pas seulement théorique. `calculerDureeBail` (packages/core) gagne à cette occasion un 3e régime `personne_physique` (bail vide, 3 ans automatique, aucun choix humain — contrairement au cas SCI où `sci_familiale`/`sci_non_familiale` reste toujours un choix humain, `estFamiliale` n'étant jamais déductible du schéma) |
+| proprietaire_id | uuid, nullable | Fiche du propriétaire en nom propre (C6, migration 0085). Requis si `proprietaire_type = 'personne_physique'`, `NULL` sinon (contrainte `bien_proprietaire_coherent`). Non modifiable après la création |
+| nom_proprietaire | text, nullable | **Depuis la migration 0085 : simple repli**, écrit à la création avec le nom de la fiche, jamais mis à jour ensuite ; l'API renvoie le nom actuel de la fiche. `POST /biens` accepte encore `nomProprietaire` à la place de `proprietaireId` (anciennes versions du desktop) : fiche active de même nom reprise, sinon créée sans adresse. Colonne et repli à retirer après la transition. Historique : nom du bailleur en nom propre (Module Tâches, Étape 4 — quittance mensuelle, 2026-08-31). Symétrique de `sci_id` : requis si `proprietaire_type = 'personne_physique'`, `NULL` sinon (contrainte `bien_sci_id_coherent` actualisée pour couvrir les deux colonnes). Résolu vers un affichage unique par `BienService.resoudreNomBailleur(bienId)` — service partagé entre `bail-document-docx` et `quittance-document-docx`, aucun des deux ne doit résoudre cette logique lui-même. Corrige un bug latent découvert en auditant `bail-document-docx.service.ts` : avant ce correctif, la génération du document de bail levait `NotFoundException("SCI introuvable")` dès que `sci_id` était `NULL`, cas réel et valide depuis la migration Bien, pas seulement théorique. `calculerDureeBail` (packages/core) gagne à cette occasion un 3e régime `personne_physique` (bail vide, 3 ans automatique, aucun choix humain — contrairement au cas SCI où `sci_familiale`/`sci_non_familiale` reste toujours un choix humain, `estFamiliale` n'étant jamais déductible du schéma) |
 | organisation_id | uuid | Clé de scoping multi-tenant réelle pour `bien`/`appartements` (Sync Streams PowerSync) — peuplée depuis l'organisation de l'utilisateur courant à la création (`BienService.create`, même mécanisme que `ScisService.create` pour `organisation_sci`), indépendamment du mode de détention. Un bien en nom propre (`proprietaire_type='personne_physique'`, `sci_id` NULL) n'aurait sinon aucun chemin de scoping : le chemin historique `organisation_sci -> sci_id -> immeuble` ne couvre que les biens en SCI |
 | nom | text, nullable | Requis uniquement si `type = 'immeuble'` (contrainte `bien_nom_requis_si_immeuble`, vérifiée aussi côté `BienService.create` pour un message d'erreur clair). Repli d'affichage partout ailleurs (desktop, mobile-web) : `bien.nom ?? bien.adresse` |
 | annee_construction | integer, nullable | Commun à tout type de bien vis-à-vis du contrat-type de bail — pas réservé aux immeubles (décision de l'audit du 2026-08-25, place ce champ sur `bien` plutôt que `bien_immeuble_detail`) |
@@ -2081,8 +2102,11 @@ si l'échéance est antérieure au 2026-08-31 (ces deux colonnes encore
 Date de règlement résolue via le dernier `versements` actif du paiement
 (même précédent que "date de versement loyer précédent locataire" dans
 `bail-document-docx.service.ts`). Résolution du bailleur partagée avec
-`bail-document-docx` via `BienService.resoudreNomBailleur` (voir section
-`bien`).
+`bail-document-docx` via `BienService.resoudreBailleur` (voir sections
+`bien` et `proprietaire`). Adresse du bailleur (fiche propriétaire ou siège
+de la SCI, décision 29 du 2026-12-17) imprimée sous son nom, sur la ligne
+« Bailleur : » : ajoutée en mémoire si le modèle n'a pas de balise
+`{Adresse du bailleur}` ; absente, elle ne bloque jamais la génération.
 
 **Dette technique corrigée (2026-09-17)** : l'échéance d'ENTRÉE générée par
 `BauxService.activer()` (distincte du job récurrent

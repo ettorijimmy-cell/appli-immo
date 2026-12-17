@@ -36,9 +36,9 @@ export interface Bien {
   type: BienType;
   proprietaireType: BienProprietaireType;
   sciId: string | null;
-  // Nom du bailleur en nom propre — requis (et seulement renseigné) si
-  // proprietaireType='personne_physique' (voir BienService
-  // .resoudreNomBailleur, Module Tâches, Étape 4).
+  // Fiche du propriétaire en nom propre (proprietaires/api.ts), et son nom
+  // complet : renseignés seulement si proprietaireType='personne_physique'.
+  proprietaireId: string | null;
   nomProprietaire: string | null;
   organisationId: string;
   adresse: string;
@@ -68,7 +68,7 @@ export interface CreateBienInput {
   type: BienType;
   proprietaireType: BienProprietaireType;
   sciId?: string;
-  nomProprietaire?: string;
+  proprietaireId?: string;
   adresse: string;
   codePostal: string;
   ville: string;

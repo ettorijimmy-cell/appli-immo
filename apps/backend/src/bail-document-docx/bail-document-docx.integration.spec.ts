@@ -16,6 +16,7 @@ import {
   journalAudit,
   organisations,
   paiements,
+  proprietaire,
   utilisateurs,
   type Database
 } from "db";
@@ -109,6 +110,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
   let requestContextService: RequestContextService;
   let db: Database;
   let userId: string;
+  let organisationId: string;
 
   beforeEach(async () => {
     db = await begin();
@@ -170,6 +172,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       throw new Error("Échec de l'insertion de l'utilisateur de test");
     }
     userId = user.id;
+    organisationId = organisation.id;
   });
 
   afterEach(async () => {
@@ -180,6 +183,26 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
   afterAll(async () => {
     await rootDb.$client.end();
   });
+
+  // Fiche du bailleur en nom propre, adresse complète par défaut.
+  async function creerProprietaire(
+    valeurs: Partial<Pick<typeof proprietaire.$inferInsert, "adresse" | "codePostal" | "ville">> = {}
+  ): Promise<string> {
+    const [fiche] = await db
+      .insert(proprietaire)
+      .values({
+        organisationId,
+        prenom: "Bernard",
+        nom: "Martin",
+        adresse: "3 place du Bailleur",
+        codePostal: "19100",
+        ville: "Brive",
+        telephone: "0555000000",
+        ...valeurs
+      })
+      .returning();
+    return fiche!.id;
+  }
 
   // Assemble uniquement SCI/immeuble/appartement (partie commune à tous
   // les dossiers de test), pour permettre à un même appartement de porter
@@ -375,7 +398,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     const bien = await bienService.create(userId, {
       type: "maison",
       proprietaireType: "personne_physique",
-      nomProprietaire: "Bernard Martin",
+      proprietaireId: await creerProprietaire(),
       adresse: "5 chemin de la Maison",
       codePostal: "19100",
       ville: "Brive"
@@ -426,14 +449,14 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     // Balise "Nom de la SCI" (nom figé côté fichier Word) porte désormais
     // le nom du bailleur en nom propre.
     expect(texte).toContain("Bernard Martin");
+    // De même pour l'adresse et le téléphone : ceux de la fiche propriétaire.
+    const enTete = texte.slice(0, texte.indexOf("5 chemin de la Maison"));
+    expect(enTete).toContain("3 place du Bailleur");
+    expect(enTete).toContain("0555000000");
     // Durée légale automatique (3 ans, aucun choix humain) : date de fin =
     // dernier jour inclus de 36 mois depuis le 2026-07-01 = 2029-06-30
     // (décision 8), comme le régime SCI familiale.
     expect(texte).toMatch(/Date de fin de bail\s*:\s*30\/06\/2029/);
-    // Les 4 balises de siège social SCI (Adresse/CP/Ville/Tel) restent
-    // vides pour un bailleur en nom propre, jamais bloquantes ni une
-    // valeur devinée — la génération réussissant déjà le prouve (une
-    // balise non résolue empêcherait docxtemplater de produire un buffer).
   });
 
   it("bloque si aucune valeur IRL n'existe en base", async () => {
@@ -1839,7 +1862,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       const bien = await bienService.create(userId, {
         type: "maison",
         proprietaireType: "personne_physique",
-        nomProprietaire: "Bernard Martin",
+        proprietaireId: await creerProprietaire(),
         adresse: "5 chemin de la Maison",
         codePostal: "19100",
         ville: "Brive"
@@ -2059,7 +2082,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       const bien = await bienService.create(userId, {
         type: "maison",
         proprietaireType: "personne_physique",
-        nomProprietaire: "Bernard Martin",
+        proprietaireId: await creerProprietaire(),
         adresse: "5 chemin de la Maison",
         codePostal: "19100",
         ville: "Brive"
@@ -2166,18 +2189,17 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       aucuneBaliseNonResolue(texte);
     });
 
-    async function creerBailNomPropre(): Promise<{ bailId: string; organisationId: string }> {
+    async function creerBailNomPropre(adresse?: Parameters<typeof creerProprietaire>[0]): Promise<string> {
       await db.insert(indicesIrl).values({ annee: 9997, trimestre: 2, valeur: "148.37" });
       const bien = await bienService.create(userId, {
         type: "maison",
         proprietaireType: "personne_physique",
-        nomProprietaire: "Bernard Martin",
+        proprietaireId: await creerProprietaire(adresse),
         adresse: "5 chemin de la Maison",
         codePostal: "19100",
         ville: "Brive"
       });
       await db.update(bienTable).set({ anneeConstruction: 1998 }).where(eq(bienTable.id, bien.id));
-      const [bienRow] = await db.select({ organisationId: bienTable.organisationId }).from(bienTable).where(eq(bienTable.id, bien.id));
       const appartement = await appartementsService.create({
         bienId: bien.id,
         numero: "unique",
@@ -2210,29 +2232,37 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
         jourEcheance: 5
       });
       await bailLocatairesService.create({ bailId: bail.id, locataireId: locataire.id, role: "titulaire" });
-      return { bailId: bail.id, organisationId: bienRow!.organisationId };
+      return bail.id;
     }
 
-    it("bailleur en nom propre : « {nom}, {adresse du bailleur particulier} », sans « La SCI » ni gérant", async () => {
-      const { bailId, organisationId } = await creerBailNomPropre();
+    it("bailleur en nom propre : « {nom}, {adresse de sa fiche} », sans « La SCI » ni gérant", async () => {
+      const bailId = await creerBailNomPropre();
+      // Adresse de l'organisation : plus jamais lue (décision 29).
       await db
         .update(organisations)
-        .set({ adresse: "3 place du Bailleur", codePostal: "19100", ville: "Brive" })
+        .set({ adresse: "99 rue de l'Organisation", codePostal: "33000", ville: "Bordeaux" })
         .where(eq(organisations.id, organisationId));
 
       const texte = await generer(bailId);
+      expect(texte).not.toContain("99 rue de l'Organisation");
       expect(articleRgpd(texte)).toBe(`Bernard Martin, 3 place du Bailleur, 19100 Brive${SUITE_TEXTE_RGPD}`);
       expect(texte).not.toContain("La SCI");
       expect(texte).not.toContain("représentée par");
       aucuneBaliseNonResolue(texte);
     });
 
-    it("bailleur en nom propre sans adresse : marque « [À COMPLÉTER : adresse du bailleur] », jamais un blanc", async () => {
-      const { bailId } = await creerBailNomPropre();
+    it("bailleur en nom propre sans adresse : génération refusée, champs manquants listés", async () => {
+      const bailId = await creerBailNomPropre({ adresse: null, codePostal: null, ville: " " });
 
-      const texte = await generer(bailId);
-      expect(articleRgpd(texte)).toBe(`Bernard Martin, [À COMPLÉTER : adresse du bailleur]${SUITE_TEXTE_RGPD}`);
-      aucuneBaliseNonResolue(texte);
+      const erreur = await generer(bailId).then(
+        () => null,
+        (e: unknown) => e
+      );
+      expect(erreur).toBeInstanceOf(BadRequestException);
+      expect((erreur as BadRequestException).getResponse()).toEqual({
+        message: "Génération impossible : champs obligatoires manquants",
+        champsManquants: ["Adresse du propriétaire", "Code postal du propriétaire", "Ville du propriétaire"]
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-import { centimesVersMontant, formaterDateCourteFr, montantEnCentimes } from "core";
+import { centimesVersMontant, formaterDateCourteFr, montantEnCentimes, nomCompletProprietaire } from "core";
 import { MESSAGE_CONFIRMATION_ARCHIVAGE_PHOTO, messageRepliArchivage } from "../documents/archivage-document";
 import type { EvenementCalendrier } from "../calendrier/api";
 import type { Candidat } from "../candidats/api";
@@ -8,6 +8,7 @@ import type { DocumentMetier } from "../documents/api";
 import type { Paiement, PaiementType, Remboursement, Versement } from "../finances/api";
 import type { Bail, Garant, Locataire } from "../locataires/api";
 import { libelleBien, type Appartement, type Bien, type Equipement, type EquipementType } from "../patrimoine/api";
+import type { Proprietaire } from "../proprietaires/api";
 import type { Sci } from "../scis/api";
 import { SINISTRE_STATUT_LABELS, SINISTRE_TYPE_LABELS, type Sinistre } from "../sinistres/api";
 
@@ -28,9 +29,10 @@ export interface TexteConfirmation {
 // (bail, paiement, versement, remboursement, document, garant, règle…).
 export const PHRASE_ARCHIVAGE_IRREVERSIBLE = "L'archivage ne peut pas être annulé depuis l'application.";
 
-// Les 9 fiches désarchivables (commit 10 des petites suites, décisions de
-// Jimmy du 2026-11-29) : SCI, bien, appartement, équipement, candidat,
-// sinistre, événement, locataire, contact.
+// Les 10 fiches désarchivables (commit 10 des petites suites, décisions de
+// Jimmy du 2026-11-29 ; propriétaire ajouté avec C6) : SCI, propriétaire,
+// bien, appartement, équipement, candidat, sinistre, événement, locataire,
+// contact.
 export const PHRASE_ARCHIVAGE_REVERSIBLE = "L'archivage pourra être annulé depuis la fiche archivée (« Désarchiver »).";
 
 export function texteArchivageLocataire(locataire: Pick<Locataire, "prenom" | "nom">): TexteConfirmation {
@@ -270,6 +272,18 @@ export function texteArchivageSci(sci: Pick<Sci, "nom">): TexteConfirmation {
   };
 }
 
+// Propriétaire en nom propre (C6, décision 26) : refusé tant qu'un bien non
+// archivé lui est rattaché (409 affiché dans la modale).
+export function texteArchivageProprietaire(proprietaire: Pick<Proprietaire, "prenom" | "nom">): TexteConfirmation {
+  return {
+    titre: "Archiver le propriétaire ?",
+    explication: `${nomCompletProprietaire(proprietaire)} sera masqué du patrimoine (visible avec « Afficher les archivés ») et ne sera plus proposé à la création d'un bien. Il ne peut être archivé qu'une fois tous ses biens archivés. ${PHRASE_ARCHIVAGE_REVERSIBLE}`,
+    libelleConfirmer: "Archiver le propriétaire",
+    libelleEnCours: "Archivage…",
+    messageRepli: "Impossible d'archiver ce propriétaire."
+  };
+}
+
 // Bien : masqué des listes, seulement sans appartement non archivé ni bail
 // actif ou en préavis (décision 5, sinon 409 affiché dans la modale).
 // Aucune cascade (BienService.archive() n'écrit
@@ -500,14 +514,27 @@ export function texteDesarchivageSci(sci: Pick<Sci, "nom">): TexteConfirmation {
   );
 }
 
+export function texteDesarchivageProprietaire(proprietaire: Pick<Proprietaire, "prenom" | "nom">): TexteConfirmation {
+  return texteDesarchivage(
+    "Désarchiver le propriétaire ?",
+    `${nomCompletProprietaire(proprietaire)} réapparaîtra dans le patrimoine et sera de nouveau proposé à la création d'un bien. Ses biens archivés restent archivés : désarchivez-les un par un.`,
+    "Désarchiver le propriétaire",
+    "Impossible de désarchiver ce propriétaire."
+  );
+}
+
 export function texteDesarchivageBien(bien: Pick<Bien, "nom" | "adresse" | "proprietaireType">): TexteConfirmation {
   const fiscalite =
     bien.proprietaireType === "personne_physique"
       ? "Il sera de nouveau proposé dans l'écran Fiscalité (déclaration 2044)."
       : "Dans l'écran Fiscalité, il reçoit de nouveau une part des dépenses communes de la SCI, y compris pour les années passées, recalculées à chaque affichage : une déclaration déjà faite peut ne plus correspondre à l'écran.";
+  const parent =
+    bien.proprietaireType === "personne_physique"
+      ? "Si son propriétaire est archivé, désarchivez-le d'abord."
+      : "Si sa SCI est archivée, désarchivez-la d'abord.";
   return texteDesarchivage(
     "Désarchiver le bien ?",
-    `${libelleBien(bien)} réapparaîtra dans la liste, au statut « actif ». ${fiscalite} Si sa SCI est archivée, désarchivez-la d'abord. Ses appartements archivés restent archivés : désarchivez-les un par un.`,
+    `${libelleBien(bien)} réapparaîtra dans la liste, au statut « actif ». ${fiscalite} ${parent} Ses appartements archivés restent archivés : désarchivez-les un par un.`,
     "Désarchiver le bien",
     "Impossible de désarchiver ce bien."
   );

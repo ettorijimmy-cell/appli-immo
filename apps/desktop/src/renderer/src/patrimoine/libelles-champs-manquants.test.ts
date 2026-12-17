@@ -9,6 +9,16 @@ describe("resoudreAffichageChampManquant", () => {
     });
   });
 
+  it.each(["Adresse du propriétaire", "Code postal du propriétaire", "Ville du propriétaire"])(
+    "bailleur en nom propre : « %s » vers la fiche du propriétaire",
+    (champ) => {
+      expect(resoudreAffichageChampManquant(champ)).toEqual({
+        libelle: champ,
+        lieu: "Fiche du propriétaire (Patrimoine), bouton « Modifier »"
+      });
+    }
+  );
+
   it("reformule le champ SCI familiale selon le libellé validé", () => {
     expect(resoudreAffichageChampManquant("SCI familiale ou non (détermine la durée légale du bail)")).toEqual({
       libelle: "SCI : SCI familiale à renseigner",

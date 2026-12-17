@@ -38,11 +38,13 @@ const CLASSES_DPE: AppartementClasseDpe[] = ["A", "B", "C", "D", "E", "F", "G"];
 export function BienDetailView({
   bienId,
   onBack,
-  onSelectAppartement
+  onSelectAppartement,
+  onSelectProprietaire
 }: {
   bienId: string;
   onBack: () => void;
   onSelectAppartement: (appartementId: string) => void;
+  onSelectProprietaire: (proprietaireId: string) => void;
 }): React.JSX.Element {
   const [bien, setBien] = useState<Bien | null>(null);
   const [appartements, setAppartements] = useState<Appartement[]>([]);
@@ -131,6 +133,20 @@ export function BienDetailView({
               <dt className="text-slate-500">Type</dt>
               <dd>{BIEN_TYPE_LABELS[bien.type]}</dd>
             </div>
+            {bien.proprietaireId && (
+              <div className="flex justify-between border-b border-slate-100 py-1">
+                <dt className="text-slate-500">Propriétaire</dt>
+                <dd>
+                  <button
+                    type="button"
+                    onClick={() => onSelectProprietaire(bien.proprietaireId!)}
+                    className="text-indigo-700 hover:underline"
+                  >
+                    {bien.nomProprietaire}
+                  </button>
+                </dd>
+              </div>
+            )}
             <div className="flex justify-between border-b border-slate-100 py-1">
               <dt className="text-slate-500">Statut</dt>
               <dd>{bien.statut}</dd>

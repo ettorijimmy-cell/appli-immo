@@ -10,6 +10,7 @@ import {
   locataires,
   organisations,
   paiements,
+  proprietaire,
   utilisateurs,
   type Database
 } from "db";
@@ -215,7 +216,8 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     expect(buffer.subarray(0, 2).toString("ascii")).toBe("PK");
 
     const texte = texteDuDocx(buffer);
-    expect(texte).toContain("SCI Quittance Docx Test");
+    // Nom et siège de la SCI (décision 29).
+    expect(texte).toContain("SCI Quittance Docx Test 1 rue de Test, 75001 Paris");
     expect(texte).toContain("Ilan Devos");
     expect(texte).toContain("Immeuble Quittance Docx Test");
     expect(texte).toContain("700.00");
@@ -253,6 +255,63 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     expect(texte).toContain("100.00");
     expect(texte).toContain("800.00");
     expect(texte).toContain("janvier 2026");
+  });
+
+  it("bien en nom propre : nom et adresse de la fiche propriétaire ; sans adresse, le nom seul, jamais un blocage", async () => {
+    const [fiche] = await db
+      .insert(proprietaire)
+      .values({
+        organisationId,
+        prenom: "Jean",
+        nom: "Exemple",
+        adresse: "3 place du Bailleur",
+        codePostal: "19200",
+        ville: "Ussel"
+      })
+      .returning();
+    const maison = await bienService.create(userId, {
+      type: "maison",
+      proprietaireType: "personne_physique",
+      proprietaireId: fiche!.id,
+      adresse: "4 chemin de la Maison",
+      codePostal: "19100",
+      ville: "Brive"
+    });
+    const logement = await appartementsService.create({
+      bienId: maison.id,
+      numero: "unique",
+      type: "T3",
+      nombrePiecesPrincipales: 3,
+      modeChauffage: "individuel",
+      modeEauChaude: "individuel",
+      loyerReference: "800.00"
+    });
+    appartementId = logement.id;
+    const { bailId } = await creerBailAvecTitulaire();
+    const [echeance] = await db.select().from(paiements).where(eq(paiements.bailId, bailId)).limit(1);
+    await versementsService.ajouter({
+      paiementId: echeance!.id,
+      montant: "800.00",
+      mode: "virement",
+      dateVersement: "2026-01-05"
+    });
+    const generer = async () =>
+      texteDuDocx(
+        await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+          quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeance!.id)
+        )
+      );
+
+    expect(await generer()).toContain("Bailleur : Jean Exemple 3 place du Bailleur, 19200 Ussel");
+
+    await db
+      .update(proprietaire)
+      .set({ adresse: null, codePostal: null, ville: null })
+      .where(eq(proprietaire.id, fiche!.id));
+    const sansAdresse = await generer();
+    expect(sansAdresse).toContain("Bailleur : Jean Exemple");
+    expect(sansAdresse).not.toContain("place du Bailleur");
+    expect(sansAdresse).not.toMatch(/[{}]|undefined|À COMPLÉTER/);
   });
 
   // Vrai préavis (commit 3b) : le mois de fin d'un bail en préavis est

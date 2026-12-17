@@ -1,5 +1,16 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { appartements, baux, bien, bienImmeubleDetail, mettreAJourAvecAudit, organisationSci, scis, type Database } from "db";
+import { nomCompletProprietaire, type AdressePostale } from "core";
+import {
+  appartements,
+  baux,
+  bien,
+  bienImmeubleDetail,
+  mettreAJourAvecAudit,
+  organisationSci,
+  proprietaire,
+  scis,
+  type Database
+} from "db";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { messageAppartementsNonArchives, messageBauxActifsBien } from "../common/refus-archivage-parent";
 import { RequestContextService } from "../common/request-context";
@@ -8,10 +19,26 @@ import { UsersService } from "../users/users.service";
 import type { CreateBienDto } from "./dto/create-bien.dto";
 import type { UpdateBienDto } from "./dto/update-bien.dto";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
-import { desarchiverFiche, exigerArchiveePourDesarchiver, exigerParentNonArchive, messageSciArchivee, tracerDesarchivage } from "../common/desarchivage";
+import {
+  desarchiverFiche,
+  exigerArchiveePourDesarchiver,
+  exigerParentNonArchive,
+  messageProprietaireArchive,
+  messageSciArchivee,
+  tracerDesarchivage
+} from "../common/desarchivage";
 
 type BienRow = typeof bien.$inferSelect;
 type BienImmeubleDetailRow = typeof bienImmeubleDetail.$inferSelect;
+type ProprietaireRow = typeof proprietaire.$inferSelect;
+
+// Bailleur d'un bien tel qu'imprimé sur les documents : siège de la SCI ou
+// adresse de la fiche propriétaire.
+export interface Bailleur {
+  nom: string;
+  adresse: AdressePostale;
+  telephone: string | null;
+}
 
 @Injectable()
 export class BienService {
@@ -39,8 +66,14 @@ export class BienService {
     if (dto.proprietaireType === "personne_physique" && dto.sciId) {
       throw new BadRequestException("sciId doit être absent lorsque proprietaireType vaut 'personne_physique'.");
     }
-    if (dto.proprietaireType === "personne_physique" && !dto.nomProprietaire) {
-      throw new BadRequestException("nomProprietaire est requis lorsque proprietaireType vaut 'personne_physique'.");
+    if (dto.proprietaireType === "sci" && dto.proprietaireId) {
+      throw new BadRequestException("proprietaireId doit être absent lorsque proprietaireType vaut 'sci'.");
+    }
+    if (dto.proprietaireType === "personne_physique" && !dto.proprietaireId && !dto.nomProprietaire?.trim()) {
+      throw new BadRequestException("proprietaireId est requis lorsque proprietaireType vaut 'personne_physique'.");
+    }
+    if (dto.proprietaireId && dto.nomProprietaire) {
+      throw new BadRequestException("proprietaireId et nomProprietaire ne peuvent pas être fournis ensemble.");
     }
     if (dto.type === "immeuble" && !dto.nom) {
       throw new BadRequestException("nom est requis pour un bien de type 'immeuble'.");
@@ -101,6 +134,11 @@ export class BienService {
         }
       }
 
+      const ficheProprietaire =
+        dto.proprietaireType === "personne_physique"
+          ? await this.resoudreProprietairePourCreation(tx, user.organisationId, dto)
+          : null;
+
       const [nouveauBien] = await tx
         .insert(bien)
         .values({
@@ -111,7 +149,10 @@ export class BienService {
           // que ScisService.create -> creerRattachementProprietaire).
           organisationId: user.organisationId,
           sciId: dto.proprietaireType === "sci" ? (dto.sciId ?? null) : null,
-          nomProprietaire: dto.proprietaireType === "personne_physique" ? (dto.nomProprietaire ?? null) : null,
+          proprietaireId: ficheProprietaire?.id ?? null,
+          // Repli pendant la transition (décision 26), exigé par
+          // bien_sci_id_coherent.
+          nomProprietaire: ficheProprietaire ? nomCompletProprietaire(ficheProprietaire) : null,
           adresse: dto.adresse,
           codePostal: dto.codePostal,
           ville: dto.ville,
@@ -145,8 +186,56 @@ export class BienService {
         detail = detailRow ?? null;
       }
 
-      return this.versDto(nouveauBien, detail);
+      return this.versDto(nouveauBien, detail, ficheProprietaire);
     });
+  }
+
+  // Fiche du propriétaire d'un bien en nom propre à créer, relue en FOR KEY
+  // SHARE : incompatible avec le FOR UPDATE de ProprietairesService.archive,
+  // même principe que la SCI ci-dessus.
+  // - proprietaireId : fiche de l'organisation (404 sinon), non archivée ;
+  // - nomProprietaire (anciennes versions du desktop, à retirer avec la
+  //   colonne) : fiche active de même nom dans l'organisation, sinon créée
+  //   sans adresse — même règle que la reprise de la migration 0085.
+  private async resoudreProprietairePourCreation(
+    tx: Pick<Database, "select" | "insert">,
+    organisationId: string,
+    dto: CreateBienDto
+  ): Promise<ProprietaireRow> {
+    if (dto.proprietaireId) {
+      const [fiche] = await tx
+        .select()
+        .from(proprietaire)
+        .where(and(eq(proprietaire.id, dto.proprietaireId), eq(proprietaire.organisationId, organisationId)))
+        .limit(1)
+        .for("key share");
+      if (!fiche) {
+        throw new NotFoundException("Propriétaire introuvable");
+      }
+      if (fiche.archivedAt) {
+        throw new ConflictException(
+          "Ce propriétaire est archivé : aucun bien ne peut lui être rattaché tant qu'il n'est pas désarchivé."
+        );
+      }
+      return fiche;
+    }
+
+    const nom = dto.nomProprietaire!.trim();
+    const actives = await tx
+      .select()
+      .from(proprietaire)
+      .where(and(eq(proprietaire.organisationId, organisationId), isNull(proprietaire.archivedAt)))
+      .orderBy(proprietaire.createdAt)
+      .for("key share");
+    const existante = actives.find((fiche) => nomCompletProprietaire(fiche) === nom);
+    if (existante) {
+      return existante;
+    }
+    const [creee] = await tx.insert(proprietaire).values({ organisationId, nom }).returning();
+    if (!creee) {
+      throw new Error("Échec de la création du propriétaire");
+    }
+    return creee;
   }
 
   // organisationId est une colonne directe de bien (voir create() ci-dessus)
@@ -157,18 +246,14 @@ export class BienService {
       ...(sciId ? [eq(bien.sciId, sciId)] : []),
       ...(organisationId ? [eq(bien.organisationId, organisationId)] : [])
     ];
-    const rows =
-      conditions.length > 0
-        ? await this.db
-            .select({ bien, detail: bienImmeubleDetail })
-            .from(bien)
-            .leftJoin(bienImmeubleDetail, eq(bienImmeubleDetail.bienId, bien.id))
-            .where(and(...conditions))
-        : await this.db
-            .select({ bien, detail: bienImmeubleDetail })
-            .from(bien)
-            .leftJoin(bienImmeubleDetail, eq(bienImmeubleDetail.bienId, bien.id));
-    return rows.map((row) => this.versDto(row.bien, row.detail));
+    // and() sans condition : undefined, aucun filtre (hors contexte HTTP).
+    const rows = await this.db
+      .select({ bien, detail: bienImmeubleDetail, proprietaire })
+      .from(bien)
+      .leftJoin(bienImmeubleDetail, eq(bienImmeubleDetail.bienId, bien.id))
+      .leftJoin(proprietaire, eq(proprietaire.id, bien.proprietaireId))
+      .where(and(...conditions));
+    return rows.map((row) => this.versDto(row.bien, row.detail, row.proprietaire));
   }
 
   // Contrôle d'appartenance (Sous-commit 5a, chantier scoping
@@ -178,14 +263,15 @@ export class BienService {
   // resoudreBienAvecAppartenance() (Priorité 3a, 2026-09-19), partagée avec
   // update()/archive() ci-dessous.
   async findById(id: string) {
-    const { bienRow, detailRow } = await this.resoudreBienAvecAppartenance(id);
-    return this.versDto(bienRow, detailRow);
+    const { bienRow, detailRow, proprietaireRow } = await this.resoudreBienAvecAppartenance(id);
+    return this.versDto(bienRow, detailRow, proprietaireRow);
   }
 
   /**
    * Résout le nom du bailleur à afficher sur un document généré (bail,
    * quittance — Module Tâches, Étape 4, docs/backlog.md) : sci.nom pour un
-   * bien en SCI, bien.nomProprietaire pour un bien en nom propre. Service
+   * bien en SCI, nom de la fiche propriétaire pour un bien en nom propre
+   * (repli : bien.nomProprietaire). Service
    * partagé entre bail-document-docx et le générateur de quittance — aucun
    * des deux ne doit résoudre cette logique lui-même (corrige le bug
    * découvert dans bail-document-docx.service.ts, qui échouait
@@ -207,32 +293,64 @@ export class BienService {
    * vide affichée telle quelle.
    */
   async resoudreNomBailleur(bienId: string): Promise<string | null> {
-    const [bienRow] = await this.db
+    return (await this.resoudreBailleur(bienId))?.nom ?? null;
+  }
+
+  // Même résolution, avec l'adresse et le téléphone (C6, décision 29).
+  async resoudreBailleur(bienId: string): Promise<Bailleur | null> {
+    const [ligne] = await this.db
       .select({
         proprietaireType: bien.proprietaireType,
         sciId: bien.sciId,
         nomProprietaire: bien.nomProprietaire,
-        organisationId: bien.organisationId
+        organisationId: bien.organisationId,
+        fiche: proprietaire
       })
       .from(bien)
+      // Même défense que pour la SCI : jamais une fiche d'une autre
+      // organisation.
+      .leftJoin(
+        proprietaire,
+        and(eq(proprietaire.id, bien.proprietaireId), eq(proprietaire.organisationId, bien.organisationId))
+      )
       .where(eq(bien.id, bienId))
       .limit(1);
-    if (!bienRow) {
+    if (!ligne) {
       return null;
     }
-    if (bienRow.proprietaireType === "personne_physique") {
-      return bienRow.nomProprietaire;
+    if (ligne.proprietaireType === "personne_physique") {
+      const { fiche } = ligne;
+      const nom = fiche ? nomCompletProprietaire(fiche) : ligne.nomProprietaire;
+      return nom
+        ? {
+            nom,
+            adresse: { adresse: fiche?.adresse ?? null, codePostal: fiche?.codePostal ?? null, ville: fiche?.ville ?? null },
+            telephone: fiche?.telephone ?? null
+          }
+        : null;
     }
-    if (!bienRow.sciId) {
+    if (!ligne.sciId) {
       return null;
     }
     const [sci] = await this.db
-      .select({ nom: scis.nom })
+      .select({
+        nom: scis.nom,
+        adresse: scis.adresse,
+        codePostal: scis.codePostal,
+        ville: scis.ville,
+        telephone: scis.telephone
+      })
       .from(scis)
       .innerJoin(organisationSci, eq(organisationSci.sciId, scis.id))
-      .where(and(eq(scis.id, bienRow.sciId), eq(organisationSci.organisationId, bienRow.organisationId)))
+      .where(and(eq(scis.id, ligne.sciId), eq(organisationSci.organisationId, ligne.organisationId)))
       .limit(1);
-    return sci?.nom ?? null;
+    return sci
+      ? {
+          nom: sci.nom,
+          adresse: { adresse: sci.adresse, codePostal: sci.codePostal, ville: sci.ville },
+          telephone: sci.telephone
+        }
+      : null;
   }
 
   // Reproduit ComptesBancairesSciService.verifierAppartenanceSci (privée,
@@ -258,7 +376,8 @@ export class BienService {
   async update(id: string, dto: UpdateBienDto) {
     // Contrôle d'appartenance AVANT toute lecture/écriture (Priorité 3a,
     // Catégorie C, chantier scoping multi-organisation, 2026-09-19).
-    exigerNonArchiveePourModifier((await this.resoudreBienAvecAppartenance(id)).bienRow);
+    const { bienRow, proprietaireRow } = await this.resoudreBienAvecAppartenance(id);
+    exigerNonArchiveePourModifier(bienRow);
 
     const { typeHabitat, regimeJuridique, syndic, nbLots, chargesCoproAnnuelles, ...bienChamps } = dto;
 
@@ -313,7 +432,7 @@ export class BienService {
       detail = (detailMisAJour as BienImmeubleDetailRow | undefined) ?? null;
     }
 
-    return this.versDto(bienMisAJour as BienRow, detail);
+    return this.versDto(bienMisAJour as BienRow, detail, proprietaireRow);
   }
 
   // Désarchivage (commit 10 des petites suites, décisions de Jimmy du
@@ -322,22 +441,24 @@ export class BienService {
   // conditionnel ; jamais de cascade ; trace dans journal_audit. Voir
   // common/desarchivage.ts.
   async desarchiver(id: string) {
-    const { bienRow, detailRow } = await this.resoudreBienAvecAppartenance(id);
+    const { bienRow, detailRow, proprietaireRow } = await this.resoudreBienAvecAppartenance(id);
     exigerArchiveePourDesarchiver(bienRow);
     const utilisateurId = this.requestContext.getUtilisateurId();
     const bienDesarchive = await this.db.transaction(async (tx) => {
       await exigerParentNonArchive(tx, scis, bienRow.sciId, messageSciArchivee);
+      await exigerParentNonArchive(tx, proprietaire, bienRow.proprietaireId, messageProprietaireArchive);
       const ligne = await desarchiverFiche(tx, bien, id, { statut: "actif" }, utilisateurId, "Bien introuvable");
       await tracerDesarchivage(tx, "bien", id, utilisateurId, bienRow, "actif");
       return ligne;
     });
-    return this.versDto(bienDesarchive as BienRow, detailRow);
+    return this.versDto(bienDesarchive as BienRow, detailRow, proprietaireRow);
   }
 
   async archive(id: string) {
     // Contrôle d'appartenance AVANT toute écriture (Priorité 3a, Catégorie C,
     // chantier scoping multi-organisation, 2026-09-19).
-    exigerNonArchiveePourArchiver((await this.resoudreBienAvecAppartenance(id)).bienRow);
+    const { bienRow, proprietaireRow } = await this.resoudreBienAvecAppartenance(id);
+    exigerNonArchiveePourArchiver(bienRow);
 
     // Jamais un bien qui a encore un bail actif ou en préavis, ou des
     // appartements non archivés (petites suites, décision 5 du 2026-11-22).
@@ -379,28 +500,31 @@ export class BienService {
       .from(bienImmeubleDetail)
       .where(eq(bienImmeubleDetail.bienId, id))
       .limit(1);
-    return this.versDto(bienArchive as BienRow, detail ?? null);
+    return this.versDto(bienArchive as BienRow, detail ?? null, proprietaireRow);
   }
 
   // Contrôle d'appartenance partagé (Sous-commit 5a pour findById(), étendu
   // en Priorité 3a/Catégorie C à update()/archive() — 2026-09-19) : même
   // message que "n'existe pas", aucune différence observable. Skip si
   // organisationId absent (hors contexte HTTP).
-  private async resoudreBienAvecAppartenance(id: string): Promise<{ bienRow: BienRow; detailRow: BienImmeubleDetailRow | null }> {
+  private async resoudreBienAvecAppartenance(
+    id: string
+  ): Promise<{ bienRow: BienRow; detailRow: BienImmeubleDetailRow | null; proprietaireRow: ProprietaireRow | null }> {
     const [row] = await this.db
-      .select({ bien, detail: bienImmeubleDetail })
+      .select({ bien, detail: bienImmeubleDetail, proprietaire })
       .from(bien)
       .leftJoin(bienImmeubleDetail, eq(bienImmeubleDetail.bienId, bien.id))
+      .leftJoin(proprietaire, eq(proprietaire.id, bien.proprietaireId))
       .where(eq(bien.id, id))
       .limit(1);
     const organisationId = this.requestContext.getOrganisationId();
     if (!row || (organisationId && row.bien.organisationId !== organisationId)) {
       throw new NotFoundException("Bien introuvable");
     }
-    return { bienRow: row.bien, detailRow: row.detail };
+    return { bienRow: row.bien, detailRow: row.detail, proprietaireRow: row.proprietaire };
   }
 
-  private versDto(bienRow: BienRow, detail: BienImmeubleDetailRow | null) {
+  private versDto(bienRow: BienRow, detail: BienImmeubleDetailRow | null, fiche: ProprietaireRow | null) {
     return {
       id: bienRow.id,
       createdAt: bienRow.createdAt,
@@ -411,7 +535,9 @@ export class BienService {
       type: bienRow.type,
       proprietaireType: bienRow.proprietaireType,
       sciId: bienRow.sciId,
-      nomProprietaire: bienRow.nomProprietaire,
+      proprietaireId: bienRow.proprietaireId,
+      // Nom actuel de la fiche ; la colonne n'est qu'un repli.
+      nomProprietaire: fiche ? nomCompletProprietaire(fiche) : bienRow.nomProprietaire,
       organisationId: bienRow.organisationId,
       adresse: bienRow.adresse,
       codePostal: bienRow.codePostal,

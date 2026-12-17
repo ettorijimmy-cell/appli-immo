@@ -13,15 +13,16 @@ import { EtatsDesLieuxController } from "../etats-des-lieux/etats-des-lieux.cont
 import { EvenementsCalendrierController } from "../evenements-calendrier/evenements-calendrier.controller";
 import { LocatairesController } from "../locataires/locataires.controller";
 import { PaiementsController } from "../paiements/paiements.controller";
+import { ProprietairesController } from "../proprietaires/proprietaires.controller";
 import { RemboursementsController } from "../remboursements/remboursements.controller";
 import { ScisController } from "../scis/scis.controller";
 import { SinistresController } from "../sinistres/sinistres.controller";
 import { VersementsController } from "../versements/versements.controller";
 
 // Commit 10 des petites suites (décisions de Jimmy du 2026-11-29) : les 9
-// fiches désarchivables ont une route POST :id/desarchiver ; bail,
-// paiement, versement, remboursement, document, état des lieux et préavis
-// n'en ont AUCUNE (aucun désarchivage, décisions du 2026-11-22).
+// fiches désarchivables (10 avec le propriétaire, C6) ont une route POST
+// :id/desarchiver ; bail, paiement, versement, remboursement, document,
+// état des lieux et préavis n'en ont AUCUNE (aucun désarchivage, décisions du 2026-11-22).
 
 type Controleur = abstract new (...args: never[]) => object;
 
@@ -40,6 +41,7 @@ function routes(controleur: Controleur): { chemin: string; methode: RequestMetho
 const DESARCHIVABLES: [string, Controleur][] = [
   ["SCI", ScisController],
   ["bien", BienController],
+  ["propriétaire", ProprietairesController],
   ["appartement", AppartementsController],
   ["équipement", EquipementsController],
   ["candidat", CandidatsController],

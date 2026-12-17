@@ -7,6 +7,7 @@ import {
   createDbClient,
   DEFAULT_DEV_DATABASE_URL,
   organisations,
+  proprietaire,
   utilisateurs,
   type Database
 } from "db";
@@ -45,12 +46,14 @@ describe("Migration 0079 — bail_preavis (intégration Postgres réelle)", () =
       })
       .returning();
     utilisateurId = utilisateur!.id;
+    const [fiche] = await db.insert(proprietaire).values({ organisationId, nom: "Propriétaire Migration" }).returning();
     const [bienLigne] = await db
       .insert(bien)
       .values({
         organisationId,
         type: "maison",
         proprietaireType: "personne_physique",
+        proprietaireId: fiche!.id,
         nomProprietaire: "Propriétaire Migration",
         adresse: "1 rue de Test",
         codePostal: "75001",

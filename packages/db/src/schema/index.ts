@@ -3,6 +3,7 @@ export * from "./scis";
 export * from "./comptes-bancaires-sci";
 export * from "./organisation-sci";
 export * from "./immeubles";
+export * from "./proprietaire";
 export * from "./bien";
 export * from "./bien-immeuble-detail";
 export * from "./appartements";

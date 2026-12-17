@@ -7,6 +7,7 @@ import { getAppartement, getBien } from "../patrimoine/api";
 import { BienDetailView } from "../patrimoine/BienDetailView";
 import { SciDetailView } from "../patrimoine/SciDetailView";
 import { ScisListView } from "../patrimoine/ScisListView";
+import { ProprietaireDetailView } from "../proprietaires/ProprietaireDetailView";
 
 // Hiérarchie SCI -> Bien -> Appartement parcourue depuis ce seul écran
 // (état local, pas de routes séparées) — voir docs/app-spec.md §3bis et le
@@ -17,6 +18,7 @@ import { ScisListView } from "../patrimoine/ScisListView";
 type View =
   | { level: "scis" }
   | { level: "sci"; sciId: string }
+  | { level: "proprietaire"; proprietaireId: string }
   | { level: "bien"; sciId: string | null; bienId: string }
   | {
       level: "appartement";
@@ -115,6 +117,17 @@ export function PatrimoinePage(): React.JSX.Element {
       <ScisListView
         onSelect={(sciId) => setView({ level: "sci", sciId })}
         onSelectBien={(bienId) => setView({ level: "bien", sciId: null, bienId })}
+        onSelectProprietaire={(proprietaireId) => setView({ level: "proprietaire", proprietaireId })}
+      />
+    );
+  }
+
+  if (view.level === "proprietaire") {
+    return (
+      <ProprietaireDetailView
+        proprietaireId={view.proprietaireId}
+        onBack={() => setView({ level: "scis" })}
+        onSelectBien={(bienId) => setView({ level: "bien", sciId: null, bienId })}
       />
     );
   }
@@ -134,6 +147,7 @@ export function PatrimoinePage(): React.JSX.Element {
       <BienDetailView
         bienId={view.bienId}
         onBack={() => (view.sciId ? setView({ level: "sci", sciId: view.sciId }) : setView({ level: "scis" }))}
+        onSelectProprietaire={(proprietaireId) => setView({ level: "proprietaire", proprietaireId })}
         onSelectAppartement={(appartementId) =>
           setView({
             level: "appartement",
