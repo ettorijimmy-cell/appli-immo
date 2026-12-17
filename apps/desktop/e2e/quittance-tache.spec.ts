@@ -4,6 +4,7 @@ import {
   creerEcheanceLoyer,
   creerLogement,
   creerVersement,
+  dateFr,
   erreurHttpAttendue,
   jourDuMois,
   lire
@@ -46,6 +47,7 @@ test("quittance d'une échéance saisie à la main : la tâche affiche la liste 
     .filter({ hasText: "Quittance mensuelle" })
     .filter({ hasText: `n°${logement.numeroAppartement}` });
   await expect(carte).toHaveCount(1);
+  await expect(carte).toContainText(`échéance ${dateFr(dateEcheance)}`);
   await carte.getByRole("button", { name: "Générer la quittance" }).click();
   await expect(carte.getByRole("alert")).toHaveText(
     "Génération impossible : champs obligatoires manquants : " +

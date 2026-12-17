@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { listDocuments, type DocumentEtatDesLieuxPieceType, type DocumentMetier } from "../documents/api";
 import { ApiError } from "../lib/authenticated-fetch";
+import { dateOuTiret } from "../lib/dates-affichees";
 import type { Bail } from "../locataires/api";
 import { listEquipements, type Appartement } from "../patrimoine/api";
 import {
@@ -812,13 +813,13 @@ function EnTeteEtatDesLieux({
           <div className="space-y-1">
             <p className="text-sm font-medium text-slate-700">Date d'entrée</p>
             <p className={`rounded-md border px-3 py-2 text-sm ${classeChamp(false)}`}>
-              {etatDesLieux.dateEntree ?? "—"} (posée par la signature d'entrée)
+              {dateOuTiret(etatDesLieux.dateEntree)} (posée par la signature d'entrée)
             </p>
           </div>
           <div className="space-y-1">
             <p className="text-sm font-medium text-slate-700">Date de sortie</p>
             <p className={`rounded-md border px-3 py-2 text-sm ${classeChamp(false)}`}>
-              {etatDesLieux.dateSortie ?? "—"} (posée par la signature de sortie)
+              {dateOuTiret(etatDesLieux.dateSortie)} (posée par la signature de sortie)
             </p>
           </div>
           <div className="space-y-1">
@@ -858,11 +859,11 @@ function EnTeteEtatDesLieux({
         <dl className="mt-2 grid grid-cols-3 gap-x-8 text-sm">
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Date d'entrée</dt>
-            <dd>{etatDesLieux.dateEntree ?? "—"}</dd>
+            <dd>{dateOuTiret(etatDesLieux.dateEntree)}</dd>
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Date de sortie</dt>
-            <dd>{etatDesLieux.dateSortie ?? "—"}</dd>
+            <dd>{dateOuTiret(etatDesLieux.dateSortie)}</dd>
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Nouvelle adresse</dt>

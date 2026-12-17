@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { useEffect, useState } from "react";
 import { creerCacheLibellesTaches, resoudreLibelleTache } from "../taches/libelle-tache";
 import { listTaches, type Tache } from "../taches/api";
@@ -60,7 +61,9 @@ export function TachesSyntheseView(): React.JSX.Element {
           {apercu.map((tache) => (
             <li key={tache.id} className="flex items-center justify-between gap-2 text-sm text-slate-600">
               <span className="truncate">{tache.libelle}</span>
-              {tache.dateEcheance && <span className="shrink-0 text-xs text-slate-400">{tache.dateEcheance}</span>}
+              {tache.dateEcheance && (
+                <span className="shrink-0 text-xs text-slate-400">{formaterDateCourteFr(tache.dateEcheance)}</span>
+              )}
             </li>
           ))}
         </ul>

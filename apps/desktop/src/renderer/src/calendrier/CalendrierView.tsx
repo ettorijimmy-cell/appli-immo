@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { listCandidats, type Candidat } from "../candidats/api";
 import { libelleCandidat } from "../candidats/CandidatsView";
@@ -56,7 +57,7 @@ const FORMULAIRE_VIDE: FormulaireEvenement = {
 };
 
 function libelleSinistre(sinistre: Sinistre): string {
-  return `${SINISTRE_TYPE_LABELS[sinistre.type]} — déclaré le ${sinistre.dateDeclaration}`;
+  return `${SINISTRE_TYPE_LABELS[sinistre.type]} — déclaré le ${formaterDateCourteFr(sinistre.dateDeclaration)}`;
 }
 
 // Convertit un ISO (stocké/renvoyé par le backend) vers le format attendu

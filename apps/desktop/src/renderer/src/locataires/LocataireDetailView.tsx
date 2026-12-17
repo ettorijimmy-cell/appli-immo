@@ -1,4 +1,4 @@
-import { libelleStatutBail } from "core";
+import { formaterDateCourteFr, libelleStatutBail } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CollapsibleSection } from "../components/CollapsibleSection";
 import { ArchiveBadge, MentionFicheArchivee } from "../components/ArchiveFilter";
@@ -8,6 +8,7 @@ import { DocumentsForEntite } from "../documents/DocumentsForEntite";
 import { useBreadcrumbSegments } from "../layout/breadcrumb-context";
 import { ApiError } from "../lib/authenticated-fetch";
 import { aujourdHuiParis } from "../lib/date-paris";
+import { dateOuTiret } from "../lib/dates-affichees";
 import { texteArchivageLocataire, texteDesarchivageLocataire, texteRetraitGarant } from "../lib/textes-confirmation";
 import { valeurOuNull } from "../lib/valeur-ou-null";
 import { getAppartement, type Appartement } from "../patrimoine/api";
@@ -201,7 +202,7 @@ export function LocataireDetailView({
                 </div>
                 <div className="flex justify-between border-b border-slate-100 py-1">
                   <dt className="text-slate-500">Date de naissance</dt>
-                  <dd>{locataire.dateNaissance ?? "—"}</dd>
+                  <dd>{dateOuTiret(locataire.dateNaissance)}</dd>
                 </div>
                 <div className="flex justify-between border-b border-slate-100 py-1">
                   <dt className="text-slate-500">Lieu de naissance</dt>
@@ -316,11 +317,11 @@ function BailDetail({
         </div>
         <div className="flex justify-between border-b border-slate-100 py-1">
           <dt className="text-slate-500">Début</dt>
-          <dd>{bail.dateDebut}</dd>
+          <dd>{formaterDateCourteFr(bail.dateDebut)}</dd>
         </div>
         <div className="flex justify-between border-b border-slate-100 py-1">
           <dt className="text-slate-500">Fin</dt>
-          <dd>{bail.dateFin ?? "—"}</dd>
+          <dd>{dateOuTiret(bail.dateFin)}</dd>
         </div>
       </dl>
 

@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { libelleBien, listAppartements, listBiens, type Appartement, type Bien } from "../patrimoine/api";
@@ -165,7 +166,7 @@ export function DepensesListView(): React.JSX.Element {
               className="flex items-center justify-between rounded-lg border border-slate-200 p-4 text-sm"
             >
               <span>
-                {depense.dateDepense} — {depense.montant} € — {depense.libelle}
+                {formaterDateCourteFr(depense.dateDepense)} — {depense.montant} € — {depense.libelle}
               </span>
               <div className="flex items-center gap-3">
                 <span className="text-slate-500">

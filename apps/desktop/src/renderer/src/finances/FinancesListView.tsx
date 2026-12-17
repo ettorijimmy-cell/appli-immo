@@ -1,4 +1,4 @@
-import { calculerMontantRecuTotal } from "core";
+import { calculerMontantRecuTotal, formaterDateCourteFr } from "core";
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
@@ -183,7 +183,11 @@ export function FinancesListView({
           {groupes.map(([titre, lignes]) => (
             <div key={titre}>
               {groupement !== "aucun" && (
-                <h2 className="mb-2 text-sm font-semibold text-slate-700">{titre}</h2>
+                // Groupé par échéance, le titre est la date AAAA-MM-JJ : gardée
+                // telle quelle comme clé, les groupes sont triés dessus.
+                <h2 className="mb-2 text-sm font-semibold text-slate-700">
+                  {groupement === "echeance" ? formaterDateCourteFr(titre) : titre}
+                </h2>
               )}
               <table className="w-full text-left text-sm">
                 <thead>
@@ -206,7 +210,7 @@ export function FinancesListView({
                       <tr
                         className={`border-b border-slate-100 ${paiement.archivedAt !== null ? "opacity-60" : ""}`}
                       >
-                        <td className="py-2">{paiement.dateEcheance}</td>
+                        <td className="py-2">{formaterDateCourteFr(paiement.dateEcheance)}</td>
                         <td className="py-2">
                           {paiement.contexte.sciNom ? `${paiement.contexte.sciNom} / ` : ""}
                           {paiement.contexte.bienNom} / n°
@@ -495,7 +499,7 @@ function VersementsPanel({
           <tbody>
             {versementsActifs.map((versement) => (
               <tr key={versement.id} className="border-b border-slate-100">
-                <td className="py-1">{versement.dateVersement}</td>
+                <td className="py-1">{formaterDateCourteFr(versement.dateVersement)}</td>
                 <td className="py-1">{versement.montant} €</td>
                 <td className="py-1">{versement.mode}</td>
                 <td className="py-1 text-right">
@@ -511,7 +515,7 @@ function VersementsPanel({
             ))}
             {versementsArchives.map((versement) => (
               <tr key={versement.id} className="border-b border-slate-100 opacity-50">
-                <td className="py-1">{versement.dateVersement}</td>
+                <td className="py-1">{formaterDateCourteFr(versement.dateVersement)}</td>
                 <td className="py-1">{versement.montant} €</td>
                 <td className="py-1">{versement.mode}</td>
                 <td className="py-1 text-right text-xs text-slate-400">Annulé</td>

@@ -224,7 +224,7 @@ export function ligneDePaiement(page: Page, numeroAppartement: string, dateEchea
   return page
     .getByRole("row")
     .filter({ hasText: `n°${numeroAppartement}` })
-    .filter({ has: page.getByRole("cell", { name: dateEcheance, exact: true }) });
+    .filter({ has: page.getByRole("cell", { name: dateFr(dateEcheance), exact: true }) });
 }
 
 // Ligne d'un versement dans le panneau « Versements » d'un paiement

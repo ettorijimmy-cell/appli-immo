@@ -399,6 +399,15 @@ les trois parcours ci-dessus).
     La carte de la tâche affiche la liste renvoyée par le backend, pour
     « Générer la quittance » et pour « Envoyer ». Couvert par l'e2e
     (`quittance-tache.spec.ts`) ; envoi par e-mail testé en intégration.
+  - **Dates du desktop au format JJ/MM/AAAA : fait** (2026-12-17, commit
+    « dates affichées au format français dans le desktop »). Tâches,
+    tableau de bord, alertes, finances (paiements, versements, import CSV),
+    dépenses, charges, documents, sinistres, calendrier, fiche locataire,
+    bail, équipements, état des lieux. Les messages d'alerte gardent leurs
+    dates AAAA-MM-JJ en base et sont convertis à l'affichage
+    (`lib/dates-affichees.ts`, `messageAlerteAffiche`). Reste à l'ancien
+    format : le libellé enregistré d'une dépense répartie (« réparti entre
+    les lots le 2026-… »), écrit par le backend.
   - **Quittance impossible pour une échéance saisie à la main (ouvert,
     question à Jimmy).** « Nouveau paiement » ne demande qu'un montant :
     `paiements.loyer_hors_charges` et `charges` restent vides, la quittance

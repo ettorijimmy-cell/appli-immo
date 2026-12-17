@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../lib/authenticated-fetch";
 import { messageErreurAvecChampsManquants } from "../lib/message-erreur-api";
@@ -232,7 +233,9 @@ function TacheItem({
           {TYPE_LABELS[tache.type]}
         </span>
         {libelle}
-        {tache.dateEcheance && <span className="ml-2 text-xs text-slate-400">échéance {tache.dateEcheance}</span>}
+        {tache.dateEcheance && (
+          <span className="ml-2 text-xs text-slate-400">échéance {formaterDateCourteFr(tache.dateEcheance)}</span>
+        )}
       </div>
 
       {tache.type === "revision_loyer" && tache.statut === "a_faire" && metadataRevision ? (

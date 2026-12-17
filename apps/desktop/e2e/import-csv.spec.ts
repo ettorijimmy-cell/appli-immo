@@ -82,7 +82,7 @@ function sectionDepenses(page: Page) {
 // Carte d'une ligne du relevé dans une section : son texte « date — montant
 // € — libellé », tel qu'affiché.
 function carteLigne(section: ReturnType<typeof sectionRevenus>, date: string, montant: string, libelle: string) {
-  return section.locator("div.rounded-lg").filter({ hasText: `${date} — ${montant} € — ${libelle}` });
+  return section.locator("div.rounded-lg").filter({ hasText: `${dateFr(date)} — ${montant} € — ${libelle}` });
 }
 
 test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans correspondance, débit ; confirmation ; réimport sans nouvel effet", async ({
@@ -169,13 +169,13 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
   // (pas l'échéance d'entrée, de même montant mais à deux mois), l'échéance
   // B pour son solde de 413,56 (montant dû affiché : le total).
   await expect(candidatA).toHaveCount(1);
-  await expect(candidatA).toContainText(`913.56 € dû le ${echeanceA.dateEcheance} — critères : montant, date`);
+  await expect(candidatA).toContainText(`913.56 € dû le ${dateFr(echeanceA.dateEcheance)} — critères : montant, date`);
   await expect(candidatA).not.toContainText("solde restant");
   await expect(candidatB).toHaveCount(1);
   // Échéance partielle : le solde restant est affiché à côté du montant dû
   // (fix 4.2 du 2026-12-03).
   await expect(candidatB).toContainText(
-    `913.56 € dû le ${echeanceB.dateEcheance} (solde restant 413.56 €) — critères : montant, date`
+    `913.56 € dû le ${dateFr(echeanceB.dateEcheance)} (solde restant 413.56 €) — critères : montant, date`
   );
   expect(await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`)).toEqual([]);
   expect((await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceB.id}`)).map((v) => v.montant)).toEqual(["500.00"]);

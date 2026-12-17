@@ -238,7 +238,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
               <div key={ligne.id} className="rounded-lg border border-slate-200 p-4">
                 <div className="flex items-center justify-between text-sm">
                   <span>
-                    {ligne.date} — {ligne.montant} € — {ligne.libelle}
+                    {formaterDateCourteFr(ligne.date)} — {ligne.montant} € — {ligne.libelle}
                   </span>
                   {confirmee && <span className="font-medium text-green-700">Rapproché</span>}
                 </div>
@@ -268,7 +268,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                         >
                           <span>
                             {contextesParPaiement.get(paiement.id) ?? "…"} — {paiement.montant} € dû le{" "}
-                            {paiement.dateEcheance}
+                            {formaterDateCourteFr(paiement.dateEcheance)}
                             {/* Échéance partielle (fix 4.2, 2026-12-03) : solde restant
                                 à côté du montant dû. Un candidat n'est proposé que si
                                 son solde restant est égal au montant de la ligne
@@ -328,7 +328,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
               <div key={ligne.id} className="rounded-lg border border-slate-200 p-4">
                 <div className="flex items-center justify-between text-sm">
                   <span>
-                    {ligne.date} — {ligne.montant} € — {ligne.libelle}
+                    {formaterDateCourteFr(ligne.date)} — {ligne.montant} € — {ligne.libelle}
                   </span>
                   {confirmee && <span className="font-medium text-green-700">Créée</span>}
                 </div>

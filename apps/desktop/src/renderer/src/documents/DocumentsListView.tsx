@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
+import { dateOuTiret } from "../lib/dates-affichees";
 import { texteArchivageDocument } from "../lib/textes-confirmation";
 import { archiveDocument, listDocuments, type DocumentCategorie, type DocumentMetier, type DocumentStatut } from "./api";
 import { DocumentApercuModal } from "./DocumentApercuModal";
@@ -166,7 +167,7 @@ export function DocumentsListView(): React.JSX.Element {
                     {STATUT_LABELS[document.statut]}
                   </span>
                 </td>
-                <td className="py-2">{document.dateExpiration ?? "—"}</td>
+                <td className="py-2">{dateOuTiret(document.dateExpiration)}</td>
                 <td className="py-2 text-right">
                   {document.statut !== "archive" && (
                     <button

@@ -34,6 +34,7 @@ import {
   sectionRemboursementsVisible
 } from "../lib/remboursements-visibles";
 import { aujourdHuiParis } from "../lib/date-paris";
+import { dateOuTiret } from "../lib/dates-affichees";
 import { messageErreurApi } from "../lib/message-erreur-api";
 import { texteResiliationBail, texteResultatResiliation, texteRetraitGarant } from "../lib/textes-confirmation";
 import { dateMaxResiliation } from "../lib/textes-preavis";
@@ -796,15 +797,15 @@ function BailActuelDetail({
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Début</dt>
-            <dd>{bail.dateDebut}</dd>
+            <dd>{formaterDateCourteFr(bail.dateDebut)}</dd>
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Fin</dt>
-            <dd>{bail.dateFin ?? "—"}</dd>
+            <dd>{dateOuTiret(bail.dateFin)}</dd>
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Signature</dt>
-            <dd>{bail.dateSignature ?? "—"}</dd>
+            <dd>{dateOuTiret(bail.dateSignature)}</dd>
           </div>
           <div className="flex justify-between border-b border-slate-100 py-1">
             <dt className="text-slate-500">Assurance loyers impayés</dt>
@@ -1403,7 +1404,7 @@ function DepotGarantieSection({
         <ul className="text-sm text-slate-600">
           {remboursementsActifs.map((r) => (
             <li key={r.id}>
-              {r.dateRemboursement} — <LigneRemboursement remboursement={r} />
+              {formaterDateCourteFr(r.dateRemboursement)} — <LigneRemboursement remboursement={r} />
             </li>
           ))}
         </ul>
@@ -1439,7 +1440,7 @@ function DepotGarantieSection({
       ) : montantEnCentimes(montantRecu) === 0 ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Dépôt non encore encaissé : aucun versement n'a été enregistré sur cette échéance. Enregistrez le
-          versement du dépôt de garantie (échéance du {paiementDepot.dateEcheance}) depuis Finances avant de
+          versement du dépôt de garantie (échéance du {formaterDateCourteFr(paiementDepot.dateEcheance)}) depuis Finances avant de
           pouvoir le rembourser.
         </p>
       ) : (
@@ -1572,7 +1573,7 @@ function ListeRemboursements({
                 className={`flex items-center justify-between border-b border-slate-100 py-1 ${archive ? ARCHIVED_ROW_CLASSNAME : ""}`}
               >
                 <span>
-                  {r.dateRemboursement} — {r.type === "trop_percu" ? "Trop-perçu" : "Dépôt de garantie"}
+                  {formaterDateCourteFr(r.dateRemboursement)} — {r.type === "trop_percu" ? "Trop-perçu" : "Dépôt de garantie"}
                   {r.commentaire ? ` (${r.commentaire})` : ""}
                   {motif && <span className="text-amber-800"> — Retenue : {motif}</span>}
                   {r.pieceJustificativeNomFichier && (
@@ -2386,8 +2387,8 @@ export function HistoriqueBauxTab({ appartement }: { appartement: Appartement })
                     className={`border-b border-slate-100 ${bail.statut === "archive" ? ARCHIVED_ROW_CLASSNAME : ""}`}
                   >
                     <td className="py-2">{bail.typeBail}</td>
-                    <td className="py-2">{bail.dateDebut}</td>
-                    <td className="py-2">{bail.dateFin ?? "—"}</td>
+                    <td className="py-2">{formaterDateCourteFr(bail.dateDebut)}</td>
+                    <td className="py-2">{dateOuTiret(bail.dateFin)}</td>
                     <td className="py-2">{bail.loyerMensuel ? `${bail.loyerMensuel} €` : "—"}</td>
                     <td className="py-2">
                       {libelleStatutBail(bail.statut)}

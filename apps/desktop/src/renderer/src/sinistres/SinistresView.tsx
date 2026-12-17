@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { listEvenements, type EvenementCalendrier } from "../calendrier/api";
@@ -523,7 +524,7 @@ export function SinistresView(): React.JSX.Element {
                 </td>
                 <td className="py-2">{SINISTRE_TYPE_LABELS[s.type]}</td>
                 <td className="py-2">{s.bienId ? (libellesBien.get(s.bienId) ?? "—") : "—"}</td>
-                <td className="py-2">{s.dateDeclaration}</td>
+                <td className="py-2">{formaterDateCourteFr(s.dateDeclaration)}</td>
               </tr>
             ))}
           </tbody>

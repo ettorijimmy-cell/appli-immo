@@ -93,7 +93,7 @@ test("bilan calculé, fin après la fin du bail, chevauchement et trou refusés,
   // 20,00 € de charges, 30,00 € en faveur du locataire.
   await fin.fill(finPremierBilan);
   await calculer.click();
-  await expect(page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${dateDebut} → ${finPremierBilan})` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${dateFr(dateDebut)} → ${dateFr(finPremierBilan)})` })).toBeVisible();
   await expect(valeurBilan(page, "Provisions perçues")).toHaveText("50.00 €");
   await expect(valeurBilan(page, "Charges réelles récupérables")).toHaveText("20.00 €");
   await expect(valeurBilan(page, "Solde")).toHaveText("30.00 €");
@@ -123,7 +123,7 @@ test("bilan calculé, fin après la fin du bail, chevauchement et trou refusés,
   await debut.fill(plusJours(finPremierBilan, 1));
   await calculer.click();
   await expect(
-    page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${plusJours(finPremierBilan, 1)} → ${dateFin})` })
+    page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${dateFr(plusJours(finPremierBilan, 1))} → ${dateFr(dateFin)})` })
   ).toBeVisible();
   await expect(valeurBilan(page, "Solde")).toHaveText("0.00 €");
   await expect(valeurBilan(page, "Sens")).toHaveText("À l'équilibre");
@@ -216,7 +216,7 @@ test("immeuble collectif avec provision conservée : régularisation provisoire,
   await section.getByRole("link", { name: "Ouvrir l'écran Charges" }).click();
   await expect(page.getByLabel("Bail", { exact: true })).toHaveValue(bail.id);
   await page.getByRole("button", { name: "Calculer le bilan maintenant" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${dateDebut} → ${dateFin})` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: `Bilan le plus récent (${dateFr(dateDebut)} → ${dateFr(dateFin)})` })).toBeVisible();
   await expect(valeurBilan(page, "Provisions perçues")).toHaveText("50.00 €");
   await expect(valeurBilan(page, "Charges réelles récupérables")).toHaveText("0.00 €");
   await expect(valeurBilan(page, "Solde")).toHaveText("50.00 €");

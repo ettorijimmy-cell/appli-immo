@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { messageAlerteAffiche } from "../lib/dates-affichees";
 import { ignorerAlerte, listAlertes, traiterAlerte, type Alerte, type AlerteType } from "./api";
 
 const LABELS: Record<AlerteType, string> = {
@@ -72,7 +73,7 @@ export function AlertesListView(): React.JSX.Element {
                 <span className="mr-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
                   {LABELS[alerte.type]}
                 </span>
-                {alerte.message}
+                {messageAlerteAffiche(alerte.message)}
               </div>
               <div className="flex gap-3">
                 <button

@@ -1,4 +1,4 @@
-import { libelleStatutBail } from "core";
+import { formaterDateCourteFr, libelleStatutBail } from "core";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { chargerContexteBail, creerCachesContexteBail } from "../finances/contexte-bail";
@@ -207,7 +207,8 @@ export function ChargesView(): React.JSX.Element {
           ) : bilanRecent ? (
             <div className="space-y-2">
               <h2 className="text-sm font-semibold text-slate-700">
-                Bilan le plus récent ({bilanRecent.periodeDebut} → {bilanRecent.periodeFin})
+                Bilan le plus récent ({formaterDateCourteFr(bilanRecent.periodeDebut)} →{" "}
+                {formaterDateCourteFr(bilanRecent.periodeFin)})
               </h2>
               <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                 <div>
@@ -309,7 +310,7 @@ export function ChargesView(): React.JSX.Element {
                     {historique.slice(1).map((bilan) => (
                       <tr key={bilan.id} className="border-t border-slate-100">
                         <td className="pr-4 py-1">
-                          {bilan.periodeDebut} → {bilan.periodeFin}
+                          {formaterDateCourteFr(bilan.periodeDebut)} → {formaterDateCourteFr(bilan.periodeFin)}
                         </td>
                         <td className="pr-4 py-1">{bilan.provisionsRecues} €</td>
                         <td className="pr-4 py-1">{bilan.chargesReelles} €</td>

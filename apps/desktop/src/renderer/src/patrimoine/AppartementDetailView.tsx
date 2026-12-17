@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { estTypeResidentiel } from "core";
+import { dateOuTiret } from "../lib/dates-affichees";
 import {
   archiveEquipement,
   createEquipement,
@@ -370,7 +371,7 @@ export function AppartementDetailView({
                           {equipement.type}
                           {equipement.archivedAt !== null && <ArchiveBadge />}
                         </td>
-                        <td className="py-2">{equipement.dateDernierEntretien ?? "—"}</td>
+                        <td className="py-2">{dateOuTiret(equipement.dateDernierEntretien)}</td>
                         <td className="py-2">{equipement.intervalleEntretienMois ?? "—"}</td>
                         <td className="py-2 text-right">
                           {equipement.archivedAt === null ? (

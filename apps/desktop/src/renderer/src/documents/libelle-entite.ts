@@ -1,3 +1,4 @@
+import { formaterDateCourteFr } from "core";
 import { getCandidat } from "../candidats/api";
 import { libelleCandidat } from "../candidats/CandidatsView";
 import { getEtatDesLieuxById } from "../etats-des-lieux/api";
@@ -82,7 +83,7 @@ export async function resoudreLibelleEntite(
         }
         case "sinistre": {
           const sinistre = await getSinistre(entiteId);
-          return `Sinistre ${SINISTRE_TYPE_LABELS[sinistre.type]} du ${sinistre.dateDeclaration}`;
+          return `Sinistre ${SINISTRE_TYPE_LABELS[sinistre.type]} du ${formaterDateCourteFr(sinistre.dateDeclaration)}`;
         }
       }
     } catch {
