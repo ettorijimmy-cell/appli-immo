@@ -19,6 +19,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver } from "../common/fiche-archivee";
+import { exigerRembourseBailCouvert } from "../common/plafond-rembourse-bail";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import type { CreateVersementDto } from "./dto/create-versement.dto";
@@ -196,8 +197,7 @@ export class VersementsService {
       // reçu. Calculé sous le verrou du bail, que prend aussi la création
       // d'un remboursement (qui relit son plafond sous ce verrou) : les deux
       // se sérialisent. Le refus annule la transaction, donc l'annulation
-      // ci-dessus. Les remboursements sans échéance (saisis au niveau du
-      // bail) ne sont pas concernés : ils n'ont pas de plafond (backlog).
+      // ci-dessus. Le total du bail est contrôlé juste après (décision 16).
       const versementsRestants = await tx
         .select()
         .from(versements)
@@ -215,6 +215,12 @@ export class VersementsService {
         throw new ConflictException(
           `Impossible d'annuler ce versement : ${centimesVersMontant(centimesRembourses)} € ont déjà été remboursés sur cette échéance, il n'en resterait que ${centimesVersMontant(centimesRecus)} € reçus. Archivez d'abord le remboursement.`
         );
+      }
+      // Même règle au niveau du bail (décision 16 du 2026-12-17) : les
+      // remboursements sans échéance liée, ou liés à une autre échéance,
+      // comptent aussi.
+      if (echeanceLue) {
+        await exigerRembourseBailCouvert(tx, echeanceLue.bailId, "Impossible d'annuler ce versement");
       }
 
       // Montant de l'échéance relu sous le verrou. Échéance archivée : le

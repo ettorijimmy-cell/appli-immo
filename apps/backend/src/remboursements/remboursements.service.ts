@@ -143,11 +143,11 @@ export class RemboursementsService {
       // Contrôle anticipé (avant l'écriture de la pièce jointe), refait sous
       // le verrou du bail au moment de l'insertion (plus bas).
       await this.verifierPlafondRemboursement(this.db, dto.paiementId, dto.montantRembourse);
-    } else {
-      // Sans échéance liée (décision 3 du 2026-12-14) : plafond au niveau
-      // du bail. Contrôle anticipé, refait sous le verrou du bail.
-      await this.verifierPlafondRemboursementBail(this.db, dto.bailId, dto.montantRembourse);
     }
+    // Plafond au niveau du bail, avec ou sans échéance liée (décision 3 du
+    // 2026-12-14, étendue aux remboursements liés par la décision 16 du
+    // 2026-12-17). Contrôle anticipé, refait sous le verrou du bail.
+    await this.verifierPlafondRemboursementBail(this.db, dto.bailId, dto.montantRembourse);
 
     // Motif de retenue + pièce jointe (docs/backlog.md, motif de retenue
     // dépôt de garantie) : requis ensemble uniquement pour une retenue
@@ -214,12 +214,11 @@ export class RemboursementsService {
         // dépassaient ensemble le montant reçu. Sérialisées par le verrou,
         // la seconde voit le remboursement de la première.
         await this.verifierPlafondRemboursement(tx, dto.paiementId, dto.montantRembourse);
-      } else {
-        // Même raison que ci-dessus : deux remboursements sans échéance
-        // créés en même temps sur le même bail sont sérialisés par le
-        // verrou ; le second voit le premier.
-        await this.verifierPlafondRemboursementBail(tx, dto.bailId, dto.montantRembourse);
       }
+      // Même raison que ci-dessus, au niveau du bail : deux remboursements
+      // créés en même temps sur le même bail sont sérialisés par le verrou ;
+      // le second voit le premier.
+      await this.verifierPlafondRemboursementBail(tx, dto.bailId, dto.montantRembourse);
       await this.verifierRetenueProvision(tx, dto);
 
       const [remboursement] = await tx
@@ -278,13 +277,14 @@ export class RemboursementsService {
     }
   }
 
-  // Plafond d'un remboursement saisi sans échéance liée (décision 3 de
-  // Jimmy, 2026-12-14, défaut D3 de l'audit) : total reçu sur le bail
+  // Plafond d'un remboursement au niveau du bail (décision 3 de Jimmy,
+  // 2026-12-14, défaut D3 de l'audit ; étendu par la décision 16 du
+  // 2026-12-17 aux remboursements liés à une échéance, contrôlés en plus
+  // sur leur échéance ci-dessus) : total reçu sur le bail
   // (versements actifs de toutes ses échéances, dépôt de garantie compris)
   // moins le total déjà remboursé sur le bail (remboursements actifs, avec
   // ou sans échéance liée). Rejet strict (409), comme le plafond par
-  // échéance. La restitution du dépôt depuis le desktop porte toujours son
-  // échéance : elle garde le plafond par échéance ci-dessus.
+  // échéance.
   private async verifierPlafondRemboursementBail(
     executeur: Pick<Database, "select">,
     bailId: string,

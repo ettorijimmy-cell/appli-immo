@@ -25,6 +25,7 @@ import {
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
+import { exigerRembourseBailCouvert } from "../common/plafond-rembourse-bail";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import type { CreatePaiementDto } from "./dto/create-paiement.dto";
@@ -230,6 +231,12 @@ export class PaiementsService {
           version: sql`${versements.version} + 1`
         })
         .where(and(eq(versements.paiementId, id), isNull(versements.archivedAt)));
+
+      // Total du bail après la cascade (décision 16 du 2026-12-17) : les
+      // versements archivés ci-dessus ne comptent plus ; les remboursements
+      // sans échéance liée, ou liés à une autre échéance, ne doivent pas
+      // dépasser ce qui reste reçu. Refus → la transaction est annulée.
+      await exigerRembourseBailCouvert(tx, lu.bailId, "Impossible d'archiver cette échéance");
 
       return this.versDto(paiement as PaiementRow);
     });

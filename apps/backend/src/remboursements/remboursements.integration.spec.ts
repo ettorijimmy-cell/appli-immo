@@ -753,6 +753,46 @@ describe("Remboursements — validations D3/D4 (intégration Postgres réelle)",
       const second = await sansEcheance("1000.00");
       expect(second.montantRembourse).toBe("1000.00");
     });
+
+    // Décision 16 du 2026-12-17 : un remboursement lié à une échéance est
+    // contrôlé sur son échéance ET sur le total du bail.
+    it("remboursement lié : dans le plafond de son échéance mais au-delà du total du bail → 409, rien écrit", async () => {
+      const loyer = await paiementsService.create({ bailId, type: "loyer", montant: "500.00", dateEcheance: "2026-06-05" });
+      await versementsService.ajouter({ paiementId: loyer.id, montant: "100.00", mode: "virement", dateVersement: "2026-06-05" });
+      // Reçu sur le bail : 1000 (dépôt) + 100 (loyer) ; 1050 déjà remboursés sans échéance.
+      await sansEcheance("1050.00");
+
+      const appel = remboursementsService.create({
+        bailId,
+        paiementId: loyer.id,
+        type: "trop_percu",
+        montantOrigine: "60.00",
+        montantRembourse: "60.00",
+        dateRemboursement: "2026-07-02",
+        mode: "virement"
+      });
+      await expect(appel).rejects.toThrow(ConflictException);
+      // Milliers séparés par une espace insécable (formaterMontantChiffres).
+      await expect(appel).rejects.toThrow("(reçu : 1 100,00 € ; déjà remboursé : 1 050,00 €)");
+      expect(await remboursementsDuBail()).toHaveLength(1);
+    });
+
+    it("remboursement lié : accepté s'il respecte son échéance et le total du bail", async () => {
+      const loyer = await paiementsService.create({ bailId, type: "loyer", montant: "500.00", dateEcheance: "2026-06-05" });
+      await versementsService.ajouter({ paiementId: loyer.id, montant: "100.00", mode: "virement", dateVersement: "2026-06-05" });
+      await sansEcheance("1000.00");
+
+      const lie = await remboursementsService.create({
+        bailId,
+        paiementId: loyer.id,
+        type: "trop_percu",
+        montantOrigine: "100.00",
+        montantRembourse: "100.00",
+        dateRemboursement: "2026-07-02",
+        mode: "virement"
+      });
+      expect(lie.paiementId).toBe(loyer.id);
+    });
   });
 
   // Petites suites, compléments de la décision 3 (2026-11-22) : un

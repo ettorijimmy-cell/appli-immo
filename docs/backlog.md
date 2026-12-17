@@ -2095,9 +2095,14 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
 - Contraintes CHECK sur les montants (chantier séparé, décision 3).
   Préalable : deux dépenses à 0 € en base de dev (aucune route ne permet de
   modifier une dépense) ; comptage à refaire en production.
-- Remboursement saisi au niveau du bail sans `paiementId` : aucun plafond
-  (ni « ≤ montant d'origine », ni « ≤ reçu ») ; c'est aussi le seul chemin
-  pour rembourser le trop-perçu d'une échéance archivée à la main.
+- **Corrigé** (`6509332`, décision 3 du 2026-12-14 ; étendu par la
+  décision 16 du 2026-12-17, commit « plafond remboursé ≤ reçu au niveau
+  du bail partout (décision 16) ») : plafond « total remboursé du bail ≤
+  total reçu du bail », sous le verrou du bail, à la création de tout
+  remboursement (lié ou non à une échéance), à l'annulation d'un versement
+  et à l'archivage d'une échéance (409 qui nomme les remboursements à
+  archiver d'abord). Reste : pas de plafond « ≤ montant d'origine » sans
+  `paiementId`.
 - Loyer + provisions pouvant dépasser `decimal(10,2)` alors que chaque
   champ est sous son plafond (théorique).
 
@@ -2129,7 +2134,8 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   trop-perçu a été remboursé ; archiver un remboursement réellement versé
   pour lever un refus ferait réapparaître l'échéance comme payée.
 - Messages 409 de `VersementsService.annuler` et `PaiementsService.archive`
-  : « archivez d'abord le remboursement » sans dire où.
+  au niveau de l'échéance : « archivez d'abord le remboursement » sans dire
+  lequel (le refus au niveau du bail, décision 16, les nomme).
 - Retenue de dépôt à 0 € rattachée à une échéance de loyer d'un mois après
   la fin : `resilier()` et le réalignement du préavis archivent cette
   échéance sans regarder ses remboursements (quasi théorique).

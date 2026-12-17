@@ -275,8 +275,44 @@ describe("Annulation d'un versement déjà remboursé (intégration Postgres ré
     expect(annule.archivedAt).not.toBeNull();
   });
 
-  it("un remboursement sans échéance liée (au niveau du bail) ne compte pas", async () => {
-    const { bailId, versementIds } = await creerEcheance("100.00");
+  // Décision 16 du 2026-12-17 : avant, un remboursement sans échéance liée
+  // ne comptait pas ; il compte désormais au niveau du bail.
+  it("un remboursement sans échéance liée (au niveau du bail) compte : 409 qui le nomme, versement intact", async () => {
+    const { bailId, paiementId, versementIds } = await creerEcheance("100.00");
+    await rembourser(bailId, undefined, "60.00");
+    const avantVersement = await ligne(versements, versementIds[0]!);
+    const avantEcheance = await ligne(paiements, paiementId);
+
+    const appel = enA(() => versementsService.annuler(versementIds[0]!));
+    await expect(appel).rejects.toThrow(ConflictException);
+    await expect(appel).rejects.toThrow(
+      "Impossible d'annuler ce versement : 60,00 € ont été remboursés sur ce bail, il n'en resterait que 0,00 € reçus. Archivez d'abord le remboursement de trop-perçu du 01/03/2026 (60,00 €)."
+    );
+    expect(await ligne(versements, versementIds[0]!)).toEqual(avantVersement);
+    expect(await ligne(paiements, paiementId)).toEqual(avantEcheance);
+  });
+
+  it("niveau du bail : remboursement d'une autre échéance qui dépasserait le reçu restant du bail → 409", async () => {
+    const premiere = await creerEcheance("100.00");
+    const seconde = await enA(() =>
+      paiementsService.create({ bailId: premiere.bailId, type: "loyer", montant: "700.00", dateEcheance: "2026-03-05" })
+    );
+    await enA(() =>
+      versementsService.ajouter({ paiementId: seconde.id, montant: "50.00", mode: "virement", dateVersement: "2026-03-05" })
+    );
+    // 50 € liés à la seconde échéance (son plafond est respecté) et 60 € au
+    // niveau du bail : 110 € remboursés pour 150 € reçus.
+    await rembourser(premiere.bailId, seconde.id, "50.00");
+    await rembourser(premiere.bailId, undefined, "60.00");
+
+    // Annuler les 100 € de la première : il ne resterait que 50 € reçus.
+    await expect(enA(() => versementsService.annuler(premiere.versementIds[0]!))).rejects.toThrow(
+      "Impossible d'annuler ce versement : 110,00 € ont été remboursés sur ce bail, il n'en resterait que 50,00 € reçus. Archivez d'abord le remboursement de trop-perçu du 01/03/2026 (60,00 €)."
+    );
+  });
+
+  it("niveau du bail : le reçu restant couvre encore les remboursements → annulation acceptée", async () => {
+    const { bailId, versementIds } = await creerEcheance("100.00", "60.00");
     await rembourser(bailId, undefined, "60.00");
 
     const annule = await enA(() => versementsService.annuler(versementIds[0]!));
@@ -428,7 +464,41 @@ describe("Annulation d'un versement déjà remboursé (intégration Postgres ré
       expect(await versementsActifs(paiementId)).toHaveLength(0);
     });
 
-    it("un remboursement d'une autre échéance ou sans échéance liée ne compte pas", async () => {
+    // Décision 16 du 2026-12-17 : total du bail après la cascade.
+    it("niveau du bail : remboursements sans échéance liée au-delà du reçu restant → 409, échéance et versements intacts", async () => {
+      const premiere = await creerEcheance("100.00");
+      const seconde = await enA(() =>
+        paiementsService.create({ bailId: premiere.bailId, type: "loyer", montant: "700.00", dateEcheance: "2026-03-05" })
+      );
+      await enA(() =>
+        versementsService.ajouter({ paiementId: seconde.id, montant: "30.00", mode: "virement", dateVersement: "2026-03-05" })
+      );
+      await rembourser(premiere.bailId, undefined, "40.00");
+      await enA(() =>
+        remboursementsService.create({
+          bailId: premiere.bailId,
+          type: "trop_percu",
+          montantOrigine: "25.00",
+          montantRembourse: "25.00",
+          dateRemboursement: "2026-04-02",
+          mode: "virement"
+        })
+      );
+      const avant = await ligne(paiements, premiere.paiementId);
+
+      // Après archivage de la première : 30 € reçus pour 65 € remboursés.
+      const erreur = await enA(() => paiementsService.archive(premiere.paiementId)).catch((e: unknown) => e);
+      expect(erreur).toBeInstanceOf(ConflictException);
+      expect((erreur as Error).message).toBe(
+        "Impossible d'archiver cette échéance : 65,00 € ont été remboursés sur ce bail, il n'en resterait que 30,00 € reçus. Archivez d'abord les remboursements de trop-perçu du 02/04/2026 (25,00 €) et de trop-perçu du 01/03/2026 (40,00 €)."
+      );
+      const apres = await ligne(paiements, premiere.paiementId);
+      expect(apres?.archivedAt).toBeNull();
+      expect(apres?.version).toBe(avant?.version);
+      expect(await versementsActifs(premiere.paiementId)).toHaveLength(1);
+    });
+
+    it("un remboursement d'une autre échéance ou sans échéance liée, couvert par le reçu restant du bail → archivage accepté", async () => {
       const premiere = await creerEcheance("100.00");
       const seconde = await enA(() =>
         paiementsService.create({ bailId: premiere.bailId, type: "loyer", montant: "700.00", dateEcheance: "2026-03-05" })

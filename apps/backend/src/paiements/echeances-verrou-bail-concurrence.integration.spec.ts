@@ -355,9 +355,14 @@ describe.skipIf(!SERVEUR_JETABLE)(
         const refus = resultats.filter((r): r is PromiseRejectedResult => r.status === "rejected");
         expect(resultats.filter((r) => r.status === "fulfilled"), `essai ${essai}`).toHaveLength(1);
         expect(refus, `essai ${essai}`).toHaveLength(1);
-        expect((refus[0]!.reason as Error).message, `essai ${essai}`).toBe(
-          "Le total des remboursements ne peut pas dépasser le montant réellement reçu sur ce paiement."
-        );
+        // Décision 16 : le plafond de l'échéance et celui du bail sont tous
+        // deux contrôlés. Selon l'entrelacement (le premier remboursement
+        // validé entre les deux contrôles anticipés du second), le refus
+        // vient de l'un ou de l'autre ; tous deux sont justes.
+        expect([
+          "Le total des remboursements ne peut pas dépasser le montant réellement reçu sur ce paiement.",
+          "Le total des remboursements de ce bail ne peut pas dépasser le total réellement reçu sur le bail (reçu : 100,00 € ; déjà remboursé : 60,00 €)."
+        ], `essai ${essai}`).toContain((refus[0]!.reason as Error).message);
         expect(
           await db.select().from(remboursements).where(eq(remboursements.paiementId, paiementId)),
           `essai ${essai}`
@@ -502,6 +507,64 @@ describe.skipIf(!SERVEUR_JETABLE)(
       );
       const [apres] = await db.select().from(versements).where(eq(versements.id, versement!.id));
       expect(apres?.archivedAt).toBeNull();
+    });
+
+    // Décision 16 du 2026-12-17 : même chose au niveau du bail, avec un
+    // remboursement SANS échéance liée créé pendant le verrou.
+    it("annulation d'un versement pendant la création d'un remboursement sans échéance : attend le verrou, puis 409 du bail", async () => {
+      const { bailId, paiementId } = await creerEcheance();
+      const [versement] = await db.select().from(versements).where(eq(versements.paiementId, paiementId));
+      const { aAttendu, issue } = await sousLeVerrouDuBail(
+        bailId,
+        () => avecContexte(() => moduleRef.get(VersementsService).annuler(versement!.id)),
+        async (tx) => {
+          await tx.insert(remboursements).values({
+            bailId,
+            type: "trop_percu",
+            montantOrigine: "60.00",
+            montantRembourse: "60.00",
+            dateRemboursement: "2026-03-01",
+            mode: "virement"
+          });
+        }
+      );
+      expect(aAttendu).toBe(true);
+      expect(messageDe(issue)).toBe(
+        "Impossible d'annuler ce versement : 60,00 € ont été remboursés sur ce bail, il n'en resterait que 0,00 € reçus. Archivez d'abord le remboursement de trop-perçu du 01/03/2026 (60,00 €)."
+      );
+      const [apres] = await db.select().from(versements).where(eq(versements.id, versement!.id));
+      expect(apres?.archivedAt).toBeNull();
+    });
+
+    // Décision 16, en vrai parallèle : annuler le seul versement (100 €) et
+    // créer en même temps un remboursement sans échéance de 60 €. Quel que
+    // soit l'ordre, un seul des deux réussit : jamais 60 € remboursés pour
+    // 0 € reçus.
+    it("annulation du versement et remboursement sans échéance simultanés : un seul réussit, à chaque essai", async () => {
+      for (let essai = 0; essai < 5; essai++) {
+        const { bailId, paiementId } = await creerEcheance();
+        const [versement] = await db.select().from(versements).where(eq(versements.paiementId, paiementId));
+        const resultats = await Promise.allSettled([
+          avecContexte(() => moduleRef.get(VersementsService).annuler(versement!.id)),
+          avecContexte(() =>
+            moduleRef.get(RemboursementsService).create({
+              bailId,
+              type: "trop_percu",
+              montantOrigine: "60.00",
+              montantRembourse: "60.00",
+              dateRemboursement: "2026-03-01",
+              mode: "virement"
+            })
+          )
+        ]);
+        expect(resultats.filter((r) => r.status === "fulfilled"), `essai ${essai}`).toHaveLength(1);
+        const refus = resultats.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        expect(refus?.reason, `essai ${essai}`).toBeInstanceOf(ConflictException);
+        const [apres] = await db.select().from(versements).where(eq(versements.id, versement!.id));
+        const remboursementsActifs = await db.select().from(remboursements).where(eq(remboursements.bailId, bailId));
+        // Exactement l'un des deux : versement annulé XOR remboursement créé.
+        expect(apres?.archivedAt === null, `essai ${essai}`).toBe(remboursementsActifs.length === 1);
+      }
     });
 
     // Sens inverse (déjà fermé au commit 3b : plafond relu sous verrou) :
