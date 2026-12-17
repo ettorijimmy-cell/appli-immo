@@ -2821,7 +2821,9 @@ describe("Tâches — envoyerNotification (intégration Postgres réelle)", () =
       "Rappel impayé",
       "Bonjour Ilan, votre loyer est en retard.",
       undefined,
-      { type: "locataire", id: locataireId }
+      { type: "locataire", id: locataireId },
+      // Transaction de l'envoi, pour lire la boîte mail (décision 32).
+      expect.anything()
     );
     expect(resultat.statut).toBe("fait");
     expect(resultat.dateCompletion).not.toBeNull();
@@ -2868,7 +2870,8 @@ describe("Tâches — envoyerNotification (intégration Postgres réelle)", () =
       "Relance sinistre",
       "Bonjour Assurup, relance.",
       undefined,
-      { type: "contact", id: contactAssureur.id }
+      { type: "contact", id: contactAssureur.id },
+      expect.anything()
     );
     expect(resultat.statut).toBe("fait");
   });

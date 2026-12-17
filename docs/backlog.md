@@ -326,11 +326,18 @@ les trois parcours ci-dessus).
     les fonctions appelées) : une seule attend un service extérieur,
     `TachesService.envoyerNotification` (SMTP, puis copie de la pièce jointe
     sur S3), voulu pour tenir le verrou de la tâche et protégé par la
-    décision 20. Trois autres attendent des lectures faites par une seconde
-    connexion à la base : `CandidatsService` (conversion en locataire,
-    lecture de l'utilisateur), `TachesJobService` (bilan de régularisation,
-    job annuel et déclenchement manuel). Correction proposée : passer la
-    transaction à ces lectures.
+    décision 20.
+  - **Lectures par une seconde connexion pendant une transaction :
+    corrigées** (décision 32). `TachesService.envoyerNotification`
+    (destinataire, quittance, boîte mail), `TachesJobService` (bilan de
+    régularisation, job annuel et déclenchement manuel) et
+    `CandidatsService` (conversion en locataire) lisent par leur
+    transaction : plus d'attente sans fin si toutes les connexions sont
+    prises. Test avec une seule connexion :
+    `apps/backend/src/taches/lectures-dans-transaction.integration.spec.ts`.
+    Restent écrites par une autre connexion, pendant l'envoi d'un e-mail
+    seulement : la trace d'audit et le journal du message envoyé, qui
+    doivent survivre à l'annulation de la transaction.
   - **Chantier « passage à `postgres` 4 »** (option C, mise à jour de
     dépendance acceptée, entre les deux déploiements). Corrige les deux
     défauts à la source. Points à risque :

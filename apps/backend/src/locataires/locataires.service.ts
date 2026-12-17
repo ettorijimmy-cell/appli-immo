@@ -22,8 +22,8 @@ export class LocatairesService {
   // `executeur` : la transaction de l'appelant quand la création fait partie
   // d'une opération plus large (conversion d'un candidat, défaut X2 de
   // l'audit du 2026-12-14) ; sinon la connexion du service.
-  async create(userId: string, dto: CreateLocataireDto, executeur: Pick<Database, "insert"> = this.db) {
-    const user = await this.usersService.findById(userId);
+  async create(userId: string, dto: CreateLocataireDto, executeur: Pick<Database, "insert" | "select"> = this.db) {
+    const user = await this.usersService.findById(userId, executeur);
     if (!user) {
       throw new NotFoundException("Utilisateur introuvable");
     }

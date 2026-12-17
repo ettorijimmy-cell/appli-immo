@@ -48,17 +48,23 @@ export class QuittanceDocumentDocxService {
       path.join(process.cwd(), "..", "..", "tmp", "Modèle quittance.docx");
   }
 
-  async genererDocumentQuittanceDocx(paiementId: string): Promise<Buffer> {
-    const [paiement] = await this.db.select().from(paiements).where(eq(paiements.id, paiementId)).limit(1);
+  // executeur : la transaction de l'appelant (envoi de la quittance par
+  // e-mail, TachesService), pour toutes les lectures (décision 32). La
+  // trace d'audit reste écrite à part, comme avant.
+  async genererDocumentQuittanceDocx(
+    paiementId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<Buffer> {
+    const [paiement] = await executeur.select().from(paiements).where(eq(paiements.id, paiementId)).limit(1);
     if (!paiement) {
       throw new NotFoundException("Paiement introuvable");
     }
 
-    const [bail] = await this.db.select().from(baux).where(eq(baux.id, paiement.bailId)).limit(1);
+    const [bail] = await executeur.select().from(baux).where(eq(baux.id, paiement.bailId)).limit(1);
     if (!bail) {
       throw new NotFoundException("Bail introuvable");
     }
-    const [appartement] = await this.db
+    const [appartement] = await executeur
       .select()
       .from(appartements)
       .where(eq(appartements.id, bail.appartementId))
@@ -66,7 +72,7 @@ export class QuittanceDocumentDocxService {
     if (!appartement) {
       throw new NotFoundException("Appartement introuvable");
     }
-    const [bienRow] = await this.db.select().from(bien).where(eq(bien.id, appartement.bienId)).limit(1);
+    const [bienRow] = await executeur.select().from(bien).where(eq(bien.id, appartement.bienId)).limit(1);
     if (!bienRow) {
       throw new NotFoundException("Bien introuvable");
     }
@@ -107,17 +113,17 @@ export class QuittanceDocumentDocxService {
 
     // Bailleur : même service partagé que bail-document-docx (corrige le
     // même bug SCI-only à la source, docs/backlog.md, 2026-08-31).
-    const bailleur = await this.bienService.resoudreBailleur(bienRow.id);
+    const bailleur = await this.bienService.resoudreBailleur(bienRow.id, executeur);
     const nomBailleur = bailleur?.nom ?? null;
 
-    const liensLocataires = await this.db
+    const liensLocataires = await executeur
       .select()
       .from(bailLocataires)
       .where(and(eq(bailLocataires.bailId, bail.id), isNull(bailLocataires.archivedAt)));
     const locatairesDuBail = (
       await Promise.all(
         liensLocataires.map(async (lien) => {
-          const [locataire] = await this.db.select().from(locataires).where(eq(locataires.id, lien.locataireId)).limit(1);
+          const [locataire] = await executeur.select().from(locataires).where(eq(locataires.id, lien.locataireId)).limit(1);
           return locataire;
         })
       )
@@ -126,7 +132,7 @@ export class QuittanceDocumentDocxService {
       locatairesDuBail.length > 0 ? formaterListeNoms(locatairesDuBail.map((l) => `${l.prenom} ${l.nom}`)) : null;
 
     const libelleBien = `${bienRow.nom ?? bienRow.adresse} — n°${appartement.numero}`;
-    const dateReglement = await this.resoudreDateReglement(paiement.id);
+    const dateReglement = await this.resoudreDateReglement(paiement.id, executeur);
     const { annee } = decomposerDate(paiement.dateEcheance);
     const periode = `${libelleMoisDepuisDate(paiement.dateEcheance)} ${annee}`;
 
@@ -195,8 +201,8 @@ export class QuittanceDocumentDocxService {
   // loyer précédent locataire") : quand un paiement a été réglé en
   // plusieurs fois, c'est le dernier versement qui fait effectivement
   // passer statut à 'paye'.
-  private async resoudreDateReglement(paiementId: string): Promise<string | null> {
-    const [dernierVersement] = await this.db
+  private async resoudreDateReglement(paiementId: string, executeur: Pick<Database, "select">): Promise<string | null> {
+    const [dernierVersement] = await executeur
       .select({ dateVersement: versements.dateVersement })
       .from(versements)
       .where(and(eq(versements.paiementId, paiementId), isNull(versements.archivedAt)))

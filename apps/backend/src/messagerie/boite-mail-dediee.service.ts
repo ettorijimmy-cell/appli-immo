@@ -69,9 +69,16 @@ export class BoiteMailDedieeService {
    * un job planifié (ImapSyncJobService) qui déchiffre pour se connecter
    * lui-même n'est pas un accès humain à tracer, même principe que
    * mettreAJourAvecAudit avec un utilisateurId null pour updatedBy.
+   *
+   * `executeur` : la transaction de l'appelant, s'il en a une (décision
+   * 32), pour la lecture seulement. La trace d'audit reste écrite à part :
+   * elle doit rester même si cette transaction est annulée.
    */
-  async obtenirIdentifiants(organisationId: string): Promise<{ email: string; motDePasseApp: string }> {
-    const boite = await this.trouverActive(organisationId);
+  async obtenirIdentifiants(
+    organisationId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<{ email: string; motDePasseApp: string }> {
+    const boite = await this.trouverActive(organisationId, executeur);
     if (!boite) {
       throw new BoiteMailNonConfigureeException(
         "Aucune boîte mail dédiée configurée pour cette organisation — configurez-la depuis Paramètres."
@@ -102,8 +109,11 @@ export class BoiteMailDedieeService {
     }
   }
 
-  async trouverActive(organisationId: string): Promise<BoiteMailDedieeRow | null> {
-    const [boite] = await this.db
+  async trouverActive(
+    organisationId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<BoiteMailDedieeRow | null> {
+    const [boite] = await executeur
       .select()
       .from(boiteMailDediee)
       .where(and(eq(boiteMailDediee.organisationId, organisationId), isNull(boiteMailDediee.archivedAt)))

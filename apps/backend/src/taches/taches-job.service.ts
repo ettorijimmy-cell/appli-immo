@@ -625,8 +625,10 @@ export class TachesJobService {
     if (refus) {
       throw new ConflictException(refus);
     }
-    const bilan = await this.regularisationChargesService.calculerBilanPourBail(bailId, periodeDebut, periodeFin);
-    const cible = await this.resoudreDepuisBail(bailId);
+    // Lectures par la même transaction (décision 32) : jamais une seconde
+    // connexion attendue pendant que celle-ci tient le verrou du bail.
+    const bilan = await this.regularisationChargesService.calculerBilanPourBail(bailId, periodeDebut, periodeFin, executeur);
+    const cible = await this.resoudreDepuisBail(bailId, executeur);
     if (!cible) {
       throw new NotFoundException("Bail introuvable");
     }
@@ -647,8 +649,8 @@ export class TachesJobService {
       if (tacheExistante) {
         tacheId = tacheExistante.id;
       } else {
-        const titulaire = await this.resoudreTitulaire(bailId);
-        const metadata = await this.construireMetadataRegularisation(cible, titulaire, bilan);
+        const titulaire = await this.resoudreTitulaire(bailId, executeur);
+        const metadata = await this.construireMetadataRegularisation(cible, titulaire, bilan, executeur);
 
         try {
           // Point de sauvegarde : un échec de cet INSERT (index unique,
@@ -711,7 +713,8 @@ export class TachesJobService {
   private async construireMetadataRegularisation(
     cible: CibleResolue,
     titulaire: { id: string; nom: string; prenom: string } | null,
-    bilan: BilanRegularisationBail
+    bilan: BilanRegularisationBail,
+    executeur: Database
   ): Promise<Record<string, unknown>> {
     // Les montants du bilan sont toujours posés sur la tâche, même si la
     // notification ne peut pas être résolue (titulaire/bien/modèle
@@ -729,11 +732,17 @@ export class TachesJobService {
       return { ...donneesBilan, ...this.signalNotificationIndisponible("appartement introuvable") };
     }
     try {
-      const libelleBien = await this.resoudreLibelleBien(cible.appartementId);
+      // Point de sauvegarde : ces lectures passent par la transaction de
+      // l'appelant (décision 32), et leur échec est rattrapé plus bas ; sans
+      // lui, il annulerait aussi le bilan.
+      const { appartementId } = cible;
+      const { libelleBien, modele } = await executeur.transaction(async (sp) => ({
+        libelleBien: await this.resoudreLibelleBien(appartementId, sp),
+        modele: await this.modelesCourrierService.findByCode("regularisation_charges", sp)
+      }));
       if (!libelleBien) {
         return { ...donneesBilan, ...this.signalNotificationIndisponible("bien introuvable") };
       }
-      const modele = await this.modelesCourrierService.findByCode("regularisation_charges");
       if (!modele) {
         return { ...donneesBilan, ...this.signalNotificationIndisponible("modèle de courrier 'regularisation_charges' introuvable") };
       }
@@ -838,21 +847,27 @@ export class TachesJobService {
     }
   }
 
-  private async resoudreDepuisBail(bailId: string): Promise<CibleResolue | null> {
-    const [bail] = await this.db.select({ appartementId: baux.appartementId }).from(baux).where(eq(baux.id, bailId)).limit(1);
+  private async resoudreDepuisBail(
+    bailId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<CibleResolue | null> {
+    const [bail] = await executeur.select({ appartementId: baux.appartementId }).from(baux).where(eq(baux.id, bailId)).limit(1);
     if (!bail) return null;
-    const cible = await this.resoudreDepuisAppartement(bail.appartementId);
+    const cible = await this.resoudreDepuisAppartement(bail.appartementId, executeur);
     return cible ? { ...cible, bailId } : null;
   }
 
-  private async resoudreDepuisAppartement(appartementId: string): Promise<CibleResolue | null> {
-    const [appartement] = await this.db
+  private async resoudreDepuisAppartement(
+    appartementId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<CibleResolue | null> {
+    const [appartement] = await executeur
       .select({ bienId: appartements.bienId })
       .from(appartements)
       .where(eq(appartements.id, appartementId))
       .limit(1);
     if (!appartement) return null;
-    const [bienTrouve] = await this.db
+    const [bienTrouve] = await executeur
       .select({ organisationId: bien.organisationId })
       .from(bien)
       .where(eq(bien.id, appartement.bienId))
@@ -1042,8 +1057,11 @@ export class TachesJobService {
   // plusieurs candidats. Retourne null si le bail n'a aucun titulaire
   // (uniquement des colocataire) — cas volontairement non contraint, à
   // gérer explicitement par l'appelant plutôt que de deviner un notifié.
-  private async resoudreTitulaire(bailId: string): Promise<{ id: string; nom: string; prenom: string } | null> {
-    const [lien] = await this.db
+  private async resoudreTitulaire(
+    bailId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<{ id: string; nom: string; prenom: string } | null> {
+    const [lien] = await executeur
       .select({ locataireId: bailLocataires.locataireId })
       .from(bailLocataires)
       .where(
@@ -1051,7 +1069,7 @@ export class TachesJobService {
       )
       .limit(1);
     if (!lien) return null;
-    const [locataire] = await this.db
+    const [locataire] = await executeur
       .select({ id: locataires.id, nom: locataires.nom, prenom: locataires.prenom })
       .from(locataires)
       .where(eq(locataires.id, lien.locataireId))
@@ -1073,14 +1091,17 @@ export class TachesJobService {
     return bailActif?.id ?? null;
   }
 
-  private async resoudreLibelleBien(appartementId: string): Promise<string | null> {
-    const [appartement] = await this.db
+  private async resoudreLibelleBien(
+    appartementId: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<string | null> {
+    const [appartement] = await executeur
       .select()
       .from(appartements)
       .where(eq(appartements.id, appartementId))
       .limit(1);
     if (!appartement) return null;
-    const [bienTrouve] = await this.db.select().from(bien).where(eq(bien.id, appartement.bienId)).limit(1);
+    const [bienTrouve] = await executeur.select().from(bien).where(eq(bien.id, appartement.bienId)).limit(1);
     if (!bienTrouve) return null;
     return `${bienTrouve.nom ?? bienTrouve.adresse} — n°${appartement.numero}`;
   }

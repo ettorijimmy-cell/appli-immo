@@ -482,6 +482,10 @@ export class TachesService {
     }
   }
 
+  // Toutes les lectures passent par `tx` (décision 32) : une seconde
+  // connexion attendrait indéfiniment si elles étaient toutes prises par
+  // des envois en cours. Seules les traces (audit, message envoyé) restent
+  // écrites hors de la transaction, pour survivre à son annulation.
   private async envoyerNotificationVerrouillee(tx: Database, tacheRow: TacheRow, suivi: SuiviEnvoi) {
     const id = tacheRow.id;
     const { notificationObjet, notificationCorps } = this.extraireMetadataNotificationEnvoi(tacheRow.metadata);
@@ -492,15 +496,15 @@ export class TachesService {
     // tenant-centric (locataireId -> locataires.email), inchangé.
     const { email: destinataireEmail, classification } =
       tacheRow.type === "sinistre_stagnation"
-        ? await this.resoudreEmailAssureur(tacheRow.sinistreId)
-        : await this.resoudreEmailLocataire(tacheRow.locataireId);
+        ? await this.resoudreEmailAssureur(tacheRow.sinistreId, tx)
+        : await this.resoudreEmailLocataire(tacheRow.locataireId, tx);
 
     let pieceJointe: PieceJointeEmail | undefined;
     if (tacheRow.type === "quittance_mensuelle") {
       if (!tacheRow.paiementId) {
         throw new BadRequestException("Tâche de quittance incomplète (paiementId manquant).");
       }
-      const contenu = await this.quittanceDocumentDocxService.genererDocumentQuittanceDocx(tacheRow.paiementId);
+      const contenu = await this.quittanceDocumentDocxService.genererDocumentQuittanceDocx(tacheRow.paiementId, tx);
       pieceJointe = { nomFichier: `quittance-${tacheRow.paiementId}.docx`, contenu, mimeType: MIME_DOCX };
     }
 
@@ -517,7 +521,8 @@ export class TachesService {
       notificationObjet,
       notificationCorps,
       pieceJointe,
-      classification
+      classification,
+      tx
     );
     // Décision 20 : instant de l'envoi réussi (null si l'envoi échoue),
     // lu par envoyerNotification si la transaction échoue.
@@ -550,12 +555,13 @@ export class TachesService {
   }
 
   private async resoudreEmailLocataire(
-    locataireId: string | null
+    locataireId: string | null,
+    tx: Database
   ): Promise<{ email: string; classification: ResultatClassification }> {
     if (!locataireId) {
       throw new BadRequestException("Aucun destinataire résolu pour cette tâche (aucun titulaire actif sur le bail).");
     }
-    const [locataireDestinataire] = await this.db
+    const [locataireDestinataire] = await tx
       .select({ email: locataires.email })
       .from(locataires)
       .where(eq(locataires.id, locataireId))
@@ -567,12 +573,13 @@ export class TachesService {
   }
 
   private async resoudreEmailAssureur(
-    sinistreId: string | null
+    sinistreId: string | null,
+    tx: Database
   ): Promise<{ email: string; classification: ResultatClassification }> {
     if (!sinistreId) {
       throw new BadRequestException("Aucun destinataire résolu pour cette tâche (sinistreId manquant).");
     }
-    const [sinistreRow] = await this.db
+    const [sinistreRow] = await tx
       .select({ contactAssureurId: sinistre.contactAssureurId })
       .from(sinistre)
       .where(eq(sinistre.id, sinistreId))
@@ -580,7 +587,7 @@ export class TachesService {
     if (!sinistreRow?.contactAssureurId) {
       throw new BadRequestException("Aucun contact assureur renseigné sur ce sinistre.");
     }
-    const [contactDestinataire] = await this.db
+    const [contactDestinataire] = await tx
       .select({ email: contact.email })
       .from(contact)
       .where(eq(contact.id, sinistreRow.contactAssureurId))

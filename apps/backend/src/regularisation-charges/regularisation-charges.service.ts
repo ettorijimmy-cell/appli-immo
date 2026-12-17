@@ -65,14 +65,22 @@ export class RegularisationChargesService {
    * genererTacheRegularisationSiNecessaire, lui-même utilisé par le
    * déclenchement automatique ET le endpoint manuel) : corriger ce filtre
    * ici suffit à couvrir les deux chemins.
+   *
+   * `executeur` : la transaction de l'appelant, qui tient le verrou du bail
+   * (décision 32) — toutes les lectures du calcul passent par elle.
    */
-  async calculerBilanPourBail(bailId: string, periodeDebut: string, periodeFin: string): Promise<BilanRegularisationBail> {
+  async calculerBilanPourBail(
+    bailId: string,
+    periodeDebut: string,
+    periodeFin: string,
+    executeur: Pick<Database, "select"> = this.db
+  ): Promise<BilanRegularisationBail> {
     if (periodeFin < periodeDebut) {
       throw new ConflictException("La fin de période ne peut pas précéder le début de période.");
     }
-    const bail = await this.resoudreBailAvecAppartenance(bailId);
+    const bail = await this.resoudreBailAvecAppartenance(bailId, executeur);
 
-    const versementsPeriode = await this.db
+    const versementsPeriode = await executeur
       .select({
         montant: versements.montant,
         paiementType: paiements.type,
@@ -114,7 +122,7 @@ export class RegularisationChargesService {
       );
     }
 
-    const depensesPeriode = await this.db
+    const depensesPeriode = await executeur
       .select({ montant: depense.montant })
       .from(depense)
       .where(
@@ -181,14 +189,14 @@ export class RegularisationChargesService {
   // organisationId directe, contrôle par double jointure
   // appartements -> bien. Skip si organisationId absent du contexte (appel
   // depuis TachesJobService, hors requête HTTP).
-  private async resoudreBailAvecAppartenance(bailId: string) {
-    const [bail] = await this.db.select().from(baux).where(eq(baux.id, bailId)).limit(1);
+  private async resoudreBailAvecAppartenance(bailId: string, executeur: Pick<Database, "select"> = this.db) {
+    const [bail] = await executeur.select().from(baux).where(eq(baux.id, bailId)).limit(1);
     if (!bail) {
       throw new NotFoundException("Bail introuvable");
     }
     const organisationId = this.requestContext.getOrganisationId();
     if (organisationId) {
-      const [ligne] = await this.db
+      const [ligne] = await executeur
         .select({ id: baux.id })
         .from(baux)
         .innerJoin(appartements, eq(appartements.id, baux.appartementId))

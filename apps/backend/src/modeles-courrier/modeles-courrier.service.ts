@@ -28,8 +28,9 @@ export class ModelesCourrierService {
     private readonly requestContext: RequestContextService
   ) {}
 
-  async findByCode(code: string) {
-    const [ligne] = await this.db.select().from(modeleCourrier).where(eq(modeleCourrier.code, code)).limit(1);
+  // executeur : la transaction de l'appelant, s'il en a une (décision 32).
+  async findByCode(code: string, executeur: Pick<Database, "select"> = this.db) {
+    const [ligne] = await executeur.select().from(modeleCourrier).where(eq(modeleCourrier.code, code)).limit(1);
     return ligne ? this.versDto(ligne) : null;
   }
 

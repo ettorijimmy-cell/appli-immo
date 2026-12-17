@@ -297,8 +297,9 @@ export class BienService {
   }
 
   // Même résolution, avec l'adresse et le téléphone (C6, décision 29).
-  async resoudreBailleur(bienId: string): Promise<Bailleur | null> {
-    const [ligne] = await this.db
+  // executeur : la transaction de l'appelant, s'il en a une (décision 32).
+  async resoudreBailleur(bienId: string, executeur: Pick<Database, "select"> = this.db): Promise<Bailleur | null> {
+    const [ligne] = await executeur
       .select({
         proprietaireType: bien.proprietaireType,
         sciId: bien.sciId,
@@ -332,7 +333,7 @@ export class BienService {
     if (!ligne.sciId) {
       return null;
     }
-    const [sci] = await this.db
+    const [sci] = await executeur
       .select({
         nom: scis.nom,
         adresse: scis.adresse,

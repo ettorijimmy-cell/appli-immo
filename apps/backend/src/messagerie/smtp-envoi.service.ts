@@ -73,9 +73,18 @@ export class SmtpEnvoiService {
     objet: string,
     corps: string,
     pieceJointe?: PieceJointeEmail,
-    classificationChoisie?: ResultatClassification
+    classificationChoisie?: ResultatClassification,
+    executeurLecture?: Pick<Database, "select">
   ): Promise<string | null> {
-    const accuse = await this.envoyerAvecAccuse(organisationId, destinataire, objet, corps, pieceJointe, classificationChoisie);
+    const accuse = await this.envoyerAvecAccuse(
+      organisationId,
+      destinataire,
+      objet,
+      corps,
+      pieceJointe,
+      classificationChoisie,
+      executeurLecture
+    );
     return accuse.messageCommunicationId;
   }
 
@@ -89,6 +98,11 @@ export class SmtpEnvoiService {
   // sélecteur desktop 2026-09-16) — bypass la résolution par adresse email
   // (ClassificationMessageService.resoudre), jamais utilisée en même
   // temps que cette résolution automatique.
+  //
+  // executeurLecture (optionnel) : la transaction de l'appelant, pour lire
+  // la boîte sans prendre une seconde connexion (décision 32). Le journal
+  // du message envoyé reste écrit hors de cette transaction : l'e-mail est
+  // parti, sa trace doit rester même si elle est annulée.
   async envoyerAvecAccuse(
     organisationId: string,
     destinataire: string,
@@ -97,11 +111,15 @@ export class SmtpEnvoiService {
     // Une ou plusieurs (sortie d'état des lieux après une entrée papier :
     // le PDF de sortie et le scan d'entrée).
     piecesJointesRecues?: PieceJointeEmail | PieceJointeEmail[],
-    classificationChoisie?: ResultatClassification
+    classificationChoisie?: ResultatClassification,
+    executeurLecture?: Pick<Database, "select">
   ): Promise<AccuseEnvoiSmtp> {
     const piecesJointes =
       piecesJointesRecues === undefined ? [] : Array.isArray(piecesJointesRecues) ? piecesJointesRecues : [piecesJointesRecues];
-    const { email, motDePasseApp } = await this.boiteMailDedieeService.obtenirIdentifiants(organisationId);
+    const { email, motDePasseApp } = await this.boiteMailDedieeService.obtenirIdentifiants(
+      organisationId,
+      executeurLecture
+    );
 
     const transporteur = nodemailer.createTransport({
       host: SMTP_HOST,
