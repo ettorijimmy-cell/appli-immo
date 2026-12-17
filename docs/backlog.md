@@ -2110,8 +2110,13 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
 - Laissés tels quels (décision du 2026-11-22 soir) : date d'effet du congé
   modifiable sur un rattachement retiré ; désarchivage des messages
   (existant, hors liste).
-- Actions sur les enfants d'une fiche archivée (garant d'un bail archivé,
-  compte bancaire d'une SCI archivée, annexe 1 d'un bien archivé…).
+- **Corrigé** (`f6d4612`, défaut D4 de l'audit du 2026-12-14) : création
+  et modification d'une fiche enfant refusées (409) sous un parent archivé
+  (équipement, candidat, sinistre, événement, garant, rattachement
+  locataire–bail, compte bancaire). Ouverts **volontairement** (décision
+  17 du 2026-12-17) : annexe 1 d'un bien archivé, dépenses sur
+  SCI/bien/appartement archivé, documents d'une fiche archivée, état des
+  lieux d'un bail archivé.
 - `convertirEnLocataire` sans transaction ni condition dans l'UPDATE final :
   deux conversions simultanées, ou une conversion et un archivage
   simultanés, peuvent créer un locataire en trop.

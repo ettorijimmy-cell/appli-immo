@@ -92,6 +92,8 @@ export class DocumentsService {
     private readonly organisationResolution: OrganisationResolutionService
   ) {}
 
+  // Fiche archivée : document accepté, volontairement (décision 17 du
+  // 2026-12-17 ; pas de contrôle D4 ici).
   async upload(dto: CreateDocumentDto, fichier: Express.Multer.File) {
     return this.creerDepuisBuffer(dto, fichier.buffer, fichier.originalname, fichier.mimetype, fichier.size);
   }

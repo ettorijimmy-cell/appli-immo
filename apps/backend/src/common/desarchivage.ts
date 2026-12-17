@@ -48,6 +48,12 @@ type Executeur = Pick<Database, "update" | "select" | "insert">;
 // UPDATE, incompatible avec FOR KEY SHARE et gardé jusqu'au commit ; une
 // simple modification du parent (FOR NO KEY UPDATE) ne bloque plus le
 // désarchivage d'un enfant.
+//
+// Aussi utilisé à la création et à la modification d'une fiche enfant
+// (défaut D4). Ouverts volontairement, sans ce contrôle (décision 17 du
+// 2026-12-17) : annexe 1 d'un bien archivé, dépenses sur SCI/bien/
+// appartement archivé, documents d'une fiche archivée, état des lieux d'un
+// bail archivé.
 export async function exigerParentNonArchive<T extends TableArchivable>(
   tx: Executeur,
   table: T,

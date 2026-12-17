@@ -291,6 +291,8 @@ export class FiscaliteService {
     };
   }
 
+  // Bien archivé : annexe 1 calculée et saisissable, volontairement
+  // (décision 17 du 2026-12-17 ; pas de contrôle D4 ici).
   async sauvegarderSaisieManuelle(userId: string, bienId: string, annee: number, dto: SaisieManuelleAnnexe1Dto) {
     const user = await this.usersService.findById(userId);
     if (!user) {

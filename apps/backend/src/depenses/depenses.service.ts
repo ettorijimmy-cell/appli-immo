@@ -74,6 +74,8 @@ export class DepensesService {
     }
   }
 
+  // SCI, bien ou appartement archivé : dépense acceptée, volontairement
+  // (décision 17 du 2026-12-17 ; pas de contrôle D4 ici).
   async create(userId: string, dto: CreateDepenseDto) {
     const user = await this.usersService.findById(userId);
     if (!user) {

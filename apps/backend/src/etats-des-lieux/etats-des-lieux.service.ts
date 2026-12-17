@@ -234,6 +234,8 @@ export class EtatsDesLieuxService {
       .orderBy(elementsInventaireMeuble.categorie, elementsInventaireMeuble.ordreAffichage);
   }
 
+  // Bail archivé : état des lieux accepté, volontairement (décision 17 du
+  // 2026-12-17 ; pas de contrôle D4 ici).
   async create(dto: CreateEtatDesLieuxDto) {
     // Contrôle d'appartenance du bail AVANT tout autre contrôle (audit des
     // petites suites, 2026-11-22) : create() ne le vérifiait jamais. Une
