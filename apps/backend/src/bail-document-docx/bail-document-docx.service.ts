@@ -19,11 +19,14 @@ import {
   calculerLoyerPrecedentLocataire,
   calculerMontantEcheanceLoyer,
   determinerRegimeClauseResolutoire,
+  formaterDateCourteFr,
   formaterDureeBail,
   formaterFourchetteDepensesEnergie,
+  formaterMontantChiffres,
   irlEstPerime,
   libelleMoisDepuisDate,
   libelleSciMentionRgpd,
+  montantEnCentimes,
   ordonnerGarantsDuBail,
   ordonnerLocatairesDuBail,
   situationLocataireCautionne,
@@ -66,6 +69,18 @@ import { nettoyerMiseEnFormeBail } from "./nettoyer-mise-en-forme-bail";
 // "undefined" littéral dans le document final.
 const VIDE = "";
 const NEANT = "Néant";
+
+// Format du bail aligné sur l'acte de cautionnement (décision 30 du
+// 2026-12-17) : dates JJ/MM/AAAA et montants « 1 300,00 », avec les mêmes
+// fonctions. Toute date et tout montant des balises passent par ces deux
+// fonctions, jamais la valeur brute de la base.
+function dateImprimee(date: string | null | undefined): string {
+  return date ? formaterDateCourteFr(date) : VIDE;
+}
+
+function montantImprime(montant: string | null | undefined): string {
+  return montant ? formaterMontantChiffres(montantEnCentimes(montant)) : VIDE;
+}
 
 export const MESSAGE_CONTRAT_VISALE_MANQUANT = "Garant Visale — contrat de cautionnement Visale (PDF) à joindre";
 
@@ -570,7 +585,7 @@ export class BailDocumentDocxService {
       "code postale caution": caution.codePostal ?? VIDE,
       "ville caution": caution.ville ?? VIDE,
       "téléphone caution": caution.telephone ?? VIDE,
-      "date de naissance caution": caution.dateNaissance ?? VIDE,
+      "date de naissance caution": dateImprimee(caution.dateNaissance),
       "ville de naissance caution ": caution.lieuNaissance ?? VIDE,
       "nationalité caution": caution.nationalite ?? VIDE,
       "adresse mail caution": caution.email ?? VIDE
@@ -620,7 +635,7 @@ export class BailDocumentDocxService {
       "Adresse locataire": titulaire?.adresse ?? VIDE,
       "CP locataire": titulaire?.codePostal ?? VIDE,
       "Ville locataire": titulaire?.ville ?? VIDE,
-      "Date de naissance locataire": titulaire?.dateNaissance ?? VIDE,
+      "Date de naissance locataire": dateImprimee(titulaire?.dateNaissance),
       "Téléphone du locataire": titulaire?.telephone ?? VIDE,
       "adresse mail du locataire": titulaire?.email ?? VIDE,
 
@@ -630,15 +645,18 @@ export class BailDocumentDocxService {
       "ville colocataire": colocataire?.ville ?? VIDE,
       "téléphone colocataire": colocataire?.telephone ?? VIDE,
       "adresse mail colocataire": colocataire?.email ?? VIDE,
-      "date de naissance collocataire": colocataire?.dateNaissance ?? VIDE,
+      "date de naissance collocataire": dateImprimee(colocataire?.dateNaissance),
 
-      loyer: bail.loyerMensuel ?? VIDE,
-      charges: bail.provisionsCharges ?? VIDE,
-      "somme loyer + charges": calculerMontantEcheanceLoyer(bail.loyerMensuel ?? "0", bail.provisionsCharges),
-      "dépôt de garantie": bail.depotGarantie ?? VIDE,
+      loyer: montantImprime(bail.loyerMensuel),
+      charges: montantImprime(bail.provisionsCharges),
+      "somme loyer + charges": montantImprime(
+        calculerMontantEcheanceLoyer(bail.loyerMensuel ?? "0", bail.provisionsCharges)
+      ),
+      "dépôt de garantie": montantImprime(bail.depotGarantie),
 
       "nombre de pièce": appartement.nombrePiecesPrincipales?.toString() ?? VIDE,
-      surface: appartement.surface ?? VIDE,
+      // Pas un montant, mais même séparateur décimal que le reste du bail.
+      surface: appartement.surface?.replace(".", ",") ?? VIDE,
       "liste des dépendances": appartement.dependancesAnnexes ?? VIDE,
       "Equipement de la cuisine": appartement.equipementCuisine ?? VIDE,
       "adresse appartement": bienRow.adresse,
@@ -646,13 +664,13 @@ export class BailDocumentDocxService {
       "ville appartement": bienRow.ville ?? VIDE,
       "Année construction immeuble": bienRow.anneeConstruction?.toString() ?? VIDE,
 
-      "date début bail": bail.dateDebut,
+      "date début bail": dateImprimee(bail.dateDebut),
       // Nom de balise hérité du modèle ("+ 3ans" figé dans le libellé de la
       // balise elle-même côté propriétaire) — la VALEUR injectée est la
       // vraie date de fin calculée depuis la durée légale réelle (3 ou 6
       // ans selon scis.est_familiale, ou 1 an / 9 mois si meublé), jamais
       // 3 ans en dur. Dernier jour inclus (décision 8, défaut C4).
-      "date début bail + 3ans": dateFin,
+      "date début bail + 3ans": dateImprimee(dateFin),
 
       // `irlIndisponible` a déjà bloqué la génération plus haut si cette
       // valeur n'était pas disponible/fraîche — jamais un texte à
@@ -662,22 +680,22 @@ export class BailDocumentDocxService {
       "dernière valeur indice Insee IRL": derniereValeurIrl ? formaterValeurIrl(derniereValeurIrl.valeur) : VIDE,
       "dernier indice Insee IRL connu": derniereValeurIrl ? formaterValeurIrl(derniereValeurIrl.valeur) : VIDE,
 
-      "mettre un champ à compléter le cas échéant": bail.honorairesLocataire ?? NEANT,
+      "mettre un champ à compléter le cas échéant": montantImprime(bail.honorairesLocataire) || NEANT,
 
-      "montant loyer": bail.loyerMensuel ?? VIDE,
+      "montant loyer": montantImprime(bail.loyerMensuel),
       "mois de départ du bail": libelleMoisDepuisDate(bail.dateDebut),
-      "montant des charges": bail.provisionsCharges ?? VIDE,
+      "montant des charges": montantImprime(bail.provisionsCharges),
       "un mois appartement vide ou deux mois appartement meublé": calculerLibelleDepotGarantie(bail.typeBail),
-      "montant dépôt de garantie": bail.depotGarantie ?? VIDE,
+      "montant dépôt de garantie": montantImprime(bail.depotGarantie),
 
       "Ville de l’appartement": bienRow.ville ?? VIDE,
       // Balise du bloc signature ("Fait à ..., le ...") — malgré son nom
       // hérité du modèle, la valeur est date_signature (repli dateDebut),
       // jamais littéralement dateDebut (voir dateReference ci-dessus).
-      "date de début du bail": dateReference,
+      "date de début du bail": dateImprimee(dateReference),
 
-      "montant loyer précédent locataire": montantLoyerPrecedent ?? VIDE,
-      "date de versement loyer précédent locataire": dateVersementLoyerPrecedent ?? VIDE,
+      "montant loyer précédent locataire": montantImprime(montantLoyerPrecedent),
+      "date de versement loyer précédent locataire": dateImprimee(dateVersementLoyerPrecedent),
 
       "classe DPE": appartement.classeDpe ?? CHAMP_ENERGIE_MANQUANT.classeDpe,
       "dépenses énergétiques": depensesEnergieFormatees ?? CHAMP_ENERGIE_MANQUANT.depensesEnergie,

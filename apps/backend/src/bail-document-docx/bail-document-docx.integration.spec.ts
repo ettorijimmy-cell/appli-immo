@@ -309,7 +309,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     const texte = texteDuDocx(buffer);
     expect(texte).toContain(sci.nom);
     expect(texte).toContain(`${locataire.prenom} ${locataire.nom}`);
-    expect(texte).toContain("650.00");
+    expect(texte).toContain("650,00");
 
     // Régime avant le 1er octobre 2026 : "deux mois", jamais "six semaines".
     expect(texte).toContain("deux mois");
@@ -319,8 +319,8 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     // Durée légale dérivée de est_familiale=true (SCI familiale, 3 ans) :
     // date de fin = dernier jour inclus de 36 mois depuis le 2026-07-01
     // (décision 8, comme l'acte de cautionnement) = 2029-06-30.
-    expect(texte).toMatch(/Date de fin de bail\s*:\s*2029-06-30/);
-    expect(texte).not.toContain("2029-07-01");
+    expect(texte).toMatch(/Date de fin de bail\s*:\s*30\/06\/2029/);
+    expect(texte).not.toContain("01/07/2029");
 
     // Vraie valeur IRL insérée, jamais un texte à compléter ; virgule
     // décimale aux deux endroits du bail (décision 9, comme l'acte).
@@ -429,7 +429,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     // Durée légale automatique (3 ans, aucun choix humain) : date de fin =
     // dernier jour inclus de 36 mois depuis le 2026-07-01 = 2029-06-30
     // (décision 8), comme le régime SCI familiale.
-    expect(texte).toMatch(/Date de fin de bail\s*:\s*2029-06-30/);
+    expect(texte).toMatch(/Date de fin de bail\s*:\s*30\/06\/2029/);
     // Les 4 balises de siège social SCI (Adresse/CP/Ville/Tel) restent
     // vides pour un bailleur en nom propre, jamais bloquantes ni une
     // valeur devinée — la génération réussissant déjà le prouve (une
@@ -881,7 +881,8 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     const { buffer } = await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
       bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
     );
-    expect(texteDuDocx(buffer)).toContain("1300.00");
+    // Milliers séparés par une espace insécable, comme dans l'acte.
+    expect(texteDuDocx(buffer)).toContain("1\u00a0300,00");
   });
 
   it("ne référence jamais bailLocataires archivés (colocataire retiré) dans le document", async () => {
@@ -996,7 +997,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = texteDuDocx(buffer);
     expect(texte).toContain(
-      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600.00 € et que ce loyer a été versé le 2024-01-05."
+      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600,00 € et que ce loyer a été versé le 05/01/2024."
     );
   });
 
@@ -1052,7 +1053,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = texteDuDocx(buffer);
     expect(texte).toContain(
-      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600.00 €."
+      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600,00 €."
     );
     expect(texte).not.toContain("et que ce loyer a été versé le");
   });
@@ -1197,9 +1198,9 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = await genererNouveauBailSur(appartement.id);
     expect(texte).toContain(
-      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600.00 € et que ce loyer a été versé le 2024-01-05."
+      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600,00 € et que ce loyer a été versé le 05/01/2024."
     );
-    expect(texte).not.toContain("999.00");
+    expect(texte).not.toContain("999,00");
   });
 
   it("seul un bail brouillon archivé avec une date de fin sur l'appartement : aucune mention du précédent locataire", async () => {
@@ -1210,7 +1211,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = await genererNouveauBailSur(appartement.id);
     expect(texte).not.toContain("le précédent locataire ayant quitté");
-    expect(texte).not.toContain("999.00");
+    expect(texte).not.toContain("999,00");
   });
 
   // Compléments du 2026-11-23 soir, option (a) de la relecture : un bail
@@ -1259,7 +1260,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = await genererNouveauBailSur(appartement.id);
     expect(texte).toContain(
-      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600.00 € et que ce loyer a été versé le 2024-01-05."
+      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600,00 € et que ce loyer a été versé le 05/01/2024."
     );
   });
 
@@ -1276,8 +1277,88 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
     const texte = await genererNouveauBailSur(appartement.id);
     expect(texte).toContain(
-      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600.00 €."
+      "Conformément à l'article 3 de la loi n° 89-462 du 6 juillet 1989, le précédent locataire ayant quitté le logement moins de dix-huit mois avant la signature du présent bail, il est précisé que le montant du dernier loyer qui lui a été appliqué s'élevait à 600,00 €."
     );
+  });
+
+  // Décision 30 du 2026-12-17 : contrôle sur le texte COMPLET du document,
+  // avec toutes les balises de date et de montant remplies (colocataire,
+  // garant, honoraires, dépenses d'énergie, loyer du précédent locataire).
+  it.each([
+    ["modèle de test", FIXTURE_TEMPLATE],
+    ["modèle réel", path.join(__dirname, "assets", "modele-bail.docx")]
+  ])("toutes les dates en JJ/MM/AAAA et tous les montants avec une virgule (%s)", async (_nom, modele) => {
+    const { appartement, bail, locataire } = await creerDossierComplet();
+    // Colocation : la caution doit être rattachée à un locataire.
+    const [claire] = await db.select().from(garantsTable).where(eq(garantsTable.bailId, bail.id));
+    await garantsService.update(claire!.id, { locataireId: locataire.id });
+    await bailResilie(appartement.id, "1234.50", "2024-01-01", "2026-01-15");
+    const [precedent] = await db
+      .select({ id: paiements.id })
+      .from(paiements)
+      .innerJoin(baux, eq(paiements.bailId, baux.id))
+      .where(and(eq(baux.appartementId, appartement.id), eq(baux.statut, "resilie"), eq(paiements.type, "loyer")))
+      .limit(1);
+    await versementsService.ajouter({
+      paiementId: precedent!.id,
+      montant: "10.00",
+      mode: "virement",
+      dateVersement: "2024-01-05"
+    });
+    const colocataire = await locatairesService.create(userId, { nom: "Petit", prenom: "Anna" });
+    await locatairesService.update(colocataire.id, {
+      adresse: "2 rue du Colocataire",
+      codePostal: "19100",
+      ville: "Brive",
+      dateNaissance: "1992-11-03"
+    });
+    await bailLocatairesService.create({ bailId: bail.id, locataireId: colocataire.id, role: "colocataire" });
+    await appartementsService.update(appartement.id, {
+      classeDpe: "C",
+      depensesEnergieMin: "1150.00",
+      depensesEnergieMax: "1200.50",
+      anneeReferencePrixEnergie: 2024
+    });
+    await db
+      .update(baux)
+      .set({
+        loyerMensuel: "1650.00",
+        depotGarantie: "1650.00",
+        provisionsCharges: "30.50",
+        honorairesLocataire: "210.40",
+        dateSignature: "2026-06-20"
+      })
+      .where(eq(baux.id, bail.id));
+
+    const service = bailDocumentDocxService as unknown as { templatePath: string };
+    service.templatePath = modele;
+    const { buffer } = await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+    );
+    const texte = texteDuDocx(buffer);
+
+    expect(texte.match(/\d{4}-\d{2}-\d{2}/g)).toBeNull();
+    expect(texte.match(/\d\.\d/g)).toBeNull();
+
+    // Chaque date et chaque montant, au bon format.
+    for (const attendu of [
+      "12/05/1990", // naissance du titulaire
+      "03/11/1992", // naissance du colocataire
+      "20/03/1965", // naissance du garant
+      "01/07/2026", // début
+      "30/06/2029", // fin
+      "20/06/2026", // signature (« Fait le »)
+      "05/01/2024", // versement du précédent locataire
+      "1\u00a0650,00", // loyer, dépôt
+      "30,50", // charges
+      "1\u00a0680,50", // total mensuel
+      "210,40", // honoraires
+      "1\u00a0234,50", // loyer du précédent locataire
+      "entre 1\u00a0150,00 et 1\u00a0200,50",
+      "60,00" // surface
+    ]) {
+      expect(texte).toContain(attendu);
+    }
   });
 
   it("égalité de date de fin : un bail avec date de résiliation passe devant un bail sans (NULLS LAST)", async () => {
@@ -1292,8 +1373,8 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     await db.update(baux).set({ dateFin: "2026-01-15", dateResiliation: null }).where(eq(baux.id, ancienId));
 
     const texte = await genererNouveauBailSur(appartement.id);
-    expect(texte).toContain("s'élevait à 620.00 €");
-    expect(texte).not.toContain("s'élevait à 600.00 €");
+    expect(texte).toContain("s'élevait à 620,00 €");
+    expect(texte).not.toContain("s'élevait à 600,00 €");
   });
 
   // Écriture directe en base : seule la présence d'un document catégorisé
@@ -1394,7 +1475,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
         expect(champsManquantsEnergie).toEqual([]);
         const texte = texteDuDocx(buffer);
         expect(texte).toContain("niveau de performance du logement : C.");
-        expect(texte).toContain("entre 150.00 et 200.00 €");
+        expect(texte).toContain("entre 150,00 et 200,00 €");
         expect(texte).toContain("l’année : 2024");
         // Scopé aux 3 placeholders énergie (pas une absence générique de
         // "[À COMPLÉTER" sur tout le document) : depuis le chantier bail —
@@ -1455,8 +1536,8 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
 
       expect(champsManquantsEnergie).toEqual([]);
       const texte = texteDuDocx(buffer);
-      expect(texte).toContain("180.00 €");
-      expect(texte).not.toContain("entre 180.00 € et 180.00 €");
+      expect(texte).toContain("180,00 €");
+      expect(texte).not.toContain("entre 180,00");
     });
   });
 

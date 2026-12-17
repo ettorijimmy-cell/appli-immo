@@ -297,16 +297,23 @@ les trois parcours ci-dessus).
     lendemain du dernier jour ; l'acte de cautionnement imprimait déjà le
     dernier jour inclus. Fonction unique `calculerDateFinBailInitial`
     (packages/core, `dernierJourDePeriode`, même règle que l'expiration de
-    l'acte) : bail du 2026-07-01 pour 3 ans → 2029-06-30. Le format de la
-    date dans le bail (AAAA-MM-JJ, comme toutes les dates du bail) n'est
-    pas changé ; question posée à Jimmy.
+    l'acte) : bail du 2026-07-01 pour 3 ans → 2029-06-30. Format de la
+    date : voir « Format du bail » ci-dessous.
   - **C5, IRL avec un point : corrigé** (décision 9, commit « IRL imprimé
     avec une virgule dans le bail (C5) »). Les deux balises IRL du bail
     (« Valeur IRL » des conditions particulières et « L'indice INSEE au
     jour des présentes ») impriment 148,37 ; même fonction que l'acte de
-    cautionnement (`formaterValeurIrl`, packages/core). Les montants du
-    bail (loyer, charges, dépôt) gardent leur point décimal (650.00) :
-    hors décision, question posée à Jimmy.
+    cautionnement (`formaterValeurIrl`, packages/core).
+  - **Format du bail : aligné sur l'acte** (décision 30 du 2026-12-17,
+    commit « dates et montants du bail au format de l'acte »). Toutes les
+    dates du bail en JJ/MM/AAAA (naissances, début, fin, « Fait le »,
+    versement du précédent locataire) et tous les montants avec une
+    virgule et deux décimales (loyer, charges, total, dépôt, honoraires,
+    dépenses d'énergie, loyer du précédent locataire ; milliers séparés
+    par une espace insécable), avec les fonctions de l'acte
+    (`formaterDateCourteFr`, `formaterMontantChiffres`). Surface avec une
+    virgule aussi. Test sur le texte complet du document, modèle de test et
+    modèle réel.
   - **C7, champs de garanties facultatifs : corrigé** (commit « champs de
     garanties obligatoires dans la complétude du bail (C7) »).
     `DonneesCompletudeGenerationBail.garanties` et, par garant,
