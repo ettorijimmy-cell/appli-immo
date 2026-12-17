@@ -15,6 +15,9 @@ export interface Paiement {
   statut: PaiementStatut;
   montant: string;
   dateEcheance: string;
+  // Détail d'une échéance de loyer ; null s'il n'a jamais été saisi.
+  loyerHorsCharges: string | null;
+  charges: string | null;
   archivedAt: string | null;
 }
 
@@ -22,7 +25,16 @@ export interface CreatePaiementInput {
   bailId: string;
   type: PaiementType;
   montant: string;
+  // Toujours envoyé pour un loyer, jamais pour un autre type.
+  charges?: string;
   dateEcheance: string;
+}
+
+// Échéance de loyer que le bail prévoit pour un mois (prorata compris).
+export interface LoyerPrevu {
+  montant: string;
+  loyerHorsCharges: string;
+  charges: string;
 }
 
 export interface UpdatePaiementInput {
@@ -139,6 +151,11 @@ export function listPaiements(filters: { bailId?: string } = {}): Promise<Paieme
 
 export function getPaiement(id: string): Promise<Paiement> {
   return authenticatedFetch<Paiement>(`/paiements/${id}`);
+}
+
+export async function getLoyerPrevu(bailId: string, date: string): Promise<LoyerPrevu | null> {
+  const params = new URLSearchParams({ bailId, date });
+  return (await authenticatedFetch<{ prevu: LoyerPrevu | null }>(`/paiements/loyer-prevu?${params.toString()}`)).prevu;
 }
 
 export function createPaiement(input: CreatePaiementInput): Promise<Paiement> {

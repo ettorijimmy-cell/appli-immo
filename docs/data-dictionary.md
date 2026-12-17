@@ -2099,7 +2099,13 @@ uniquement, cohérent avec les deux précédents). Lit directement
 bloque explicitement (`validerCompletudeGenerationQuittance`, packages/core)
 si ces deux colonnes sont `NULL` plutôt que d'imprimer un montant recalculé
 potentiellement faux : échéance antérieure au 2026-08-31, ou **saisie à la
-main** (« Nouveau paiement », `PaiementsService.create` : un seul montant).
+main** sans détail. Depuis la décision 41 (2026-12-17), « Nouveau paiement »
+demande « dont charges » pour un loyer, prérempli par
+`GET /paiements/loyer-prevu` (`echeanceLoyerPrevue`, packages/core), et
+`PaiementsService.create` enregistre `charges` et `loyer_hors_charges` =
+total − charges (`detaillerLoyerCharges` ; 400 si charges < 0 ou > total, ou
+pour un autre type que loyer) ; champ facultatif dans l'API, les deux
+colonnes restent alors `NULL`.
 Aucun écran ne permet aujourd'hui de les compléter (docs/backlog.md). Refus
 en 400 avec `champsManquants` (liste exacte, en français), affichée sur la
 carte de la tâche, pour « Générer la quittance » comme pour « Envoyer ».

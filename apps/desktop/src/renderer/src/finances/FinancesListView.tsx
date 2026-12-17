@@ -19,6 +19,7 @@ import {
   type PaiementType,
   type Versement
 } from "./api";
+import { ChampDontCharges, useLoyerPrevu, valeurCharges } from "./ChampDontCharges";
 import { chargerContexteBail, creerCachesContexteBail, type ContexteBail } from "./contexte-bail";
 
 const PAIEMENT_TYPES: PaiementType[] = ["loyer", "charges", "depot_garantie"];
@@ -300,6 +301,9 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
   const [type, setType] = useState<PaiementType>("loyer");
   const [montant, setMontant] = useState("");
   const [dateEcheance, setDateEcheance] = useState("");
+  // null : rien de tapé, le champ montre les provisions du bail.
+  const [chargesSaisies, setChargesSaisies] = useState<string | null>(null);
+  const loyerPrevu = useLoyerPrevu(bailId, dateEcheance, type === "loyer");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -332,8 +336,15 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
       if (!bailId) {
         throw new Error("Aucun bail actif disponible");
       }
-      await createPaiement({ bailId, type, montant, dateEcheance });
+      await createPaiement({
+        bailId,
+        type,
+        montant,
+        dateEcheance,
+        ...(type === "loyer" && { charges: valeurCharges(chargesSaisies, loyerPrevu) })
+      });
       setMontant("");
+      setChargesSaisies(null);
       setDateEcheance("");
       onCreated();
     } catch (erreur) {
@@ -358,7 +369,11 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
           <select
             id="paiement-bail"
             value={bailId}
-            onChange={(event) => setBailId(event.target.value)}
+            onChange={(event) => {
+              setBailId(event.target.value);
+              // Charges d'un autre bail : on repart de ses provisions.
+              setChargesSaisies(null);
+            }}
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           >
             {bauxActifs.map(({ bail, label }) => (
@@ -413,6 +428,16 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
+
+        {type === "loyer" && (
+          <ChampDontCharges
+            id="paiement-charges"
+            montant={montant}
+            saisie={chargesSaisies}
+            etat={loyerPrevu}
+            onChange={setChargesSaisies}
+          />
+        )}
       </div>
 
       {error && (

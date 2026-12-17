@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { CreatePaiementDto } from "./dto/create-paiement.dto";
+import { LoyerPrevuDto } from "./dto/loyer-prevu.dto";
 import { RapprocherCsvDto } from "./dto/rapprocher-csv.dto";
 import { UpdatePaiementDto } from "./dto/update-paiement.dto";
 import { PaiementsService } from "./paiements.service";
@@ -21,6 +22,13 @@ export class PaiementsController {
   @Get()
   findAll(@Query("bailId") bailId?: string) {
     return this.paiementsService.findAll(bailId);
+  }
+
+  // Avant ":id". Loyer et provisions prévus par le bail pour le mois de la
+  // date : préremplissage de « dont charges » (décision 41).
+  @Get("loyer-prevu")
+  loyerPrevu(@Query() dto: LoyerPrevuDto) {
+    return this.paiementsService.loyerPrevu(dto.bailId, dto.date);
   }
 
   @Get(":id")

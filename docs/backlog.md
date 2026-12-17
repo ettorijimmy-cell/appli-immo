@@ -408,14 +408,23 @@ les trois parcours ci-dessus).
     (`lib/dates-affichees.ts`, `messageAlerteAffiche`). Reste à l'ancien
     format : le libellé enregistré d'une dépense répartie (« réparti entre
     les lots le 2026-… »), écrit par le backend.
-  - **Quittance impossible pour une échéance saisie à la main (ouvert,
-    question à Jimmy).** « Nouveau paiement » ne demande qu'un montant :
-    `paiements.loyer_hors_charges` et `charges` restent vides, la quittance
-    est refusée et aucun écran ne permet de les compléter. Le versement est
-    aussi exclu du calcul des provisions de la régularisation des charges
-    (journalisé seulement). Même cas : échéances antérieures au 2026-08-31,
-    et échéance d'entrée des baux activés avant le 2026-09-17. Une échéance
-    saisie à la main empêche aussi le job de créer celle du même mois.
+  - **« Nouveau paiement » : « dont charges » — fait** (décision 41 du
+    2026-12-17). Pour un loyer, le formulaire demande les charges,
+    préremplies avec ce que le bail prévoit pour le mois
+    (`GET /paiements/loyer-prevu`, `echeanceLoyerPrevue` de packages/core :
+    prorata du mois d'entrée et du mois de fin, loyer en vigueur à la date) ;
+    loyer hors charges = total − charges. L'API accepte encore une échéance
+    sans ce champ (desktop installé avant, nombreux appelants de test).
+    Provisions : valeur actuelle du bail, leurs changements ne sont pas
+    historisés. Couvert par l'e2e (`loyer-charges.spec.ts`).
+  - **Quittance impossible pour une échéance sans détail loyer / charges
+    (ouvert, décision 41).** Échéances saisies à la main avant « dont
+    charges », antérieures au 2026-08-31, ou d'entrée d'un bail activé avant
+    le 2026-09-17 : `paiements.loyer_hors_charges` et `charges` sont vides,
+    la quittance est refusée et aucun écran ne permet de les compléter. Le
+    versement est aussi exclu du calcul des provisions de la régularisation
+    des charges (journalisé seulement). Une échéance saisie à la main
+    empêche aussi le job de créer celle du même mois.
   - **Format des e-mails : aligné sur les documents** (décision 36 du
     2026-12-17, commit « dates et montants des e-mails au format
     français »). Dates JJ/MM/AAAA et montants avec une virgule dans les

@@ -23,6 +23,7 @@ export * from "./paiements/lignes-deja-rapprochees";
 export * from "./paiements/calculer-provisions-recues";
 export * from "./paiements/calculer-montant-recu-total";
 export * from "./paiements/plafond-rembourse-bail";
+export * from "./paiements/detail-loyer-charges";
 export * from "./documents/calculer-statut-document";
 export * from "./documents/evaluer-completude-categories";
 export * from "./documents/formater-liste-noms";

@@ -1,4 +1,4 @@
-import { IsIn, IsUUID } from "class-validator";
+import { IsIn, IsOptional, IsUUID } from "class-validator";
 import { DateValide, messageDateInvalide } from "../../common/date-valide.decorator";
 import { MontantSaisi } from "../../common/montant-saisi.decorator";
 
@@ -18,6 +18,14 @@ export class CreatePaiementDto {
   // (apps/desktop/src/renderer/src/finances/RapprochementCsvView.tsx).
   @MontantSaisi("montant de l'échéance", "strictement_positif")
   montant!: string;
+
+  // « dont charges » d'une échéance de loyer (décision 41 du 2026-12-17) :
+  // le loyer hors charges est la différence. Facultatif : un desktop installé
+  // avant ce champ ne l'envoie pas, son échéance reste à compléter. Refusé
+  // pour un autre type (PaiementsService.create).
+  @IsOptional()
+  @MontantSaisi("dont charges", "positif_ou_nul")
+  charges?: string;
 
   @DateValide(messageDateInvalide("date d'échéance"))
   dateEcheance!: string;

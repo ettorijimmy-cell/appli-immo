@@ -166,6 +166,8 @@ export interface PaiementApi {
   statut: "paye" | "partiel" | "impaye";
   montant: string;
   dateEcheance: string;
+  loyerHorsCharges: string | null;
+  charges: string | null;
   archivedAt: string | null;
 }
 

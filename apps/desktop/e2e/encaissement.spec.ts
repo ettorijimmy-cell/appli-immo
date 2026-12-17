@@ -86,6 +86,8 @@ test("encaissement : saisie avec virgule, 0 et négatif refusés, impayé → pa
   expect(creees).toHaveLength(1);
   const [paiement] = creees;
   expect(paiement).toMatchObject({ type: "loyer", montant: "1234.56", dateEcheance, statut: "impaye", archivedAt: null });
+  // « dont charges » prérempli avec les provisions du bail, laissé tel quel.
+  expect(paiement).toMatchObject({ loyerHorsCharges: "1134.56", charges: "100.00" });
   if (!paiement) throw new Error("paiement absent");
 
   // Versements : 0 puis négatif refusés, puis deux versements saisis avec

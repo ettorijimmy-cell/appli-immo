@@ -1,13 +1,18 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   calculerMontantRecuTotal,
   calculerStatutPaiement,
   candidatsAvecVersementSimilaire,
   centimesVersMontant,
   datesRapprochementAnterieur,
+  detaillerLoyerCharges,
+  echeanceLoyerPrevue,
   montantEnCentimes,
   parserReleveCsv,
   proposerRapprochements,
+  RefusDetailLoyer,
+  type DecompositionEcheanceEntree,
+  type DetailLoyerCharges,
   type LigneReleveCsvAvecId,
   type PaiementARapprocher
 } from "core";
@@ -19,6 +24,7 @@ import {
   locataires,
   paiements,
   remboursements,
+  revisionLoyer,
   versements,
   type Database
 } from "db";
@@ -43,6 +49,12 @@ export class PaiementsService {
 
   async create(dto: CreatePaiementDto) {
     await this.verifierAppartenanceBail(dto.bailId);
+    if (dto.charges !== undefined && dto.type !== "loyer") {
+      throw new BadRequestException("« dont charges » ne concerne qu'une échéance de loyer.");
+    }
+    // Détail loyer / charges (décision 41 du 2026-12-17), imprimé par la
+    // quittance. Absent : les deux colonnes restent vides, comme avant.
+    const detail = dto.charges !== undefined ? detaillerOuRefuser(dto.montant, dto.charges) : {};
 
     const [paiement] = await this.db
       .insert(paiements)
@@ -50,13 +62,46 @@ export class PaiementsService {
         bailId: dto.bailId,
         type: dto.type,
         montant: dto.montant,
-        dateEcheance: dto.dateEcheance
+        dateEcheance: dto.dateEcheance,
+        ...detail
       })
       .returning();
     if (!paiement) {
       throw new Error("Échec de la création du paiement");
     }
     return this.versDto(paiement);
+  }
+
+  // Échéance de loyer que le bail prévoit pour le mois de `date` (règle
+  // pure : echeanceLoyerPrevue, packages/core) ; `prevu` null quand le bail
+  // n'en prévoit aucune. Lecture seule. Indexations seulement, comme la
+  // sortie du locataire : une correction de loyer n'est pas un changement
+  // daté.
+  async loyerPrevu(bailId: string, date: string): Promise<{ prevu: DecompositionEcheanceEntree | null }> {
+    await this.verifierAppartenanceBail(bailId);
+    const [bail] = await this.db
+      .select({
+        statut: baux.statut,
+        loyerMensuel: baux.loyerMensuel,
+        provisionsCharges: baux.provisionsCharges,
+        dateDebut: baux.dateDebut,
+        dateFin: baux.dateFin
+      })
+      .from(baux)
+      .where(eq(baux.id, bailId))
+      .limit(1);
+    if (!bail) {
+      throw new NotFoundException("Bail introuvable");
+    }
+    const revisions = await this.db
+      .select({
+        dateEffet: revisionLoyer.dateEffet,
+        loyerAvant: revisionLoyer.loyerAvant,
+        archivedAt: revisionLoyer.archivedAt
+      })
+      .from(revisionLoyer)
+      .where(and(eq(revisionLoyer.bailId, bailId), eq(revisionLoyer.nature, "indexation")));
+    return { prevu: echeanceLoyerPrevue(bail, date, revisions) };
   }
 
   // Contrôle d'appartenance sur dto.bailId (Priorité E3, chantier scoping
@@ -460,6 +505,18 @@ export class PaiementsService {
       loyerHorsCharges: paiement.loyerHorsCharges,
       charges: paiement.charges
     };
+  }
+}
+
+// Règle pure de packages/core, refus métier traduit en 400.
+function detaillerOuRefuser(montant: string, charges: string): DetailLoyerCharges {
+  try {
+    return detaillerLoyerCharges(montant, charges);
+  } catch (erreur) {
+    if (erreur instanceof RefusDetailLoyer) {
+      throw new BadRequestException(erreur.message);
+    }
+    throw erreur;
   }
 }
 
