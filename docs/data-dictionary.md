@@ -779,7 +779,7 @@ notification (`TachesJobService`) doit le gérer explicitement (retourne
 | date_expiration | date, nullable | Alimente le moteur d'alertes (Module 6) et le calcul de `statut` |
 | nom_fichier | text | Nom original du fichier, affiché et utilisé pour la recherche plein texte de l'écran Documents |
 | mime_type | text | Type MIME déclaré à l'upload, renvoyé tel quel au téléchargement (`Content-Type`) |
-| taille_octets | integer | Taille du fichier original (avant chiffrement) |
+| taille_octets | integer | Taille du fichier original (avant chiffrement). Une photo JPEG est stockée **sans position GPS** depuis la décision 11 (défaut C2, `retirerPositionGps`, à chaque envoi et nouvelle version) : position effacée par des zéros, sans ré-encodage, date de prise de vue gardée — taille inchangée. Photos stockées avant : non touchées |
 | chemin_stockage | text | Clé/chemin du blob chiffré sur le stockage configuré (voir décision ci-dessous) — `documents/<entite_type>/<entite_id>/<id>.enc`, interne à `DocumentsService`/`DocumentStorageService` |
 | etat_des_lieux_piece_type | enum, nullable | `entree` \| `sejour` \| `cuisine` \| `chambre` \| `salle_de_bain` \| `wc` \| `autre` — significatif uniquement quand `entite_type = 'etat_des_lieux'` (photos prises depuis le parcours mobile pas-à-pas, un bouton "+ Photo" par pièce). Ajouté le 2026-08-07 : corrige un trou identifié en test manuel (photo visible dans Documents mais pas rattachée à sa pièce en relecture desktop) |
 | etat_des_lieux_piece_numero | integer, nullable | Numéro d'instance pour chambre/salle_de_bain/wc/autre (null pour entrée/séjour/cuisine, pièces à instance unique) |

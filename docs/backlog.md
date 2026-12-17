@@ -324,6 +324,28 @@ les trois parcours ci-dessus).
     (posées en heure de Paris, celles du document), et non plus l'instant
     de la dernière signature à l'heure du poste. Tests unitaires
     (`figement-carte.test.ts`) ; aucun test e2e ne lit ce texte.
+  - **C2, GPS des photos d'origine : corrigé** (décision 11, commit
+    « position GPS retirée des photos à l'envoi (C2) »). Sans nouvelle
+    dépendance : `apps/backend/src/documents/retirer-position-gps.ts` lit
+    les segments du JPEG, retire l'entrée GPSInfo de l'EXIF et met à zéro
+    le répertoire GPS ; un paquet XMP qui mentionne « GPS » est
+    neutralisé ; un EXIF illisible est neutralisé en entier. Pas de
+    ré-encodage : pixels et taille identiques, date de prise de vue
+    (DateTimeOriginal) gardée. Appliqué côté serveur à toutes les voies
+    d'envoi : `DocumentsService.creerDepuisBuffer` (envoi du desktop, du
+    téléphone, et « Classer dans Documents » d'une pièce jointe) et
+    `remplacerDocument`, plus la pièce justificative d'un remboursement.
+    Photos déjà stockées : non touchées. Le brouillon local du téléphone
+    garde la photo d'origine jusqu'à l'envoi (décision « à l'envoi »).
+    Tests : unitaires sur une vraie photo JPEG dont l'EXIF (date, GPS) est
+    écrit par libvips, EXIF gros-boutiste, XMP, EXIF illisible ;
+    intégration (envoi puis relecture du fichier stocké).
+    Reste à vérifier : **ce qu'envoie un iPhone**. Les photos d'état des
+    lieux de la base de dev sont toutes en JPEG (7) ou PNG (2) ; aucun
+    iPhone n'a été essayé. Un HEIC serait stocké tel quel, position
+    comprise. Essai à faire par le tunnel avec un iPhone, ou à défaut une
+    photo réelle d'Android avec position, pour confirmer sur un vrai
+    appareil.
 
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**

@@ -38,6 +38,7 @@ import {
 } from "./dto/create-document.dto";
 import type { RemplacerDocumentDto } from "./dto/remplacer-document.dto";
 import type { UpdateDocumentDto } from "./dto/update-document.dto";
+import { retirerPositionGps } from "./retirer-position-gps";
 import { construireCheminStockage } from "./storage/construire-chemin-stockage";
 import { DocumentStorageService } from "../storage/document-storage.service";
 import { archiverFiche, exigerNonArchiveePourArchiver, exigerNonArchiveePourModifier, modifierFiche } from "../common/fiche-archivee";
@@ -156,7 +157,9 @@ export class DocumentsService {
     // du blob, pas seulement après l'insertion de la ligne.
     const documentId = uuidv7();
     const cheminStockage = construireCheminStockage(dto.entiteType, dto.entiteId, documentId);
-    await this.storage.enregistrer(contenu, cheminStockage);
+    // Décision 11 (défaut C2) : position GPS effacée des photos à l'envoi,
+    // date de prise de vue conservée ; même taille, pixels inchangés.
+    await this.storage.enregistrer(retirerPositionGps(contenu), cheminStockage);
 
     const insertion = this.db.insert(documents).values({
       id: documentId,
@@ -282,7 +285,8 @@ export class DocumentsService {
 
     const documentId = uuidv7();
     const cheminStockage = construireCheminStockage(ancien.entiteType, ancien.entiteId, documentId);
-    await this.storage.enregistrer(fichier.buffer, cheminStockage);
+    // Décision 11 (défaut C2) : comme creerDepuisBuffer.
+    await this.storage.enregistrer(retirerPositionGps(fichier.buffer), cheminStockage);
 
     const utilisateurId = this.requestContext.getUtilisateurId();
     return this.db.transaction(async (tx) => {

@@ -15,6 +15,7 @@ import {
   type Database
 } from "db";
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AppartementsModule } from "../appartements/appartements.module";
 import { AppartementsService } from "../appartements/appartements.service";
@@ -188,6 +189,43 @@ describe("Documents — upload chiffré, statut calculé, accès journalisé (in
 
     const { contenu } = await documentsService.telecharger(document.id);
     expect(contenu.toString("utf8")).toBe(contenuOriginal);
+  });
+
+  // Décision 11 (défaut C2) : la position GPS d'une photo est effacée à
+  // l'envoi (création et nouvelle version), la date de prise de vue reste.
+  it("upload et remplacement d'une photo JPEG avec position GPS : stockée sans position, date de prise de vue gardée", async () => {
+    const photo = await sharp({ create: { width: 32, height: 24, channels: 3, background: "white" } })
+      .jpeg()
+      .withExif({
+        IFD2: { DateTimeOriginal: "2026:12:17 10:45:00" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "45/1 9/1 3021/100" }
+      })
+      .toBuffer();
+    const fichierPhoto = {
+      originalname: "piece.jpg",
+      mimetype: "image/jpeg",
+      buffer: photo,
+      size: photo.length
+    } as Express.Multer.File;
+    const latitude = Buffer.alloc(8);
+    latitude.writeUInt32LE(3021, 0);
+    latitude.writeUInt32LE(100, 4);
+    expect(photo.includes(latitude)).toBe(true);
+
+    const document = await documentsService.upload(
+      { entiteType: "appartement", entiteId: appartementId, categorie: "photo" },
+      fichierPhoto
+    );
+    const { contenu } = await documentsService.telecharger(document.id);
+    expect(contenu.includes(latitude)).toBe(false);
+    expect(contenu.toString("latin1")).toContain("2026:12:17 10:45:00");
+    expect(contenu.length).toBe(photo.length);
+    expect(document.tailleOctets).toBe(photo.length);
+
+    const version = await documentsService.remplacerDocument(document.id, { categorie: "photo" }, fichierPhoto);
+    const { contenu: contenuVersion } = await documentsService.telecharger(version.id);
+    expect(contenuVersion.includes(latitude)).toBe(false);
+    expect(contenuVersion.toString("latin1")).toContain("2026:12:17 10:45:00");
   });
 
   it("upload : rejette un entiteId qui ne correspond à aucune entité existante", async () => {

@@ -10,6 +10,7 @@ import { DATABASE_CONNECTION } from "../database/database.module";
 import { DocumentStorageService } from "../storage/document-storage.service";
 import type { CreateRemboursementDto } from "./dto/create-remboursement.dto";
 import { construireCheminPieceJustificative } from "./storage/construire-chemin-piece-justificative";
+import { retirerPositionGps } from "../documents/retirer-position-gps";
 
 type RemboursementRow = typeof remboursements.$inferSelect;
 
@@ -180,7 +181,9 @@ export class RemboursementsService {
     const remboursementId = uuidv7();
     if (retenueReelle && fichier) {
       const chemin = construireCheminPieceJustificative(remboursementId);
-      await this.storage.enregistrer(fichier.buffer, chemin, { chiffrer: true });
+      // Décision 11 (défaut C2) : une photo de justificatif perd sa position
+      // GPS à l'envoi, comme un document.
+      await this.storage.enregistrer(retirerPositionGps(fichier.buffer), chemin, { chiffrer: true });
       pieceJustificative = {
         chemin,
         nomFichier: fichier.originalname,
