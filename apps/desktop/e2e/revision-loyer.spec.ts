@@ -247,6 +247,52 @@ test("limite d'un an dépassée : refus affiché, bouton désactivé, loyer inch
   expect((await lire<BailApi>(api, `/baux/${bail.id}`)).loyerMensuel).toBe("800.00");
 });
 
+// Décision 21 du 2026-12-17 (défaut R3, décision 6) : une révision faite
+// hors Briky annule la tâche « à faire » de la même date convenue ; le
+// message apparaît sous « Loyer » et la tâche quitte les tâches à faire.
+test("révision hors Briky de la même date convenue : tâche annulée, message sous « Loyer », plus dans les tâches à faire (R3)", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const { logement, bail, tache, dateConvenue } = await preparerTacheRevision(api, suffixe);
+  // La tâche est bien dans les tâches à faire avant la saisie.
+  await carteRevision(page, logement);
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  await page.getByRole("button", { name: "Révision faite hors Briky" }).click();
+  const formulaire = page.getByRole("form", { name: "Révision faite hors Briky" });
+  await formulaire.getByLabel("Date d'effet").fill(dateConvenue);
+  await formulaire.getByLabel("Nouveau loyer").fill("810,81");
+  await formulaire.getByLabel("Motif (obligatoire)").fill("Courrier de révision envoyé par la poste");
+  await formulaire.getByRole("button", { name: "Enregistrer" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "hors Briky" })).toHaveText(
+    "Révision faite hors Briky enregistrée : 810.81 €."
+  );
+  await expect(page.getByRole("note", { name: "Tâche de révision", exact: true })).toHaveText(
+    `La tâche de révision du ${dateFr(dateConvenue)} a été annulée : cette révision est maintenant enregistrée.`
+  );
+  expect((await lire<TacheApi[]>(api, `/taches?type=revision_loyer&bailId=${bail.id}`)).find((t) => t.id === tache.id)).toMatchObject({
+    statut: "annulee"
+  });
+
+  // Plus dans les tâches à faire (filtre par défaut de l'écran Tâches)...
+  await page.goto("/#/taches");
+  const filtreStatut = page.locator("select").filter({ has: page.locator('option[value="annulee"]') });
+  await expect(filtreStatut).toHaveValue("a_faire");
+  await expect(page.getByText("Chargement…")).toHaveCount(0);
+  const carteDuLogement = page
+    .getByRole("listitem")
+    .filter({ hasText: "Révision de loyer" })
+    .filter({ hasText: `n°${logement.numeroAppartement}` });
+  await expect(carteDuLogement).toHaveCount(0);
+  // ... mais dans les tâches annulées.
+  await filtreStatut.selectOption("annulee");
+  await expect(carteDuLogement).toBeVisible();
+});
+
 test("logement classé G : refus citant l'art. 17-1 III, bouton désactivé", async ({ page, api, suffixe }) => {
   const { logement } = await preparerTacheRevision(api, suffixe);
   await modifier(api, `/appartements/${logement.appartement.id}`, { classeDpe: "G" });
