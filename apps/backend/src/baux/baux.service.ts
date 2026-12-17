@@ -24,6 +24,8 @@ import {
   avertissementCourrierRevisionCorrige,
   calculerRevisionLoyer,
   messageCourrierRevisionDejaEnvoye,
+  messageTacheRevisionAnnulee,
+  motifAnnulationRevisionHorsBriky,
   messageCourrierRevisionMisAJour,
   dateConvenueRattachee,
   messageRefusDateEffetHorsBriky,
@@ -626,6 +628,19 @@ export class BauxService {
       throw new BadRequestException(MESSAGE_MOTIF_OBLIGATOIRE);
     }
     return this.db.transaction(async (tx) => {
+      // Défaut R3 (décision 6 du 2026-12-14) : la tâche « à faire » de la
+      // même date convenue est annulée plus bas. Tâches de révision
+      // ouvertes du bail verrouillées AVANT le bail, même ordre que
+      // corrigerLoyer et TachesService.appliquerRevision (pas
+      // d'interblocage) : une application concurrente se termine avant et
+      // son indexation est vue (période déjà traitée → 409).
+      await tx
+        .select({ id: tache.id })
+        .from(tache)
+        .where(
+          and(eq(tache.bailId, id), eq(tache.type, "revision_loyer"), inArray(tache.statut, ["a_faire", "en_cours"]))
+        )
+        .for("update");
       const { bail, organisationId, classeDpe } = await this.lireBailPourChangementDeLoyer(tx, id);
       const refusDate = messageRefusDateEffetHorsBriky(bail.dateDebut, dto.dateEffet, dateDuJourParis());
       if (refusDate) {
@@ -684,9 +699,41 @@ export class BauxService {
       if (!bailRevise) {
         throw new NotFoundException("Bail introuvable");
       }
+
+      // Défaut R3 (décision 6) : la tâche de révision « à faire » de la même
+      // date convenue n'a plus d'objet ; annulée dans la même transaction,
+      // motif gardé dans ses métadonnées. Une tâche « en cours » ou « faite »
+      // ne peut pas exister ici (période déjà traitée → 409 plus haut).
+      const tachesAAnnuler = await tx
+        .select({ id: tache.id, metadata: tache.metadata })
+        .from(tache)
+        .where(
+          and(
+            eq(tache.bailId, id),
+            eq(tache.type, "revision_loyer"),
+            eq(tache.statut, "a_faire"),
+            eq(tache.dateEcheance, dateConvenue),
+            isNull(tache.archivedAt)
+          )
+        );
+      const motifAnnulation = motifAnnulationRevisionHorsBriky(dto.dateEffet, dateDuJourParis());
+      for (const tacheAAnnuler of tachesAAnnuler) {
+        await mettreAJourAvecAudit(
+          tx,
+          tache,
+          tacheAAnnuler.id,
+          {
+            statut: "annulee",
+            metadata: { ...((tacheAAnnuler.metadata ?? {}) as Record<string, unknown>), motifAnnulation }
+          },
+          this.requestContext.getUtilisateurId()
+        );
+      }
+
       return {
         bail: this.versDto(bailRevise as BailRow),
-        ...(await this.echeancesARevoir(tx, bail, dto.dateEffet, nouveauLoyer, "revise"))
+        ...(await this.echeancesARevoir(tx, bail, dto.dateEffet, nouveauLoyer, "revise")),
+        messageTacheAnnulee: tachesAAnnuler.length > 0 ? messageTacheRevisionAnnulee(dateConvenue) : null
       };
     });
   }

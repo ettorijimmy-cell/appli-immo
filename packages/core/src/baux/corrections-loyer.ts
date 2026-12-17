@@ -193,6 +193,20 @@ export function dateConvenueRattachee(dateDebutBail: string, dateEffet: string):
   return derniereDateAnniversairePassee(dateDebutBail, dateEffet);
 }
 
+/**
+ * Décision 6 de Jimmy du 2026-12-14 (défaut R3) : une révision enregistrée
+ * hors Briky annule la tâche de révision « à faire » de la même date
+ * convenue, avec ce motif (gardé dans la tâche).
+ */
+export function motifAnnulationRevisionHorsBriky(dateEffet: string, enregistreeLe: string): string {
+  return `Révision enregistrée hors Briky le ${formaterDateCourteFr(enregistreeLe)} (effet au ${formaterDateCourteFr(dateEffet)}) : tâche annulée automatiquement.`;
+}
+
+/** Message de la réponse quand une tâche « à faire » a été annulée (R3). */
+export function messageTacheRevisionAnnulee(dateConvenue: string): string {
+  return `La tâche de révision du ${formaterDateCourteFr(dateConvenue)} a été annulée : cette révision est maintenant enregistrée.`;
+}
+
 /** Décision 4 : date d'effet d'une révision hors Briky, du début du bail à aujourd'hui inclus. */
 export function messageRefusDateEffetHorsBriky(
   dateDebutBail: string,

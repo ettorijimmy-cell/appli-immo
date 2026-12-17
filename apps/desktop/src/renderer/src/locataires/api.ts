@@ -289,6 +289,9 @@ export interface ResultatCorrectionLoyer {
   // loyer égal à celui d'avant la révision, plus bas, ou au-delà du
   // maximum IRL ; non bloquant.
   avertissementCourrier?: string | null;
+  // Décision 6 du 2026-12-14 (défaut R3, révision hors Briky seulement) :
+  // tâche de révision « à faire » de la même date convenue annulée.
+  messageTacheAnnulee?: string | null;
 }
 
 export function corrigerLoyer(id: string, input: { nouveauLoyer: string; motif: string }): Promise<ResultatCorrectionLoyer> {

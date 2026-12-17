@@ -26,6 +26,7 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
   const [messageEcheances, setMessageEcheances] = useState<string | null>(null);
   const [messageCourrier, setMessageCourrier] = useState<string | null>(null);
   const [avertissementCourrier, setAvertissementCourrier] = useState<string | null>(null);
+  const [messageTacheAnnulee, setMessageTacheAnnulee] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
   if (bail.statut === "brouillon" || bail.statut === "archive" || bail.loyerMensuel === null) {
@@ -41,6 +42,7 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
     setMessageEcheances(null);
     setMessageCourrier(null);
     setAvertissementCourrier(null);
+    setMessageTacheAnnulee(null);
     setConfirmation(null);
   }
 
@@ -62,6 +64,8 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
         const resultat = await enregistrerRevisionHorsBriky(bail.id, { dateEffet, nouveauLoyer, motif });
         setConfirmation(`Révision faite hors Briky enregistrée : ${resultat.bail.loyerMensuel ?? ""} €.`);
         setMessageEcheances(resultat.messageEcheances);
+        // Défaut R3 : tâche de révision de la même période annulée.
+        setMessageTacheAnnulee(resultat.messageTacheAnnulee ?? null);
       }
       setAction(null);
       onChanged();
@@ -118,6 +122,11 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
           className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
         >
           {avertissementCourrier}
+        </p>
+      )}
+      {messageTacheAnnulee && (
+        <p role="note" aria-label="Tâche de révision" className="rounded-md bg-slate-50 p-2 text-sm text-slate-700">
+          {messageTacheAnnulee}
         </p>
       )}
 

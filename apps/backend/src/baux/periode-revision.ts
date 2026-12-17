@@ -25,6 +25,9 @@ export async function traitementPeriodeRevision(
         eq(tache.bailId, params.bailId),
         eq(tache.type, "revision_loyer"),
         inArray(tache.statut, ["en_cours", "fait"]),
+        // Défaut R3 (mineur 5 de la seconde relecture B4) : une tâche
+        // archivée ne compte plus.
+        isNull(tache.archivedAt),
         ...(params.tacheExclueId ? [ne(tache.id, params.tacheExclueId)] : [])
       )
     );

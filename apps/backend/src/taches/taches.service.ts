@@ -25,7 +25,7 @@ import {
   tache,
   type Database
 } from "db";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { traitementPeriodeRevision } from "../baux/periode-revision";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
@@ -282,6 +282,9 @@ export class TachesService {
         and(
           eq(revisionLoyer.bailId, bail.id),
           eq(revisionLoyer.nature, "indexation"),
+          // Mineur 5 de la seconde relecture B4 (défaut R3) : une ligne
+          // archivée ne compte plus.
+          isNull(revisionLoyer.archivedAt),
           gt(revisionLoyer.dateEffet, dateConvenue)
         )
       )

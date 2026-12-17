@@ -10,6 +10,8 @@ import {
   messageCourrierRevisionDejaEnvoye,
   messageCourrierRevisionMisAJour,
   messageEcheancesACorriger,
+  messageTacheRevisionAnnulee,
+  motifAnnulationRevisionHorsBriky,
   messageRefusDateEffetHorsBriky,
   messageRefusHorsBrikyAvantPremierAnniversaire,
   messageRefusLoyerAuDelaDuMaximum,
@@ -129,6 +131,17 @@ describe("dateConvenueRattachee (période date convenue → limite)", () => {
 
   it("avant le premier anniversaire : aucune période", () => {
     expect(dateConvenueRattachee("2020-06-15", "2021-06-14")).toBeNull();
+  });
+});
+
+describe("tâche annulée par une révision hors Briky (décision 6, R3)", () => {
+  it("motif gardé dans la tâche et message de la réponse", () => {
+    expect(motifAnnulationRevisionHorsBriky("2025-09-01", "2026-12-17")).toBe(
+      "Révision enregistrée hors Briky le 17/12/2026 (effet au 01/09/2025) : tâche annulée automatiquement."
+    );
+    expect(messageTacheRevisionAnnulee("2025-06-15")).toBe(
+      "La tâche de révision du 15/06/2025 a été annulée : cette révision est maintenant enregistrée."
+    );
   });
 });
 

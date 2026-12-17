@@ -2708,8 +2708,8 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     Limites connues : une échéance au prorata (premier ou dernier mois) a
     un loyer différent du loyer corrigé et apparaît donc dans la liste
     même si son montant est juste ; une tâche de révision `a_faire` d'une
-    période déjà traitée hors Briky reste ouverte (son application est
-    refusée, l'annuler à la main).
+    période déjà traitée hors Briky restait ouverte — corrigé (R3, voir
+    mineur 1 ci-dessous).
     Mineur reporté (relecture B4) : le jour de la limite appartient à la
     période suivante. Une révision hors Briky « tardive » de la période P
     datée de ce jour traite P+1 et laisse P non traitée (alerte
@@ -2720,9 +2720,11 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     2026-12-11 17 h 40) : fait (régénération du courrier en attente,
     avertissement si déjà envoyé).
     Mineurs reportés (seconde relecture B4, décision 4 de 17 h 40) :
-    1. une tâche `a_faire` d'une période déjà traitée hors Briky reste
-       affichée ; l'application est refusée (409, rien écrit), la carte ne
-       le montre pas à l'avance, tâche à annuler à la main ;
+    1. **corrigé** (défaut R3, décision 6 du 2026-12-14, commit « tâche de
+       révision annulée par une révision hors Briky (R3) ») : la révision
+       hors Briky annule, dans la même transaction, la tâche `a_faire` de
+       la même date convenue (motif dans `metadata.motifAnnulation`,
+       message dans la réponse et sous « Loyer ») ;
     2. carte de révision : une saisie faite avant le chargement du contexte
        est remplacée par la proposition recalculée (bouton désactivé
        jusque-là) ;
@@ -2730,9 +2732,9 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
        aux métadonnées incomplètes n'affiche plus la date limite ;
     4. une échéance au prorata apparaît à tort dans « échéances à revoir »
        (message seulement) ;
-    5. filtres d'archivage absents : `periode-revision.ts` sur
-       `tache.archived_at`, « révision plus récente » de `appliquerRevision`
-       sur `revision_loyer.archived_at` (lignes jamais archivées aujourd'hui).
+    5. **corrigé** (même commit, R3) : filtres d'archivage ajoutés,
+       `periode-revision.ts` sur `tache.archived_at`, « révision plus
+       récente » de `appliquerRevision` sur `revision_loyer.archived_at`.
 
     **Corrigé** (défaut R2 de l'audit du 2026-12-14, commit « verrou de la
     tâche pendant l'envoi du courrier (R2) ») : `envoyerNotification`

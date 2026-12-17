@@ -1754,31 +1754,101 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
         expect(actives).toHaveLength(0);
       });
 
-      it("la tâche de la même période ne s'applique plus (même date d'effet que la date convenue) : 409, rien d'écrit", async () => {
+      // Défaut R3 (décision 6 du 2026-12-14) : la tâche « à faire » de la
+      // même date convenue est annulée dans la même transaction, avec un
+      // motif ; elle ne s'applique donc plus (avant : 409 « période déjà
+      // traitée » à l'application, tâche restée ouverte).
+      it("même date d'effet que la date convenue : tâche « à faire » annulée avec son motif, plus applicable", async () => {
         const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
         await insererIndices(INDICES_T1);
         await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
         const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
-        await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-06-15", nouveauLoyer: "813.98", motif: "Hors Briky" });
+        const resultat = await bauxService.enregistrerRevisionHorsBriky(bail.id, {
+          dateEffet: "1999-06-15",
+          nouveauLoyer: "813.98",
+          motif: "Hors Briky"
+        });
+
+        expect(resultat.messageTacheAnnulee).toBe(
+          "La tâche de révision du 15/06/1999 a été annulée : cette révision est maintenant enregistrée."
+        );
+        const [annulee] = await db.select().from(tache).where(eq(tache.id, t!.id));
+        expect(annulee?.statut).toBe("annulee");
+        expect((annulee?.metadata as Record<string, unknown>).motifAnnulation).toMatch(
+          /^Révision enregistrée hors Briky le \d{2}\/\d{2}\/\d{4} \(effet au 15\/06\/1999\) : tâche annulée automatiquement\.$/
+        );
+        // Métadonnées d'origine conservées.
+        expect((annulee?.metadata as Record<string, unknown>).loyerPropose).toBe("813.98");
         await expect(tachesService.appliquerRevision(t!.id, "813.98", "1999-06-20")).rejects.toThrow(
-          new ConflictException(
-            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 15/06/1999). Une seule révision par année de révision du bail."
-          )
+          "Cette révision ne peut plus être appliquée (statut actuel : 'annulee')."
         );
         expect(await historique(bail.id)).toHaveLength(1);
       });
 
-      it("révision hors Briky en milieu de période : la tâche de cette période est refusée avec le même message", async () => {
+      it("révision hors Briky en milieu de période : la tâche de cette période est annulée aussi", async () => {
         const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
         await insererIndices(INDICES_T1);
         await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
         const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
         await bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" });
-        await expect(tachesService.appliquerRevision(t!.id, "813.98", "1999-06-20")).rejects.toThrow(
-          new ConflictException(
-            "Révision impossible : la révision prévue le 15/06/1999 est déjà enregistrée (effet au 01/09/1999). Une seule révision par année de révision du bail."
-          )
-        );
+        const [annulee] = await db.select().from(tache).where(eq(tache.id, t!.id));
+        expect(annulee?.statut).toBe("annulee");
+      });
+
+      it("révision hors Briky d'une autre période : la tâche « à faire » reste ouverte, aucun message", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        // Période 2000 (anniversaire du 15/06/2000) : la tâche de 1999 n'est pas concernée.
+        const resultat = await bauxService.enregistrerRevisionHorsBriky(bail.id, {
+          dateEffet: "2000-06-20",
+          nouveauLoyer: "813.98",
+          motif: "Hors Briky"
+        });
+        expect(resultat.messageTacheAnnulee).toBeNull();
+        const [ouverte] = await db.select().from(tache).where(eq(tache.id, t!.id));
+        expect(ouverte?.statut).toBe("a_faire");
+      });
+
+      it("refus de la révision hors Briky (période déjà traitée) : la tâche n'est pas annulée (même transaction)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await insererIndices(INDICES_T1);
+        await tachesJobService.genererTachesRevisionLoyer("1999-06-16");
+        const [t] = await tachesService.findAll({ type: "revision_loyer", bailId: bail.id });
+        // Autre tâche de la même période, faite sans historique : la période est traitée.
+        await db.insert(tache).values({
+          type: "revision_loyer",
+          statut: "fait",
+          origine: "manuelle",
+          bailId: bail.id,
+          dateEcheance: "1999-06-15",
+          organisationId
+        });
+        await expect(
+          bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "1999-09-01", nouveauLoyer: "813.98", motif: "Hors Briky" })
+        ).rejects.toThrow(ConflictException);
+        const [toujours] = await db.select().from(tache).where(eq(tache.id, t!.id));
+        expect(toujours?.statut).toBe("a_faire");
+      });
+
+      it("une tâche faite puis archivée ne compte plus pour la période (filtre archived_at)", async () => {
+        const bail = await creerBailAvecClauseIndexation("1998-06-15", 1);
+        await db.insert(tache).values({
+          type: "revision_loyer",
+          statut: "fait",
+          origine: "manuelle",
+          bailId: bail.id,
+          dateEcheance: "1999-06-15",
+          organisationId,
+          archivedAt: new Date()
+        });
+        const resultat = await bauxService.enregistrerRevisionHorsBriky(bail.id, {
+          dateEffet: "1999-09-01",
+          nouveauLoyer: "813.98",
+          motif: "Hors Briky"
+        });
+        expect(resultat.bail.loyerMensuel).toBe("813.98");
       });
 
       it("seconde indexation dans la même période refusée (décision 2 de 16 h 40) : deux hors Briky, ou tâche appliquée puis hors Briky", async () => {
