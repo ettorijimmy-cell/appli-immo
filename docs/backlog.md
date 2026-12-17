@@ -346,6 +346,14 @@ les trois parcours ci-dessus).
     comprise. Essai à faire par le tunnel avec un iPhone, ou à défaut une
     photo réelle d'Android avec position, pour confirmer sur un vrai
     appareil.
+  - **C3, police Aptos absente de Gotenberg : classé sans correction**
+    (décision 24). Sans objet en production : le modèle du bail est en
+    Aptos (police du thème), mais le bail est livré en `.docx`, jamais
+    converti en PDF par Gotenberg. Seuls l'état des lieux (Calibri,
+    Cambria, Times New Roman, Tahoma) et le diagnostic passent par
+    Gotenberg. Seuls les rendus PDF d'un bail faits sur le poste, pour un
+    contrôle visuel, sont concernés (police de remplacement). À rouvrir si
+    le bail est un jour converti en PDF côté serveur.
 
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**
