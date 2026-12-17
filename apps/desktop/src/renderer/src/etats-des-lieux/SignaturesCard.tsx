@@ -2,7 +2,7 @@ import { formaterDateCourteFr, formaterListeNoms, type EntreePapierEtatDesLieux 
 import { useEffect, useState } from "react";
 import { authenticatedFetchBlob } from "../lib/authenticated-fetch";
 import type { SignaturePosee } from "./api";
-import { dateSignaturePhase } from "./figement-carte";
+import { dateAfficheePhase, type DatesEtatDesLieux } from "./figement-carte";
 
 const LABEL_PHASE: Record<"entree" | "sortie", string> = { entree: "Entrée", sortie: "Sortie" };
 
@@ -64,18 +64,23 @@ function TexteSigne({ libelle, texte }: { libelle: string; texte: string | null 
 
 function PhaseSignatures({
   phase,
+  dates,
   lieu,
   signataires,
   observationsBailleur,
   reservesLocataire
 }: {
   phase: "entree" | "sortie";
+  dates: DatesEtatDesLieux;
   lieu: string | null;
   signataires: SignaturePosee[];
   observationsBailleur: string | null;
   reservesLocataire: string | null;
 }): React.JSX.Element {
-  const dateSignature = dateSignaturePhase(signataires, phase) ?? "—";
+  // Défaut C1 : la date que le document imprime (date_entree /
+  // date_sortie, heure de Paris), jamais l'instant de signature à l'heure
+  // du poste.
+  const dateSignature = dateAfficheePhase(dates, phase) ?? "—";
   const tries = [...signataires].sort((a, b) => (a.role === b.role ? 0 : a.role === "bailleur" ? -1 : 1));
 
   return (
@@ -124,6 +129,8 @@ export function SignaturesCard({
   entreeSigneeNumeriquement,
   entreePapier = null,
   sortieSignee,
+  dateEntree,
+  dateSortie,
   lieuEntree,
   lieuSortie,
   observationsBailleurEntree,
@@ -140,6 +147,8 @@ export function SignaturesCard({
   // signatures d'entrée, pour qu'on ne la croie pas manquante.
   entreePapier?: EntreePapierEtatDesLieux | null;
   sortieSignee: boolean;
+  dateEntree: string | null;
+  dateSortie: string | null;
   lieuEntree: string | null;
   lieuSortie: string | null;
   observationsBailleurEntree: string | null;
@@ -173,6 +182,7 @@ export function SignaturesCard({
         {entreeSigneeNumeriquement && (
           <PhaseSignatures
             phase="entree"
+            dates={{ dateEntree, dateSortie }}
             lieu={lieuEntree}
             signataires={signatures.filter((s) => s.phase === "entree")}
             observationsBailleur={observationsBailleurEntree}
@@ -182,6 +192,7 @@ export function SignaturesCard({
         {sortieSignee && (
           <PhaseSignatures
             phase="sortie"
+            dates={{ dateEntree, dateSortie }}
             lieu={lieuSortie}
             signataires={signatures.filter((s) => s.phase === "sortie")}
             observationsBailleur={observationsBailleurSortie}

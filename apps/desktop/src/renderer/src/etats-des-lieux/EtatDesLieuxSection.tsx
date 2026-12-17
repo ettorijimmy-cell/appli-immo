@@ -232,7 +232,7 @@ export function EtatDesLieuxSection({
   const { entreeSigneeParTous: entreeSignee, sortieSigneeParTous: sortieSignee } = etatDesLieux;
   const phases = phasesDepuisEtatDesLieux(etatDesLieux);
   const entreeSigneeNumeriquement = phaseSigneeNumeriquement(phases, "entree");
-  const figement = figementCarte(entreeSignee, sortieSignee, signatures, etatDesLieux.entreePapier);
+  const figement = figementCarte(entreeSignee, sortieSignee, etatDesLieux, etatDesLieux.entreePapier);
   const numeros = (rows: PieceRow[]): number[] => rows.map((r) => r.numero ?? 0);
   const photosSansPiece = photosHorsPiece(photos, {
     chambre: numeros(etatDesLieux.chambres),
@@ -263,6 +263,8 @@ export function EtatDesLieuxSection({
         entreeSigneeNumeriquement={entreeSigneeNumeriquement}
         entreePapier={etatDesLieux.entreePapier}
         sortieSignee={sortieSignee}
+        dateEntree={etatDesLieux.dateEntree}
+        dateSortie={etatDesLieux.dateSortie}
         lieuEntree={etatDesLieux.lieuEntree}
         lieuSortie={etatDesLieux.lieuSortie}
         observationsBailleurEntree={etatDesLieux.observationsBailleurEntree}

@@ -1,15 +1,23 @@
 import { formaterDateCourteFr } from "core";
-import type { SignaturePosee } from "./api";
 
 export interface Figement {
   phase: "entree" | "sortie";
   texte: string;
 }
 
-// La phase se fige à la dernière signature posée, pas à la première.
-export function dateSignaturePhase(signatures: SignaturePosee[], phase: "entree" | "sortie"): string | null {
-  const instants = signatures.filter((s) => s.phase === phase).map((s) => Date.parse(s.signeLe));
-  return instants.length > 0 ? new Date(Math.max(...instants)).toLocaleDateString("fr-FR") : null;
+export interface DatesEtatDesLieux {
+  dateEntree: string | null;
+  dateSortie: string | null;
+}
+
+// Date affichée pour une phase signée : `date_entree` / `date_sortie`,
+// posées par le serveur en heure de Paris à la dernière signature, celles
+// que le document imprime (défaut C1 de l'audit du 2026-12-14). Jamais
+// l'instant de la signature converti à l'heure du poste, qui pouvait
+// donner la veille ou le lendemain autour de minuit.
+export function dateAfficheePhase(dates: DatesEtatDesLieux, phase: "entree" | "sortie"): string | null {
+  const date = phase === "entree" ? dates.dateEntree : dates.dateSortie;
+  return date ? formaterDateCourteFr(date) : null;
 }
 
 // Une carte a toujours des champs de sortie : elle n'est entièrement figée
@@ -20,11 +28,11 @@ export function dateSignaturePhase(signatures: SignaturePosee[], phase: "entree"
 export function figementCarte(
   entreeSignee: boolean,
   sortieSignee: boolean,
-  signatures: SignaturePosee[],
+  dates: DatesEtatDesLieux,
   entreePapier: { dateSignature: string } | null = null
 ): Figement | null {
   if (sortieSignee) {
-    const date = dateSignaturePhase(signatures, "sortie");
+    const date = dateAfficheePhase(dates, "sortie");
     return { phase: "sortie", texte: `Figé par la signature de sortie${date ? ` du ${date}` : ""}` };
   }
   if (entreeSignee && entreePapier) {
@@ -34,7 +42,7 @@ export function figementCarte(
     };
   }
   if (entreeSignee) {
-    const date = dateSignaturePhase(signatures, "entree");
+    const date = dateAfficheePhase(dates, "entree");
     return { phase: "entree", texte: `Figé par la signature d'entrée${date ? ` du ${date}` : ""} (champs d'entrée)` };
   }
   return null;

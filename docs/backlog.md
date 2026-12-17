@@ -317,6 +317,13 @@ les trois parcours ci-dessus).
     champs (même contexte que la génération réelle,
     `contexteGarantiesDuBail`). Aucun changement de comportement : le
     backend les fournissait déjà.
+  - **C1, date de signature autour de minuit : corrigé** (commit « date
+    de la carte Signatures : date d'entrée et de sortie de l'état des
+    lieux (C1) »). La carte Signatures (« Fait le … ») et le badge « Figé
+    par la signature … du … » affichent `date_entree` / `date_sortie`
+    (posées en heure de Paris, celles du document), et non plus l'instant
+    de la dernière signature à l'heure du poste. Tests unitaires
+    (`figement-carte.test.ts`) ; aucun test e2e ne lit ce texte.
 
 - **Chantier financier de la résiliation, conception 1 « clore
   proprement » — résolu (2026-11-14, commits `8b6fb9f` et `55708ef`).**
