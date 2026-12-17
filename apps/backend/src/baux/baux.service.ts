@@ -21,6 +21,8 @@ import {
   MESSAGE_LOYER_VIDE_HORS_BROUILLON,
   MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION,
   MESSAGE_TRIMESTRE_REFERENCE_ABSENT,
+  avertissementCourrierRevisionCorrige,
+  calculerRevisionLoyer,
   messageCourrierRevisionDejaEnvoye,
   messageCourrierRevisionMisAJour,
   dateConvenueRattachee,
@@ -437,7 +439,9 @@ export class BauxService {
           dateEffet: revisionLoyer.dateEffet,
           tacheId: revisionLoyer.tacheId,
           loyerAvant: revisionLoyer.loyerAvant,
-          loyerApres: revisionLoyer.loyerApres
+          loyerApres: revisionLoyer.loyerApres,
+          indiceReferenceValeur: revisionLoyer.indiceReferenceValeur,
+          indicePrecedentValeur: revisionLoyer.indicePrecedentValeur
         })
         .from(revisionLoyer)
         .where(
@@ -465,12 +469,18 @@ export class BauxService {
       if (!bailCorrige) {
         throw new NotFoundException("Bail introuvable");
       }
-      const messageCourrier = await this.courrierRevisionApresCorrection(tx, bail, derniereIndexation, nouveauLoyer);
+      const { messageCourrier, avertissementCourrier } = await this.courrierRevisionApresCorrection(
+        tx,
+        bail,
+        derniereIndexation,
+        nouveauLoyer
+      );
 
       return {
         bail: this.versDto(bailCorrige as BailRow),
         ...(await this.echeancesARevoir(tx, bail, derniereIndexation?.dateEffet ?? null, nouveauLoyer, "corrige")),
-        messageCourrier
+        messageCourrier,
+        avertissementCourrier
       };
     });
   }
@@ -486,15 +496,29 @@ export class BauxService {
    * - tâche fait (courrier envoyé) : avertissement avec le montant du
    *   courrier envoyé ;
    * - sinon : null.
+   * Décision 5 du 2026-12-14 (défaut R1) : un courrier régénéré qui
+   * annonce un loyer égal à celui d'avant la révision, plus bas, ou
+   * au-delà du maximum IRL renvoie en plus `avertissementCourrier`, non
+   * bloquant (packages/core, avertissementCourrierRevisionCorrige).
    */
   private async courrierRevisionApresCorrection(
     tx: Pick<Database, "select" | "update">,
     bail: { id: string; appartementId: string },
-    derniereIndexation: { dateEffet: string; tacheId: string | null; loyerAvant: string; loyerApres: string } | undefined,
+    derniereIndexation:
+      | {
+          dateEffet: string;
+          tacheId: string | null;
+          loyerAvant: string;
+          loyerApres: string;
+          indiceReferenceValeur: string | null;
+          indicePrecedentValeur: string | null;
+        }
+      | undefined,
     nouveauLoyer: string
-  ): Promise<string | null> {
+  ): Promise<{ messageCourrier: string | null; avertissementCourrier: string | null }> {
+    const rien = { messageCourrier: null, avertissementCourrier: null };
     if (!derniereIndexation?.tacheId) {
-      return null;
+      return rien;
     }
     const [tacheRevision] = await tx
       .select({ id: tache.id, statut: tache.statut, metadata: tache.metadata })
@@ -502,7 +526,7 @@ export class BauxService {
       .where(and(eq(tache.id, derniereIndexation.tacheId), isNull(tache.archivedAt)))
       .limit(1);
     if (!tacheRevision) {
-      return null;
+      return rien;
     }
     const metadata = (tacheRevision.metadata ?? {}) as Record<string, unknown>;
     if (tacheRevision.statut === "en_cours") {
@@ -530,14 +554,22 @@ export class BauxService {
         },
         this.requestContext.getUtilisateurId()
       );
-      return messageCourrierRevisionMisAJour(nouveauLoyer);
+      const { indiceReferenceValeur, indicePrecedentValeur } = derniereIndexation;
+      const maximum =
+        indiceReferenceValeur !== null && indicePrecedentValeur !== null
+          ? calculerRevisionLoyer(derniereIndexation.loyerAvant, indiceReferenceValeur, indicePrecedentValeur)
+          : null;
+      return {
+        messageCourrier: messageCourrierRevisionMisAJour(nouveauLoyer),
+        avertissementCourrier: avertissementCourrierRevisionCorrige(derniereIndexation.loyerAvant, nouveauLoyer, maximum)
+      };
     }
     if (tacheRevision.statut === "fait") {
       const loyerDuCourrier =
         typeof metadata.notificationLoyerApres === "string" ? metadata.notificationLoyerApres : derniereIndexation.loyerApres;
-      return messageCourrierRevisionDejaEnvoye(loyerDuCourrier);
+      return { messageCourrier: messageCourrierRevisionDejaEnvoye(loyerDuCourrier), avertissementCourrier: null };
     }
-    return null;
+    return rien;
   }
 
   // Décision 2 de 16 h 04 (correction) et décision 3 de 16 h 40 (révision

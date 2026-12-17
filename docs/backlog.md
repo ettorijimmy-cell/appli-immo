@@ -2751,12 +2751,14 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
     vérifiez la boîte d'envoi avant de le marquer fait »).
     La liste des tâches n'a ni aperçu du courrier ni historique de la tâche
     dans le desktop.
-    Mineurs de la troisième relecture B4 : le courrier régénéré reprend
-    tout loyer corrigé sans contrôle (correction à l'ancien loyer → courrier
-    « de 800,00 à 800,00 », correction en baisse ou au-delà du maximum IRL
-    annoncée telle quelle) — question posée à Jimmy (avertissement ou
-    rien) ; ordre des locataires du courrier : ajouter `bail_locataires.id`
-    au tri pour un ordre strictement déterministe.
+    Mineurs de la troisième relecture B4 : **corrigé** (défaut R1,
+    décision 5 du 2026-12-14, commit « avertissement du courrier de
+    révision après correction (R1) ») — le courrier régénéré qui annonce
+    un loyer égal à celui d'avant la révision, plus bas, ou au-delà du
+    maximum IRL renvoie un avertissement non bloquant
+    (`avertissementCourrier`, affiché sous « Loyer » dans la fiche du
+    bail). Reste : ordre des locataires du courrier, ajouter
+    `bail_locataires.id` au tri pour un ordre strictement déterministe.
 - **Lot C, prescription de trois ans : après l'ADIL.** Signaux seulement,
   jamais de refus ni d'effacement : régularisation des charges sur une
   période ancienne (voir « Régularisation des charges », Prescription),

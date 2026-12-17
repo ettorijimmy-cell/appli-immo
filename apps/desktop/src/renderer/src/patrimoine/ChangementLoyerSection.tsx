@@ -25,6 +25,7 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
   const [envoiEnCours, setEnvoiEnCours] = useState(false);
   const [messageEcheances, setMessageEcheances] = useState<string | null>(null);
   const [messageCourrier, setMessageCourrier] = useState<string | null>(null);
+  const [avertissementCourrier, setAvertissementCourrier] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
 
   if (bail.statut === "brouillon" || bail.statut === "archive" || bail.loyerMensuel === null) {
@@ -39,6 +40,7 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
     setErreur(null);
     setMessageEcheances(null);
     setMessageCourrier(null);
+    setAvertissementCourrier(null);
     setConfirmation(null);
   }
 
@@ -54,6 +56,8 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
         // Décisions de 17 h 40 : courrier de révision en attente mis à
         // jour, ou avertissement s'il est déjà envoyé.
         setMessageCourrier(resultat.messageCourrier ?? null);
+        // Décision 5 du 2026-12-14 (R1) : avertissement non bloquant.
+        setAvertissementCourrier(resultat.avertissementCourrier ?? null);
       } else if (action === "hors_briky") {
         const resultat = await enregistrerRevisionHorsBriky(bail.id, { dateEffet, nouveauLoyer, motif });
         setConfirmation(`Révision faite hors Briky enregistrée : ${resultat.bail.loyerMensuel ?? ""} €.`);
@@ -105,6 +109,15 @@ export function ChangementLoyerSection({ bail, onChanged }: { bail: Bail; onChan
       {messageCourrier && (
         <p role="note" aria-label="Courrier de révision" className="rounded-md bg-amber-50 p-2 text-sm text-amber-800">
           {messageCourrier}
+        </p>
+      )}
+      {avertissementCourrier && (
+        <p
+          role="note"
+          aria-label="Avertissement sur le courrier de révision"
+          className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+        >
+          {avertissementCourrier}
         </p>
       )}
 

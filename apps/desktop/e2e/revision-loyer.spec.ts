@@ -170,6 +170,8 @@ test("révision appliquée par erreur puis loyer corrigé : courrier en attente 
   await expect(section.getByRole("note", { name: "Courrier de révision" })).toHaveText(
     "Le courrier de révision en attente a été mis à jour : 810,81 €."
   );
+  // 810,81 € = maximum exact : aucun avertissement (décision 5, R1).
+  await expect(section.getByRole("note", { name: "Avertissement sur le courrier de révision" })).toHaveCount(0);
   const tacheApres = await lire<TacheApi>(api, `/taches/${tache.id}`);
   expect(tacheApres.statut).toBe("en_cours");
   expect(String(tacheApres.metadata?.notificationCorps)).toContain("810.81");
@@ -183,6 +185,37 @@ test("révision appliquée par erreur puis loyer corrigé : courrier en attente 
     "Un courrier de révision a déjà été envoyé avec 810,81 € : pensez à informer le locataire du bon montant."
   );
   expect((await lire<BailApi>(api, `/baux/${bail.id}`)).loyerMensuel).toBe("810.00");
+});
+
+test("loyer corrigé sous le loyer d'avant la révision : courrier mis à jour, avertissement non bloquant affiché (décision 5, R1)", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const { logement, bail, tache } = await preparerTacheRevision(api, suffixe);
+  await fournirModeleRevisionLoyerEnBase(logement.sci.id);
+  const reponse = await api.patch(`/taches/${tache.id}/appliquer-revision`, {
+    data: { nouveauLoyerValide: "180.81", dateDemande: dateRelative(0) }
+  });
+  expect(reponse.status(), await reponse.text()).toBe(200);
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  const section = page.getByRole("region", { name: "Loyer" });
+  await section.getByRole("button", { name: "Corriger le loyer" }).click();
+  const formulaire = section.getByRole("form", { name: "Corriger le loyer" });
+  await formulaire.getByLabel("Loyer corrigé").fill("790,00");
+  await formulaire.getByLabel("Motif (obligatoire)").fill("Faute de frappe");
+  await formulaire.getByRole("button", { name: "Enregistrer" }).click();
+
+  await expect(section.getByRole("note", { name: "Courrier de révision", exact: true })).toHaveText(
+    "Le courrier de révision en attente a été mis à jour : 790,00 €."
+  );
+  await expect(section.getByRole("note", { name: "Avertissement sur le courrier de révision" })).toHaveText(
+    "Attention : le courrier de révision annonce maintenant une baisse du loyer (de 800,00 € à 790,00 €). Vérifiez le courrier avant de l'envoyer."
+  );
+  // Non bloquant : la correction est enregistrée.
+  expect((await lire<BailApi>(api, `/baux/${bail.id}`)).loyerMensuel).toBe("790.00");
 });
 
 test("limite d'un an dépassée : refus affiché, bouton désactivé, loyer inchangé", async ({ page, api, suffixe }) => {

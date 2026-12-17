@@ -2052,6 +2052,8 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
           const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "816.19", motif: "Faute de frappe : 186,19 au lieu de 816,19" });
 
           expect(resultat.messageCourrier).toBe("Le courrier de révision en attente a été mis à jour : 816,19 €.");
+          // 816,19 = maximum exact (800 × 145,17 / 142,29) : rien à signaler.
+          expect(resultat.avertissementCourrier).toBeNull();
           const apres = await metadataTache(tacheId);
           expect(apres.statut).toBe("en_cours");
           // Même gabarit, mêmes variables : seul le nouveau loyer change
@@ -2065,6 +2067,33 @@ describe("Tâches — révision de loyer (intégration Postgres réelle)", () =>
           expect(lignes.find((l) => l.nature === "indexation")).toMatchObject({ loyerAvant: "800.00", loyerApres: "186.19", tacheId });
           expect(lignes.find((l) => l.nature === "correction")).toMatchObject({ loyerAvant: "186.19", loyerApres: "816.19", tacheId: null });
           expect(await loyerDuBail(bail.id)).toBe("816.19");
+        });
+
+        // Décision 5 du 2026-12-14 (défaut R1) : avertissement non bloquant
+        // quand le courrier régénéré annonce un loyer égal à celui d'avant
+        // la révision (800 €), plus bas, ou au-delà du maximum (816,19 €).
+        it.each([
+          [
+            "800.00",
+            "Attention : le courrier de révision annonce maintenant un loyer inchangé (800,00 €, comme avant la révision). Vérifiez le courrier avant de l'envoyer."
+          ],
+          [
+            "790.00",
+            "Attention : le courrier de révision annonce maintenant une baisse du loyer (de 800,00 € à 790,00 €). Vérifiez le courrier avant de l'envoyer."
+          ],
+          [
+            "816.20",
+            "Attention : le loyer annoncé par le courrier de révision (816,20 €) dépasse le maximum de la révision (816,19 €, calculé sur 800,00 € et les indices IRL de la révision ; loi n° 89-462, art. 17-1, I). Vérifiez le courrier avant de l'envoyer."
+          ]
+        ])("correction à %s : courrier régénéré quand même, avertissement non bloquant", async (montant, avertissement) => {
+          const { bail, tacheId } = await revisionAppliqueeA18619();
+
+          const resultat = await bauxService.corrigerLoyer(bail.id, { nouveauLoyer: montant, motif: "Erreur de saisie" });
+
+          expect(resultat.avertissementCourrier).toBe(avertissement);
+          expect(resultat.messageCourrier).toMatch(/^Le courrier de révision en attente a été mis à jour/);
+          expect((await metadataTache(tacheId)).metadata.notificationLoyerApres).toBe(montant);
+          expect(await loyerDuBail(bail.id)).toBe(montant);
         });
 
         it("tâche faite (courrier envoyé) : correction acceptée avec l'avertissement exact, courrier inchangé", async () => {

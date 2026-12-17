@@ -143,6 +143,35 @@ export function messageCourrierRevisionMisAJour(loyerCorrige: string): string {
   return `Le courrier de révision en attente a été mis à jour : ${formaterMontantChiffres(montantEnCentimes(loyerCorrige))} €.`;
 }
 
+/**
+ * Décision 5 de Jimmy du 2026-12-14 (défaut R1 de l'audit) : après
+ * « Corriger le loyer », le courrier de révision en attente est régénéré
+ * au loyer corrigé. Avertissement NON bloquant si ce courrier annonce un
+ * loyer égal au loyer d'avant la révision, plus bas, ou au-delà du
+ * maximum de la révision (indices IRL de la révision). `maximum` null :
+ * indices inconnus, pas de comparaison. null si rien à signaler.
+ */
+export function avertissementCourrierRevisionCorrige(
+  loyerAvantRevision: string,
+  loyerCorrige: string,
+  maximum: string | null
+): string | null {
+  const euros = (montant: string) => `${formaterMontantChiffres(montantEnCentimes(montant))} €`;
+  const avant = montantEnCentimes(loyerAvantRevision);
+  const corrige = montantEnCentimes(loyerCorrige);
+  const verifier = "Vérifiez le courrier avant de l'envoyer.";
+  if (corrige === avant) {
+    return `Attention : le courrier de révision annonce maintenant un loyer inchangé (${euros(loyerCorrige)}, comme avant la révision). ${verifier}`;
+  }
+  if (corrige < avant) {
+    return `Attention : le courrier de révision annonce maintenant une baisse du loyer (de ${euros(loyerAvantRevision)} à ${euros(loyerCorrige)}). ${verifier}`;
+  }
+  if (maximum !== null && corrige > montantEnCentimes(maximum)) {
+    return `Attention : le loyer annoncé par le courrier de révision (${euros(loyerCorrige)}) dépasse le maximum de la révision (${euros(maximum)}, calculé sur ${euros(loyerAvantRevision)} et les indices IRL de la révision ; loi n° 89-462, art. 17-1, I). ${verifier}`;
+  }
+  return null;
+}
+
 export function messageCourrierRevisionDejaEnvoye(loyerDuCourrier: string): string {
   return `Un courrier de révision a déjà été envoyé avec ${formaterMontantChiffres(montantEnCentimes(loyerDuCourrier))} € : pensez à informer le locataire du bon montant.`;
 }

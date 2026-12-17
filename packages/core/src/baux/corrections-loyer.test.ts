@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  avertissementCourrierRevisionCorrige,
   dateConvenueRattachee,
   echeancesACorrigerApresCorrection,
   MESSAGE_DEPOT_VIDE_HORS_BROUILLON,
@@ -225,6 +226,33 @@ describe("courrier de révision après une correction (décisions de 17 h 40)", 
     expect(MESSAGE_MODELE_COURRIER_ABSENT_CORRECTION).toBe(
       "Correction impossible : le courrier de révision en attente doit être mis à jour, mais le modèle de courrier « revision_loyer » est introuvable (lancer seed:modele-revision-loyer). Rien n'a été enregistré."
     );
+  });
+});
+
+// Décision 5 du 2026-12-14 (défaut R1) : avertissement non bloquant.
+describe("avertissementCourrierRevisionCorrige", () => {
+  it("loyer égal au loyer d'avant la révision", () => {
+    expect(avertissementCourrierRevisionCorrige("800.00", "800.00", "816.19")).toBe(
+      "Attention : le courrier de révision annonce maintenant un loyer inchangé (800,00 €, comme avant la révision). Vérifiez le courrier avant de l'envoyer."
+    );
+  });
+
+  it("loyer plus bas que celui d'avant la révision", () => {
+    expect(avertissementCourrierRevisionCorrige("800.00", "790.00", "816.19")).toBe(
+      "Attention : le courrier de révision annonce maintenant une baisse du loyer (de 800,00 € à 790,00 €). Vérifiez le courrier avant de l'envoyer."
+    );
+  });
+
+  it("loyer au-delà du maximum IRL (un centime de trop)", () => {
+    expect(avertissementCourrierRevisionCorrige("800.00", "816.20", "816.19")).toBe(
+      "Attention : le loyer annoncé par le courrier de révision (816,20 €) dépasse le maximum de la révision (816,19 €, calculé sur 800,00 € et les indices IRL de la révision ; loi n° 89-462, art. 17-1, I). Vérifiez le courrier avant de l'envoyer."
+    );
+  });
+
+  it("hausse jusqu'au maximum compris : rien à signaler ; maximum inconnu : pas de comparaison", () => {
+    expect(avertissementCourrierRevisionCorrige("800.00", "816.19", "816.19")).toBeNull();
+    expect(avertissementCourrierRevisionCorrige("800.00", "800.01", "816.19")).toBeNull();
+    expect(avertissementCourrierRevisionCorrige("800.00", "900.00", null)).toBeNull();
   });
 });
 

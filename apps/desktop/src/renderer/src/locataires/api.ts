@@ -285,6 +285,10 @@ export interface ResultatCorrectionLoyer {
   // attente mis à jour, ou avertissement si déjà envoyé ; absent pour une
   // révision hors Briky.
   messageCourrier?: string | null;
+  // Décision 5 du 2026-12-14 (défaut R1) : courrier régénéré annonçant un
+  // loyer égal à celui d'avant la révision, plus bas, ou au-delà du
+  // maximum IRL ; non bloquant.
+  avertissementCourrier?: string | null;
 }
 
 export function corrigerLoyer(id: string, input: { nouveauLoyer: string; motif: string }): Promise<ResultatCorrectionLoyer> {
