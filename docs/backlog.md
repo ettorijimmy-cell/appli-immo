@@ -289,6 +289,48 @@ les trois parcours ci-dessus).
 
 ## Dette technique
 
+- **Coupure de la base en pleine transaction (`postgres` 3.4.9)** —
+  décisions 23 et 25 de Jimmy (2026-12-17).
+  - **Filet de sécurité `uncaughtException` (option A) : non codé, question
+    reposée à Jimmy.** Essai sur une base jetable : quand l'exception
+    (`nextWrite`, socket nulle) est ignorée, la connexion concernée ne sert
+    plus jamais. `nextWrite` échoue avant de remettre à zéro `chunk` et
+    `nextWriteTimer` : à la reconnexion, plus rien n'est envoyé. Chaque
+    requête qui tombe sur cette connexion attend `connect_timeout` (30 s par
+    défaut) puis échoue en `CONNECT_TIMEOUT`, jusqu'au redémarrage du
+    processus. L'arrêt actuel (code 1, conteneur relancé) est plus sain.
+  - **Demi-transaction reproduite** (cas 1 du ticket #1248) : si le code
+    d'une transaction attend autre chose pendant que sa connexion est
+    coupée, la requête suivante part sur une connexion rouverte, **hors
+    transaction**, et reste enregistrée alors que la transaction est
+    rejetée. Garde essayée hors dépôt avec succès : envelopper `begin` dans
+    `packages/db/src/client.ts` pour refuser toute requête d'une
+    transaction déjà rejetée. Elle supprime la demi-transaction, mais pas
+    l'exception quand une requête est en vol (`rollback` interne de la
+    bibliothèque).
+  - **Relecture des transactions du backend** (65 appels, suivis jusque dans
+    les fonctions appelées) : une seule attend un service extérieur,
+    `TachesService.envoyerNotification` (SMTP, puis copie de la pièce jointe
+    sur S3), voulu pour tenir le verrou de la tâche et protégé par la
+    décision 20. Trois autres attendent des lectures faites par une seconde
+    connexion à la base : `CandidatsService` (conversion en locataire,
+    lecture de l'utilisateur), `TachesJobService` (bilan de régularisation,
+    job annuel et déclenchement manuel). Correction proposée : passer la
+    transaction à ces lectures.
+  - **Chantier « passage à `postgres` 4 »** (option C, mise à jour de
+    dépendance acceptée, entre les deux déploiements). Corrige les deux
+    défauts à la source. Points à risque :
+    - paramètres typés par le serveur (`infer: false`) : un `Date` comparé à
+      une colonne `date` ou `timestamp` est lu en UTC, `date_trunc` demande
+      un cast ; relire toutes les requêtes `sql` brutes ;
+    - `sql.array()` retiré ;
+    - module ES seulement : `require` possible en Node 24, sous `.default` ;
+      vérifier le build CommonJS du backend et l'image Docker ;
+    - `drizzle-orm` 0.38.4 accepte `postgres >=3`, pilote non essayé en 4 ;
+    - un COMMIT auquel le serveur répond ROLLBACK rejette désormais ;
+    - tests : toute la suite, la coupure réelle (`pg_terminate_backend`) et
+      la demi-transaction. Effort estimé : 2 à 3 jours.
+
 - **Lot 3 de l'audit du 2026-12-14 (documents)** — décisions 8 à 11 et 24
   de Jimmy (2026-12-14 et 2026-12-17) :
   - **C4, date de fin du bail : corrigé** (décision 8, commit « date de
