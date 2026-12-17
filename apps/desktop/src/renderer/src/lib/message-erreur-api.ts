@@ -22,3 +22,13 @@ export function messageErreurApi(erreur: unknown, messageParDefaut: string): str
   }
   return messageParDefaut;
 }
+
+// Même message, suivi de la liste `champsManquants` quand le backend en
+// renvoie une (quittance, sur la carte d'une tâche : pas la place d'une
+// liste à puces comme pour le bail). Pas dans messageErreurApi : l'état des
+// lieux écrit déjà ses champs dans le message, ils y seraient deux fois.
+export function messageErreurAvecChampsManquants(erreur: unknown, messageParDefaut: string): string {
+  const message = messageErreurApi(erreur, messageParDefaut);
+  const champs = erreur instanceof ApiError ? (erreur.champsManquants ?? []) : [];
+  return champs.length > 0 ? `${message} : ${champs.join(" ; ")}.` : message;
+}

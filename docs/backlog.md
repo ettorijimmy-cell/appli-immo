@@ -394,6 +394,19 @@ les trois parcours ci-dessus).
     serveur. `apps/backend/src/common/modeles-word-embarques.spec.ts`
     vérifie que chaque modèle Word lu par un service est versionné et copié
     au build.
+  - **Quittance refusée sans dire pourquoi : corrigé** (constaté par Jimmy
+    le 2026-12-17, commit « liste des champs manquants de la quittance »).
+    La carte de la tâche affiche la liste renvoyée par le backend, pour
+    « Générer la quittance » et pour « Envoyer ». Couvert par l'e2e
+    (`quittance-tache.spec.ts`) ; envoi par e-mail testé en intégration.
+  - **Quittance impossible pour une échéance saisie à la main (ouvert,
+    question à Jimmy).** « Nouveau paiement » ne demande qu'un montant :
+    `paiements.loyer_hors_charges` et `charges` restent vides, la quittance
+    est refusée et aucun écran ne permet de les compléter. Le versement est
+    aussi exclu du calcul des provisions de la régularisation des charges
+    (journalisé seulement). Même cas : échéances antérieures au 2026-08-31,
+    et échéance d'entrée des baux activés avant le 2026-09-17. Une échéance
+    saisie à la main empêche aussi le job de créer celle du même mois.
   - **Format des e-mails : aligné sur les documents** (décision 36 du
     2026-12-17, commit « dates et montants des e-mails au format
     français »). Dates JJ/MM/AAAA et montants avec une virgule dans les

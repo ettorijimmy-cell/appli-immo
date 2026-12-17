@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./authenticated-fetch";
-import { messageErreurApi } from "./message-erreur-api";
+import { messageErreurApi, messageErreurAvecChampsManquants } from "./message-erreur-api";
 
 describe("messageErreurApi", () => {
   it("affiche le message métier renvoyé par le backend (ApiError exploitable)", () => {
@@ -39,5 +39,26 @@ describe("messageErreurApi", () => {
 
   it("retombe sur le message par défaut pour une valeur rejetée qui n'est pas une erreur", () => {
     expect(messageErreurApi("refus", "Repli")).toBe("Repli");
+  });
+});
+
+describe("messageErreurAvecChampsManquants", () => {
+  const MESSAGE = "Génération impossible : champs obligatoires manquants";
+
+  it("ajoute tous les champs manquants à la suite du message", () => {
+    const erreur = new ApiError(400, MESSAGE, ["Nom du locataire", "Date de règlement"]);
+    expect(messageErreurAvecChampsManquants(erreur, "Repli")).toBe(
+      "Génération impossible : champs obligatoires manquants : Nom du locataire ; Date de règlement."
+    );
+  });
+
+  it("garde le message seul sans liste, ou avec une liste vide", () => {
+    expect(messageErreurAvecChampsManquants(new ApiError(404, "Paiement introuvable"), "Repli")).toBe("Paiement introuvable");
+    expect(messageErreurAvecChampsManquants(new ApiError(400, MESSAGE, []), "Repli")).toBe(MESSAGE);
+  });
+
+  it("retombe sur le message par défaut comme messageErreurApi", () => {
+    expect(messageErreurAvecChampsManquants(new ApiError(500, "Internal server error"), "Repli")).toBe("Repli");
+    expect(messageErreurAvecChampsManquants(new TypeError("fetch failed"), "Repli")).toBe("Repli");
   });
 });

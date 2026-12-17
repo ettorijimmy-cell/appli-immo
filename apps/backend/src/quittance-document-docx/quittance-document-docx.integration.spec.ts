@@ -34,6 +34,7 @@ import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
 import { PaiementsModule } from "../paiements/paiements.module";
+import { PaiementsService } from "../paiements/paiements.service";
 import { ScisModule } from "../scis/scis.module";
 import { ScisService } from "../scis/scis.service";
 import { createTransactionalTestHooks } from "../test-utils/transactional-test";
@@ -510,39 +511,37 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     ).rejects.toThrow(BadRequestException);
   });
 
-  it("bloque si loyerHorsCharges/charges sont absents (échéance antérieure au 2026-08-31)", async () => {
+  // Les échéances créées par Briky (activation, job mensuel, préavis) ont
+  // toujours ces deux colonnes ; « Nouveau paiement » ne demande qu'un
+  // montant (constaté par Jimmy le 2026-12-17).
+  it("bloque une échéance saisie à la main (loyerHorsCharges/charges absents) avec la liste exacte", async () => {
     const { bailId } = await creerBailAvecTitulaire();
-    // Depuis la correction du 2026-09-17 (docs/backlog.md), activer() fige
-    // aussi loyerHorsCharges/charges sur l'échéance d'entrée — il n'existe
-    // donc plus de cas réel qui produise naturellement des colonnes nulles.
-    // On simule ici une échéance ANTÉRIEURE à l'introduction de ces
-    // colonnes (2026-08-31), jamais rétro-remplie (voir packages/db/src/
-    // schema/paiements.ts) : seul cas encore possible en pratique.
-    const [echeanceJanvier] = await db.select().from(paiements).where(eq(paiements.bailId, bailId)).limit(1);
-    if (!echeanceJanvier) throw new Error("Échéance de janvier attendue introuvable");
-    await db
-      .update(paiements)
-      .set({ loyerHorsCharges: null, charges: null })
-      .where(eq(paiements.id, echeanceJanvier.id));
+    const echeance = await moduleRef
+      .get(PaiementsService)
+      .create({ bailId, type: "loyer", montant: "500.00", dateEcheance: "2026-03-05" });
     await versementsService.ajouter({
-      paiementId: echeanceJanvier.id,
-      montant: echeanceJanvier.montant,
+      paiementId: echeance.id,
+      montant: "500.00",
       mode: "virement",
-      dateVersement: "2026-01-05"
+      dateVersement: "2026-03-05"
     });
 
     let erreur: unknown;
     try {
       await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
-        quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeanceJanvier.id)
+        quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeance.id)
       );
     } catch (err) {
       erreur = err;
     }
     expect(erreur).toBeInstanceOf(BadRequestException);
-    const reponse = (erreur as BadRequestException).getResponse() as { champsManquants: string[] };
-    expect(reponse.champsManquants).toContain("Montant du loyer hors charges (échéance antérieure au 2026-08-31 ?)");
-    expect(reponse.champsManquants).toContain("Montant des charges (échéance antérieure au 2026-08-31 ?)");
+    expect((erreur as BadRequestException).getResponse()).toEqual({
+      message: "Génération impossible : champs obligatoires manquants",
+      champsManquants: [
+        "Montant du loyer hors charges (échéance saisie à la main, ou antérieure au 31/08/2026)",
+        "Montant des charges (échéance saisie à la main, ou antérieure au 31/08/2026)"
+      ]
+    });
   });
 
   it("bloque si aucun titulaire actif n'est rattaché au bail", async () => {
@@ -579,7 +578,7 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     }
     expect(erreur).toBeInstanceOf(BadRequestException);
     const reponse = (erreur as BadRequestException).getResponse() as { champsManquants: string[] };
-    expect(reponse.champsManquants).toContain("Nom du locataire");
+    expect(reponse.champsManquants).toEqual(["Nom du locataire"]);
   });
 
   it("bloque avec NotFoundException si le paiement n'existe pas", async () => {

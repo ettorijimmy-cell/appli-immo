@@ -8,10 +8,11 @@
  *
  * `loyerHorsCharges`/`charges` proviennent des colonnes FIGÉES de
  * `paiements` (jamais recalculées depuis les valeurs actuelles du bail —
- * voir packages/db/src/schema/paiements.ts) : une échéance générée avant
- * l'ajout de ces colonnes (2026-08-31) les a nulles, la génération bloque
- * alors explicitement plutôt que d'imprimer un montant recalculé
- * potentiellement faux.
+ * voir packages/db/src/schema/paiements.ts). Elles sont nulles sur une
+ * échéance saisie à la main (« Nouveau paiement » : un seul montant) et sur
+ * une échéance créée avant l'ajout de ces colonnes (2026-08-31) : la
+ * génération bloque alors explicitement plutôt que d'imprimer un montant
+ * recalculé potentiellement faux.
  */
 export interface DonneesCompletudeQuittance {
   nomBailleur: string | null;
@@ -23,6 +24,8 @@ export interface DonneesCompletudeQuittance {
   dateReglement: string | null;
   villeEmission: string | null;
 }
+
+const ECHEANCE_SANS_DETAIL = "(échéance saisie à la main, ou antérieure au 31/08/2026)";
 
 export function validerCompletudeGenerationQuittance(donnees: DonneesCompletudeQuittance): string[] {
   const manquants: string[] = [];
@@ -40,10 +43,10 @@ export function validerCompletudeGenerationQuittance(donnees: DonneesCompletudeQ
     manquants.push("Période");
   }
   if (donnees.loyerHorsCharges === null) {
-    manquants.push("Montant du loyer hors charges (échéance antérieure au 2026-08-31 ?)");
+    manquants.push(`Montant du loyer hors charges ${ECHEANCE_SANS_DETAIL}`);
   }
   if (donnees.charges === null) {
-    manquants.push("Montant des charges (échéance antérieure au 2026-08-31 ?)");
+    manquants.push(`Montant des charges ${ECHEANCE_SANS_DETAIL}`);
   }
   if (donnees.dateReglement === null) {
     manquants.push("Date de règlement");

@@ -2097,8 +2097,12 @@ mécanique que `bail-document-docx`/`etat-des-lieux-document-docx`) — jamais p
 uniquement, cohérent avec les deux précédents). Lit directement
 `paiements.loyer_hors_charges`/`paiements.charges` (jamais recalculés) et
 bloque explicitement (`validerCompletudeGenerationQuittance`, packages/core)
-si l'échéance est antérieure au 2026-08-31 (ces deux colonnes encore
-`NULL`) plutôt que d'imprimer un montant recalculé potentiellement faux.
+si ces deux colonnes sont `NULL` plutôt que d'imprimer un montant recalculé
+potentiellement faux : échéance antérieure au 2026-08-31, ou **saisie à la
+main** (« Nouveau paiement », `PaiementsService.create` : un seul montant).
+Aucun écran ne permet aujourd'hui de les compléter (docs/backlog.md). Refus
+en 400 avec `champsManquants` (liste exacte, en français), affichée sur la
+carte de la tâche, pour « Générer la quittance » comme pour « Envoyer ».
 Date de règlement résolue via le dernier `versements` actif du paiement
 (même précédent que "date de versement loyer précédent locataire" dans
 `bail-document-docx.service.ts`). Résolution du bailleur partagée avec

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "crypto";
 import path from "path";
+import { BadRequestException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -38,6 +39,7 @@ import { SmtpEnvoiService } from "../messagerie/smtp-envoi.service";
 import { ModelesCourrierModule } from "../modeles-courrier/modeles-courrier.module";
 import { ModelesCourrierService } from "../modeles-courrier/modeles-courrier.service";
 import { PaiementsModule } from "../paiements/paiements.module";
+import { PaiementsService } from "../paiements/paiements.service";
 import { UsersModule } from "../users/users.module";
 import { TachesJobService } from "./taches-job.service";
 import { TachesModule } from "./taches.module";
@@ -235,6 +237,47 @@ describe.skipIf(!SERVEUR_JETABLE)("Lectures pendant une transaction, une seule c
 
     expect(resultat.statut).toBe("fait");
     expect(envois).toEqual([{ destinataire: "lea.durand@example.com", pieceJointe: `quittance-${paiement!.id}.docx` }]);
+  });
+
+  it("envoi refusé d'une quittance incomplète : liste exacte des champs manquants, aucun e-mail, tâche inchangée", async () => {
+    const envoisAvant = envois.length;
+    // Échéance saisie à la main (« Nouveau paiement ») : un seul montant.
+    const paiement = await moduleRef
+      .get(PaiementsService)
+      .create({ bailId, type: "loyer", montant: "500.00", dateEcheance: "2024-06-05" });
+    await db.insert(versements).values({ paiementId: paiement.id, montant: "500.00", dateVersement: "2024-06-05", mode: "virement" });
+    await db.update(paiements).set({ statut: "paye" }).where(eq(paiements.id, paiement.id));
+    const [ligne] = await db
+      .insert(tache)
+      .values({
+        type: "quittance_mensuelle",
+        statut: "a_faire",
+        origine: "planifiee",
+        bailId,
+        appartementId,
+        locataireId,
+        paiementId: paiement.id,
+        organisationId,
+        metadata: { notificationObjet: "Quittance", notificationCorps: "Voici votre quittance." }
+      })
+      .returning();
+
+    const erreur: unknown = await moduleRef
+      .get(TachesService)
+      .envoyerNotification(ligne!.id)
+      .catch((err: unknown) => err);
+
+    expect(erreur).toBeInstanceOf(BadRequestException);
+    expect((erreur as BadRequestException).getResponse()).toEqual({
+      message: "Génération impossible : champs obligatoires manquants",
+      champsManquants: [
+        "Montant du loyer hors charges (échéance saisie à la main, ou antérieure au 31/08/2026)",
+        "Montant des charges (échéance saisie à la main, ou antérieure au 31/08/2026)"
+      ]
+    });
+    expect(envois).toHaveLength(envoisAvant);
+    const [apres] = await db.select().from(tache).where(eq(tache.id, ligne!.id));
+    expect(apres).toEqual(ligne);
   });
 
   it("bilan de régularisation : calcul, tâche et courrier, enregistrés ensemble", async () => {

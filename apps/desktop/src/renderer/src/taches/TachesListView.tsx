@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../lib/authenticated-fetch";
+import { messageErreurAvecChampsManquants } from "../lib/message-erreur-api";
 import { obtenirStatutBoiteMailDediee } from "../messagerie/api";
 import {
   envoyerNotificationTache,
@@ -187,7 +188,9 @@ function TacheItem({
       await envoyerNotificationTache(tache.id);
       await onChanged();
     } catch (err) {
-      setNotificationError(err instanceof ApiError ? err.message : "Impossible d'envoyer la notification");
+      // La quittance jointe est générée à l'envoi : mêmes champs manquants
+      // que « Générer la quittance ».
+      setNotificationError(messageErreurAvecChampsManquants(err, "Impossible d'envoyer la notification"));
       setIsSendingNotification(false);
     }
   }
@@ -209,11 +212,14 @@ function TacheItem({
     try {
       await genererDocumentQuittance(tache.paiementId);
     } catch (err) {
-      // instanceof Error : couvre aussi l'échec du canal IPC
-      // documents:ouvrirTemporaire (ex. aucune application associée à
-      // .docx), pas seulement une ApiError de génération — même raison que
-      // BailTabs.handleGenererDocument.
-      setDocumentError(err instanceof Error ? err.message : "Impossible de générer la quittance");
+      // Une Error qui n'est pas une ApiError garde son message : échec du
+      // canal IPC documents:ouvrirTemporaire (ex. aucune application
+      // associée à .docx) — même raison que BailTabs.handleGenererDocument.
+      setDocumentError(
+        err instanceof Error && !(err instanceof ApiError)
+          ? err.message
+          : messageErreurAvecChampsManquants(err, "Impossible de générer la quittance")
+      );
     } finally {
       setIsGeneratingDocument(false);
     }

@@ -40,7 +40,9 @@ describe("validerCompletudeGenerationQuittance", () => {
       loyerHorsCharges: null,
       charges: null
     });
-    expect(manquants).toContain("Montant du loyer hors charges (échéance antérieure au 2026-08-31 ?)");
-    expect(manquants).toContain("Montant des charges (échéance antérieure au 2026-08-31 ?)");
+    expect(manquants).toEqual([
+      "Montant du loyer hors charges (échéance saisie à la main, ou antérieure au 31/08/2026)",
+      "Montant des charges (échéance saisie à la main, ou antérieure au 31/08/2026)"
+    ]);
   });
 });
