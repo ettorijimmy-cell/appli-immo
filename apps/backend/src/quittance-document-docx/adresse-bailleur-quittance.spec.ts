@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placerAdresseBailleur } from "./adresse-bailleur-quittance";
 
-// Mêmes paragraphes que le vrai modèle de quittance (hors dépôt) : le nom du
+// Mêmes paragraphes que le vrai modèle de quittance (assets/) : le nom du
 // bailleur y figure deux fois.
 const LIGNE_BAILLEUR =
   '<w:p w14:paraId="04F25A8A"><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Bailleur : </w:t></w:r><w:r><w:t>{Nom du bailleur}</w:t></w:r></w:p>';

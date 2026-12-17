@@ -17,6 +17,10 @@
       {
         "include": "acte-cautionnement-docx/assets/**/*",
         "watchAssets": true
+      },
+      {
+        "include": "quittance-document-docx/assets/**/*",
+        "watchAssets": true
       }
     ]
   }

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import path from "path";
-import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, InternalServerErrorException, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test, type TestingModule } from "@nestjs/testing";
 import {
@@ -17,7 +17,7 @@ import {
 import { formaterDateCourteFr } from "core";
 import { and, eq } from "drizzle-orm";
 import PizZip from "pizzip";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AlertesJobService } from "../alertes/alertes-job.service";
 import { AlertesModule } from "../alertes/alertes.module";
 import { AppartementsModule } from "../appartements/appartements.module";
@@ -230,8 +230,43 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
     expect(texte).toContain("Brive");
   });
 
-  // Décision 33 du 2026-12-17 : contrôle sur le texte COMPLET du document.
-  it("toutes les dates en JJ/MM/AAAA et tous les montants avec une virgule", async () => {
+  // Décision 35 du 2026-12-17 : modèle absent → message clair, jamais le
+  // chemin du serveur (même règle que bail-document-docx).
+  it("modèle introuvable : message exploitable, chemin dans le journal seulement", async () => {
+    const { bailId } = await creerBailAvecTitulaire();
+    const [echeance] = await db.select().from(paiements).where(eq(paiements.bailId, bailId)).limit(1);
+    await versementsService.ajouter({
+      paiementId: echeance!.id,
+      montant: "800.00",
+      mode: "virement",
+      dateVersement: "2026-01-05"
+    });
+    const cheminInexistant = path.join(__dirname, "__fixtures__", "modele-qui-n-existe-pas.docx");
+    (quittanceDocumentDocxService as unknown as { templatePath: string }).templatePath = cheminInexistant;
+    const journal = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    try {
+      const erreur = await requestContextService
+        .executerAvecContexte({ utilisateurId: userId }, () =>
+          quittanceDocumentDocxService.genererDocumentQuittanceDocx(echeance!.id)
+        )
+        .catch((e: unknown) => e);
+      expect(erreur).toBeInstanceOf(InternalServerErrorException);
+      expect((erreur as Error).message).toBe(
+        "Le modèle de quittance est introuvable sur le serveur. Contactez l'administrateur."
+      );
+      expect(journal).toHaveBeenCalledWith(`Modèle de quittance introuvable au chemin résolu : ${cheminInexistant}`);
+    } finally {
+      journal.mockRestore();
+    }
+  });
+
+  // Décision 33 du 2026-12-17 : contrôle sur le texte COMPLET du document,
+  // y compris avec le vrai modèle, embarqué dans l'image (décision 35).
+  it.each([
+    ["modèle de test", FIXTURE_TEMPLATE],
+    ["modèle réel", path.join(__dirname, "assets", "modele-quittance.docx")]
+  ])("toutes les dates en JJ/MM/AAAA et tous les montants avec une virgule (%s)", async (_nom, modele) => {
+    (quittanceDocumentDocxService as unknown as { templatePath: string }).templatePath = modele;
     const { bailId } = await creerBailAvecTitulaire();
     const [echeance] = await db
       .update(paiements)
@@ -253,7 +288,14 @@ describe("Génération docx de la quittance (intégration Postgres réelle)", ()
 
     expect(texte.match(/\d{4}-\d{2}-\d{2}/g)).toBeNull();
     expect(texte.match(/\d\.\d/g)).toBeNull();
+    // Aucune balise oubliée, aucune valeur absente imprimée.
+    expect(texte).not.toMatch(/[{}]|undefined|null/);
     for (const attendu of [
+      "Bailleur :",
+      "SCI Quittance Docx Test",
+      "1 rue de Test, 75001 Paris", // adresse du bailleur (décision 29)
+      "Ilan Devos",
+      "janvier 2026",
       "1\u00a0250,50", // loyer (milliers : espace insécable, comme le bail)
       "80,30", // charges
       "1\u00a0330,80", // total

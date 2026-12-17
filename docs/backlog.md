@@ -382,15 +382,18 @@ les trois parcours ci-dessus).
     bail »). Dates de paiement et d'émission en JJ/MM/AAAA, loyer, charges
     et total avec une virgule, mêmes fonctions. Modèle Word inchangé. Test
     sur le texte complet de la quittance.
-  - **Modèle de quittance absent de l'image de production (ouvert,
-    décision 34, à corriger avant le premier déploiement).** Vérifié dans
-    l'image `3cf87d8` : les modèles du bail, de l'acte et de l'état des
-    lieux y sont (`dist/…/assets`), pas celui de la quittance. Le service le
-    cherche par défaut dans `tmp/`, exclu par `.dockerignore` et jamais
+  - **Modèle de quittance absent de l'image de production : corrigé**
+    (décisions 34 et 35), **à déployer**. Dans l'image `3cf87d8`, le
+    service le cherchait dans `tmp/`, exclu par `.dockerignore` et jamais
     versionné : « Générer la quittance » et l'envoi de la quittance par
-    e-mail échouent en 500 (« Internal server error »). Correction proposée
-    à Jimmy : modèle versionné dans `quittance-document-docx/assets/` comme
-    le bail (`1547bc5`), message clair si le modèle manque.
+    e-mail y échouent en 500 (« Internal server error »). Modèle désormais
+    versionné dans `quittance-document-docx/assets/modele-quittance.docx` et
+    copié dans `dist/` (`nest-cli.json`), comme le bail (`1547bc5`) ;
+    `QUITTANCE_DOCUMENT_DOCX_TEMPLATE_PATH` reste une surcharge facultative.
+    Modèle manquant : message clair au desktop, chemin au journal du
+    serveur. `apps/backend/src/common/modeles-word-embarques.spec.ts`
+    vérifie que chaque modèle Word lu par un service est versionné et copié
+    au build.
   - **C6, fiche propriétaire : fait** (décisions 10 et 26 à 29 du
     2026-12-17). Table `proprietaire` et `bien.proprietaire_id` (migration
     0085, avec reprise des biens en nom propre), routes `/proprietaires`,

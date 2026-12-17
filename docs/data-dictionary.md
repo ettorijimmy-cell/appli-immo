@@ -2091,9 +2091,9 @@ erreur de résolution jamais fatale au job).
 
 **`QuittanceDocumentDocxService`** (`apps/backend/src/quittance-document-docx`,
 route `POST /paiements/:id/document-quittance-docx`) génère le document
-(docxtemplater/pizzip, chemin de template via `QUITTANCE_DOCUMENT_DOCX_
-TEMPLATE_PATH`, même mécanique que `bail-document-docx`/
-`etat-des-lieux-document-docx`) — jamais persisté (streamé au client
+(docxtemplater/pizzip, modèle embarqué `assets/modele-quittance.docx`,
+surcharge facultative `QUITTANCE_DOCUMENT_DOCX_TEMPLATE_PATH`, même
+mécanique que `bail-document-docx`/`etat-des-lieux-document-docx`) — jamais persisté (streamé au client
 uniquement, cohérent avec les deux précédents). Lit directement
 `paiements.loyer_hors_charges`/`paiements.charges` (jamais recalculés) et
 bloque explicitement (`validerCompletudeGenerationQuittance`, packages/core)

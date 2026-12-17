@@ -1,6 +1,14 @@
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import path from "path";
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   decomposerDate,
@@ -43,9 +51,13 @@ export class QuittanceDocumentDocxService {
     private readonly bienService: BienService,
     config: ConfigService
   ) {
+    // Relatif au fichier compilé, comme bail-document-docx : assets/ est
+    // copié dans dist/ au build (nest-cli.json), donc présent dans l'image
+    // (décision 35 du 2026-12-17 ; avant, le modèle était cherché dans tmp/,
+    // absent de l'image). La variable reste une surcharge facultative.
     this.templatePath =
       config.get<string>("QUITTANCE_DOCUMENT_DOCX_TEMPLATE_PATH") ??
-      path.join(process.cwd(), "..", "..", "tmp", "Modèle quittance.docx");
+      path.join(__dirname, "assets", "modele-quittance.docx");
   }
 
   // executeur : la transaction de l'appelant (envoi de la quittance par
@@ -213,6 +225,14 @@ export class QuittanceDocumentDocxService {
   }
 
   private rendreDocument(donneesBalises: Record<string, string>, adresseBailleur: string | null): Buffer {
+    if (!existsSync(this.templatePath)) {
+      // Le chemin va dans le journal du serveur, jamais au client (même
+      // règle que bail-document-docx).
+      this.logger.error(`Modèle de quittance introuvable au chemin résolu : ${this.templatePath}`);
+      throw new InternalServerErrorException(
+        "Le modèle de quittance est introuvable sur le serveur. Contactez l'administrateur."
+      );
+    }
     const contenu = readFileSync(this.templatePath, "binary");
     const zip = new PizZip(contenu);
     const documentXml = placerAdresseBailleur(zip.file("word/document.xml")!.asText());
