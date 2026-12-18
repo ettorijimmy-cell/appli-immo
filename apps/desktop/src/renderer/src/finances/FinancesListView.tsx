@@ -334,6 +334,10 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    // Réponse périmée ignorée (effet rejoué en dev par StrictMode), et le
+    // premier bail n'est proposé que si aucun n'est encore choisi : un
+    // second chargement ne remplace jamais le bail sélectionné.
+    let perime = false;
     void (async () => {
       const tous = await listBaux();
       const actifs = tous.filter((b) => b.statut === "actif" || b.statut === "preavis");
@@ -347,11 +351,18 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
           };
         })
       );
+      if (perime) {
+        return;
+      }
       setBauxActifs(avecLabel);
-      if (avecLabel[0]) {
-        setBailId(avecLabel[0].bail.id);
+      const premier = avecLabel[0];
+      if (premier) {
+        setBailId((choisi) => choisi || premier.bail.id);
       }
     })();
+    return () => {
+      perime = true;
+    };
   }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
