@@ -2890,9 +2890,12 @@ heure de Paris, ces dates donnent la veille :
   (tâches, alertes, échéances du job mensuel). Question à trancher :
   auteur à la création pour toutes les tables métier (règle CLAUDE.md), ou
   trace de création par `journal_audit` là où elle existe ?
-- **`GET /etats-des-lieux?bailId=`** avec un `bailId` qui n'est pas un
-  UUID : 500 (erreur Postgres) au lieu de 400. Ajouter `ParseUUIDPipe`,
-  comme sur `/etats-des-lieux/abandonnes`.
+- **Fait** (lot 4, défaut X1 de l'audit du 2026-12-14) :
+  **`GET /etats-des-lieux?bailId=`** avec un `bailId` qui n'est pas un
+  UUID (ou absent) : 400 au lieu de 500 (erreur Postgres), `ParseUUIDPipe`
+  comme sur `/etats-des-lieux/abandonnes`. Tous les appelants (desktop,
+  téléphone) passent un UUID. Test : requêtes HTTP réelles sur le
+  contrôleur (`etats-des-lieux-bail-id.spec.ts`, service simulé).
 - **argon2** : si un autre outil qu'argon2 pour Node doit un jour lire
   les empreintes (vérificateur PHC strict), réécrire à la connexion celles
   qui sont à l'ancien ordre (option (b), non retenue).

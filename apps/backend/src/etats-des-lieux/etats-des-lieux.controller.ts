@@ -24,8 +24,10 @@ export class EtatsDesLieuxController {
     return this.etatsDesLieuxService.create(dto);
   }
 
+  // Défaut X1 (audit du 2026-12-14) : un bailId qui n'est pas un UUID
+  // donnait une 500 (Postgres) ; 400 désormais, comme « abandonnes ».
   @Get()
-  findByBailId(@Query("bailId") bailId: string, @Query("avecArchives") avecArchives?: string) {
+  findByBailId(@Query("bailId", ParseUUIDPipe) bailId: string, @Query("avecArchives") avecArchives?: string) {
     return this.etatsDesLieuxService.findByBailId(bailId, avecArchives === "true");
   }
 
