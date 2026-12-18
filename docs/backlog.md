@@ -317,11 +317,11 @@ les trois parcours ci-dessus).
     l'arrêt du processus : 0 exception en 15 s de coupures répétées sous
     charge avec la garde, arrêt immédiat sans elle. Tests avec de vraies
     coupures : `apps/backend/src/database/garde-transaction.integration.spec.ts`.
-    Restent, jusqu'à `postgres` 4 : la première requête qui rouvre une
-    connexion coupée en pleine requête reçoit encore l'erreur de la coupure
-    (rien n'est écrit, l'essai suivant passe) ; et, comme avec toute base,
-    une coupure pendant le COMMIT laisse un doute (erreur affichée, mais
-    données enregistrées) : recharger l'écran avant de recommencer.
+    Reste, comme avec toute base, qu'une coupure pendant le COMMIT laisse un
+    doute (erreur affichée, mais données enregistrées) : recharger l'écran
+    avant de recommencer. (La première requête qui rouvrait une connexion
+    coupée recevait encore l'erreur de la coupure : corrigé par `postgres`
+    4, ci-dessous.)
   - **Relecture des transactions du backend** (65 appels, suivis jusque dans
     les fonctions appelées) : une seule attend un service extérieur,
     `TachesService.envoyerNotification` (SMTP, puis copie de la pièce jointe
@@ -338,19 +338,51 @@ les trois parcours ci-dessus).
     Restent écrites par une autre connexion, pendant l'envoi d'un e-mail
     seulement : la trace d'audit et le journal du message envoyé, qui
     doivent survivre à l'annulation de la transaction.
-  - **Chantier « passage à `postgres` 4 »** (option C, mise à jour de
-    dépendance acceptée, entre les deux déploiements). Corrige les deux
-    défauts à la source. Points à risque :
-    - paramètres typés par le serveur (`infer: false`) : un `Date` comparé à
-      une colonne `date` ou `timestamp` est lu en UTC, `date_trunc` demande
-      un cast ; relire toutes les requêtes `sql` brutes ;
-    - `sql.array()` retiré ;
-    - module ES seulement : `require` possible en Node 24, sous `.default` ;
-      vérifier le build CommonJS du backend et l'image Docker ;
-    - `drizzle-orm` 0.38.4 accepte `postgres >=3`, pilote non essayé en 4 ;
-    - un COMMIT auquel le serveur répond ROLLBACK rejette désormais ;
-    - tests : toute la suite, la coupure réelle (`pg_terminate_backend`) et
-      la demi-transaction. Effort estimé : 2 à 3 jours.
+  - **Passage à `postgres` 4.3.0 : fait** (décisions 25, option C, et 43,
+    2026-12-18 ; à livrer au déploiement 2). `postgres` 3.4.9 → 4.3.0 dans
+    `packages/db` et `apps/desktop` (e2e) ; `drizzle-orm` reste en 0.38.4,
+    aucune autre dépendance ne change. Points à risque vérifiés :
+    - types relus : montants (`numeric`) en chaînes, dates en
+      `AAAA-MM-JJ`, instants exacts, `count` en chaîne, inchangés (Drizzle
+      garde ses propres parseurs de dates). Test de bout en bout, vert avant
+      et après : `apps/backend/src/database/types-montants-dates.integration.spec.ts` ;
+    - paramètres typés par le serveur (`infer: false`) : aucun `Date` passé
+      tel quel dans une requête `sql` brute, aucun `date_trunc` sur un
+      paramètre ; `sql.array()` n'était pas utilisé ;
+    - module ES seulement : le backend CommonJS le charge par `require`
+      (Node 24) ; `drizzle-kit` 0.30.6 l'importe déjà par `import()` ;
+      image Docker construite et démarrée (`/health`) contre une base
+      jetable ;
+    - comportement changé (notes de version 4.1.0) : une transaction coupée
+      par le serveur rejette avec son erreur (`57P01`) au lieu de
+      `CONNECTION_CLOSED` ; la requête suivante n'hérite plus de la coupure.
+      Les 5 attentes correspondantes de `garde-transaction.integration.spec.ts`
+      sont adaptées, rien d'autre. Sans effet dans l'application : seule la
+      garde regarde ces codes, et elle reconnaît l'erreur FATAL.
+
+    Essai de charge (15 s, base jetable, 8 transactions en parallèle, une
+    coupure toutes les 60 ms touchant 30 % des connexions, deux lancements
+    par colonne) :
+
+    | | 3.4.9 avec garde | 3.4.9 sans garde | 4.3.0 avec garde | 4.3.0 sans garde |
+    |---|---|---|---|---|
+    | Transactions | ~3 000 | 23 à 63 | ~3 200 | ~3 100 |
+    | Demi-transactions | 0 | 0 | 0 | 0 |
+    | Rejetées mais écrites (COMMIT coupé) | 28 et 34 | 0 | 0 | 0 |
+    | Exceptions non rattrapées (arrêt du processus) | 0 | 5 (`nextWrite`) | 0 | 0 |
+    | Requêtes après les coupures | 19/20, 20/20 | 0/20 après 90 s | 20/20 | 20/20 |
+    | Reprise | 0,1 à 0,2 s | jamais | 0,09 s | 0,09 à 0,17 s |
+
+    **Garde et filtre de journal conservés** (décision 43). En 4.3.0, la
+    bibliothèque tient seule (même résultat sans la garde) ; la garde ne fait
+    plus que doubler ses refus. Son retrait possible serait un **chantier
+    séparé** : rejouer les 10 tests de coupure et l'essai de charge sans elle
+    après au moins un déploiement en 4.3.0. Le filtre (`journal-arret.ts`)
+    reste un filet général pour toute exception non rattrapée.
+
+    À vérifier au déploiement 2 : la production lit maintenant `PGSSLMODE`
+    (si la variable existe, elle compte) ; l'URL de production garde
+    `sslmode=require`.
 
 - **Lot 3 de l'audit du 2026-12-14 (documents)** — décisions 8 à 11 et 24
   de Jimmy (2026-12-14 et 2026-12-17) :

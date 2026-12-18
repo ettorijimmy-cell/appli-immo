@@ -118,12 +118,12 @@ describe.skipIf(!SERVEUR_JETABLE)("Garde contre la demi-transaction (coupures r�
     const enAttente = db.execute(sql`select 42 as n`);
     await t.couper();
 
-    expect(await t.resultat).toMatchObject({ code: "CONNECTION_CLOSED" });
+    expect(await t.resultat).toMatchObject({ code: "57P01" });
     expect(await enAttente).toEqual([{ n: 42 }]);
     await t.reprendre();
 
     expect(refus).toBeInstanceOf(TransactionInterrompueError);
-    expect(refus).toMatchObject({ code: "TRANSACTION_INTERROMPUE", cause: { code: "CONNECTION_CLOSED" } });
+    expect(refus).toMatchObject({ code: "TRANSACTION_INTERROMPUE", cause: { code: "57P01" } });
     expect(await lignes()).toEqual([]);
     expect(journal).toHaveBeenCalledTimes(1);
     expect(journal.mock.calls[0]![0]).toMatch(/^Requête bloquée : la connexion à la base a été perdue.*insert into essai values \(\$1\)$/);
@@ -135,7 +135,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Garde contre la demi-transaction (coupures r�
   it("coupure pendant une attente, sans autre requête : refusée aussi, et la connexion sert encore ensuite", async () => {
     const t = await transactionCoupee((tx) => inserer(tx, 2));
     await t.couper();
-    expect(await t.resultat).toMatchObject({ code: "CONNECTION_CLOSED" });
+    expect(await t.resultat).toMatchObject({ code: "57P01" });
     await t.reprendre();
     expect(await lignes()).toEqual([]);
     await inserer(db, 3);
@@ -161,10 +161,9 @@ describe.skipIf(!SERVEUR_JETABLE)("Garde contre la demi-transaction (coupures r�
     await couper(numero);
 
     expect(await resultat).toBeInstanceOf(Error);
-    // Défaut restant de `postgres` 3.4.9, sans effet sur les données : la
-    // première requête qui rouvre la connexion reçoit encore l'erreur de la
-    // coupure. La suivante passe.
-    expect(await enAttente).toMatchObject({ code: "57P01" });
+    // Défaut de `postgres` 3.4.9 corrigé en 4.x : la première requête qui
+    // rouvre la connexion ne reçoit plus l'erreur de la coupure.
+    expect(await enAttente).toEqual([{ n: 42 }]);
     await vi.waitFor(() => expect(refus).toBeInstanceOf(TransactionInterrompueError));
     expect(await lignes()).toEqual([]);
     await inserer(db, 3);
@@ -206,7 +205,7 @@ describe.skipIf(!SERVEUR_JETABLE)("Garde contre la demi-transaction (coupures r�
     await t.reprendre();
     bloc.ouvrir();
     expect(await autre).toMatchObject({ message: "annulée" });
-    expect(await t.resultat).toMatchObject({ code: "CONNECTION_CLOSED" });
+    expect(await t.resultat).toMatchObject({ code: "57P01" });
     expect(await lignes()).toEqual([]);
   });
 

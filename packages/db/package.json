@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.38.0",
-    "postgres": "^3.4.0",
+    "postgres": "^4.3.0",
     "uuidv7": "^1.2.1"
   },
   "devDependencies": {
