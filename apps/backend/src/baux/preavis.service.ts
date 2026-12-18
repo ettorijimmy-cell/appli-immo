@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  avertissementRevisionApresActionPreavis,
   centimesVersMontant,
   choixReparationPreavis,
   classerPreavisARegulariser,
@@ -70,6 +71,28 @@ function refusRealignementEn409<T>(calcul: () => T): T {
   }
 }
 
+// Premier mois touché (créé ou recalculé ; dans un recul, dès le mois de
+// l'ancienne fin, `ancienneFinSiRecul`) : borne du contrôle des révisions
+// (Q8), pour la réparation comme pour corriger() et annuler().
+function premierMoisTouche(
+  plan: PlanRealignement,
+  rattrapage: readonly EcheanceACreer[],
+  echeances: ReadonlyArray<{ id: string; dateEcheance: string }>,
+  ancienneFinSiRecul: string | null
+): string | null {
+  const dateParId = new Map(echeances.map((echeance) => [echeance.id, echeance.dateEcheance]));
+  const moisTouches = [
+    ...plan.miseAJour.map((miseAJour) => dateParId.get(miseAJour.paiementId)),
+    ...plan.creations.map((creation) => creation.dateEcheance),
+    ...rattrapage.map((creation) => creation.dateEcheance),
+    ...(ancienneFinSiRecul !== null ? [ancienneFinSiRecul] : [])
+  ]
+    .filter((date): date is string => date !== undefined)
+    .map((date) => date.slice(0, 7))
+    .sort();
+  return moisTouches[0] ?? null;
+}
+
 function echeancesDeLaPrevision(prevision: { plan: PlanRealignement | null; rattrapage: EcheanceACreer[] }) {
   return [...(prevision.plan?.creations ?? []), ...prevision.rattrapage];
 }
@@ -118,6 +141,13 @@ export interface ResultatActionPreavis {
   dateFin: string | null;
   preavis: Preavis | null;
   realignement: RealignementEffectue;
+  /**
+   * Lot 5, P1 : correction ou annulation faite alors qu'une révision de
+   * loyer est intervenue pendant ou après les mois recalculés ou recréés
+   * (avertissementRevisionApresActionPreavis, packages/core). Absent des
+   * autres actions.
+   */
+  avertissement?: string | null;
 }
 
 const REALIGNEMENT_VIDE: RealignementEffectue = {
@@ -258,7 +288,14 @@ export class PreavisService {
       const active = await this.preavisActifObligatoire(tx, bailVerrouille);
 
       const instant = new Date();
-      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, dto.dateFin, utilisateurId, instant);
+      const { realignement, avertissement } = await this.realignerAvecControles(
+        tx,
+        bailVerrouille,
+        active.dateFin,
+        dto.dateFin,
+        utilisateurId,
+        instant
+      );
       // Archivée AVANT l'insertion (un seul préavis actif par bail).
       await mettreAJourAvecAudit(tx, bailPreavis, active.id, { archivedAt: new Date(), motifFin: "corrige" }, utilisateurId);
       const nouvelle = await this.insererPreavis(
@@ -281,7 +318,14 @@ export class PreavisService {
         },
         tx
       );
-      return { bailId, statut: bailApres.statut, dateFin: bailApres.dateFin, preavis: versPreavis(nouvelle), realignement };
+      return {
+        bailId,
+        statut: bailApres.statut,
+        dateFin: bailApres.dateFin,
+        preavis: versPreavis(nouvelle),
+        realignement,
+        avertissement
+      };
     });
   }
 
@@ -300,7 +344,14 @@ export class PreavisService {
         );
       }
 
-      const realignement = await this.realigner(tx, bailVerrouille, active.dateFin, null, utilisateurId, new Date());
+      const { realignement, avertissement } = await this.realignerAvecControles(
+        tx,
+        bailVerrouille,
+        active.dateFin,
+        null,
+        utilisateurId,
+        new Date()
+      );
       const [archivee] = await mettreAJourAvecAudit(
         tx,
         bailPreavis,
@@ -329,7 +380,8 @@ export class PreavisService {
         statut: bailApres.statut,
         dateFin: bailApres.dateFin,
         preavis: archivee ? versPreavis(archivee as LignePreavis) : null,
-        realignement
+        realignement,
+        avertissement
       };
     });
   }
@@ -685,6 +737,39 @@ export class PreavisService {
     return this.appliquerPlan(tx, bail, plan, utilisateurId, instant);
   }
 
+  // Lot 5, P1 : corriger() et annuler() passent par les contrôles de la
+  // réparation, avant toute écriture :
+  // - Q10 (refus, 409) : un recul qui crée des mois alors qu'une échéance
+  //   payée est datée après la nouvelle fin (elle deviendrait un
+  //   trop-perçu pendant qu'un mois est recréé impayé) ;
+  // - Q8 et Q9 (avertissement, réponse de Jimmy du 2026-12-18 : « faire +
+  //   avertir ») : révision de loyer depuis le premier mois touché ; un
+  //   refus serait sans issue, la révision restant en place.
+  // Pas de plafond de 12 créations (Q4 : réparation seulement).
+  private async realignerAvecControles(
+    tx: Database,
+    bail: LigneBail,
+    ancienneFin: string,
+    nouvelleFin: string | null,
+    utilisateurId: string,
+    instant: Date
+  ): Promise<{ realignement: RealignementEffectue; avertissement: string | null }> {
+    const plan = await this.planifier(tx, bail, ancienneFin, nouvelleFin);
+    const echeances = await this.lireEcheancesLoyerAvecRecu(tx, bail.id);
+    const recul = nouvelleFin === null || nouvelleFin > ancienneFin;
+    // Q10 : correction seulement (l'annulation n'a pas de nouvelle fin).
+    if (nouvelleFin !== null && recul) {
+      refusRealignementEn409(() =>
+        refuserSiEcheancePayeeApresNouvelleFin(nouvelleFin, plan.creations.length, echeances, "correction")
+      );
+    }
+    const premier = premierMoisTouche(plan, [], echeances, recul ? ancienneFin : null);
+    const avertissement =
+      premier === null ? null : avertissementRevisionApresActionPreavis(premier, await this.revisionsAControler(tx, bail.id));
+    const realignement = await this.appliquerPlan(tx, bail, plan, utilisateurId, instant);
+    return { realignement, avertissement };
+  }
+
   // Plan de réalignement, sans écriture. Refus métier (deux échéances le
   // même mois, mois déjà remboursé à remonter) : 409 avec le message de
   // core. Toute autre erreur (donnée invalide, versement négatif) remonte
@@ -928,19 +1013,25 @@ export class PreavisService {
         })
       );
     }
-    // Premier mois touché (créé ou recalculé ; dans un recul, dès le mois de
-    // l'ancienne fin) : borne du contrôle des révisions (Q8).
-    const dateParId = new Map(echeances.map((echeance) => [echeance.id, echeance.dateEcheance]));
-    const moisTouches = [
-      ...plan.miseAJour.map((miseAJour) => dateParId.get(miseAJour.paiementId)),
-      ...plan.creations.map((creation) => creation.dateEcheance),
-      ...rattrapage.map((creation) => creation.dateEcheance),
-      ...(recul ? [ancienneFin!] : [])
-    ]
-      .filter((date): date is string => date !== undefined)
-      .map((date) => date.slice(0, 7))
-      .sort();
-    return this.controlerPrevision(tx, bail, { plan, rattrapage }, moisTouches[0] ?? null);
+    return this.controlerPrevision(
+      tx,
+      bail,
+      { plan, rattrapage },
+      premierMoisTouche(plan, rattrapage, echeances, recul ? ancienneFin : null)
+    );
+  }
+
+  // Révisions de loyer à contrôler (Q8 et Q9 : date retenue = la plus
+  // tardive de date_effet et de la date d'application, created_at en date
+  // de Paris ; révisions non archivées). Lot B4 (décision 1) : seules les
+  // indexations ; une correction de loyer (erreur de saisie) vaut depuis
+  // la dernière indexation.
+  private async revisionsAControler(tx: Database, bailId: string) {
+    const revisions = await tx
+      .select({ dateEffet: revisionLoyer.dateEffet, createdAt: revisionLoyer.createdAt })
+      .from(revisionLoyer)
+      .where(and(eq(revisionLoyer.bailId, bailId), eq(revisionLoyer.nature, "indexation"), isNull(revisionLoyer.archivedAt)));
+    return revisions.map((r) => ({ dateEffet: r.dateEffet, dateApplication: dateDuJourParis(r.createdAt) }));
   }
 
   // Toutes les échéances de loyer du bail (archivées comprises), avec la
@@ -985,20 +1076,8 @@ export class PreavisService {
     const dates = echeancesDeLaPrevision(prevision).map((e) => e.dateEcheance);
     refusRealignementEn409(() => refuserSiPlafondEcheancesDepasse(dates));
     if (premierMoisTouche !== null) {
-      const revisions = await tx
-        .select({ dateEffet: revisionLoyer.dateEffet, createdAt: revisionLoyer.createdAt })
-        .from(revisionLoyer)
-        // Lot B4 (décision 1) : seules les indexations ; une correction de
-        // loyer (erreur de saisie) vaut depuis la dernière indexation.
-        .where(
-          and(eq(revisionLoyer.bailId, bail.id), eq(revisionLoyer.nature, "indexation"), isNull(revisionLoyer.archivedAt))
-        );
-      refusRealignementEn409(() =>
-        refuserSiRevisionDepuisPremierMoisTouche(
-          premierMoisTouche,
-          revisions.map((r) => ({ dateEffet: r.dateEffet, dateApplication: dateDuJourParis(r.createdAt) }))
-        )
-      );
+      const revisions = await this.revisionsAControler(tx, bail.id);
+      refusRealignementEn409(() => refuserSiRevisionDepuisPremierMoisTouche(premierMoisTouche, revisions));
     }
     return prevision;
   }

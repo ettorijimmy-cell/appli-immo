@@ -709,8 +709,27 @@ export function refuserSiRevisionDepuisPremierMoisTouche(
   premierMoisTouche: string | null,
   revisions: readonly RevisionLoyerAControler[]
 ): void {
+  const premiere = revisionDepuisPremierMoisTouche(premierMoisTouche, revisions);
+  if (premiere !== null && premierMoisTouche !== null) {
+    throw new RefusRealignement(
+      `Rattrapage refusé : le loyer de ce bail a été révisé le ${formaterDateCourteFr(premiere)}, pendant ou après la période des échéances à créer ou recalculer (à partir ${deMois(premierMoisTouche)}). Rien n'a été modifié. Créez ou corrigez ces mois à la main avec le montant applicable à chacun (Finances, « Nouveau paiement »), puis réparez le préavis.`
+    );
+  }
+}
+
+/**
+ * Date retenue (la plus tardive de date_effet et de la date d'application)
+ * de la première révision tombée au 1er jour du premier mois touché ou
+ * après ; null s'il n'y en a aucune ou si aucun mois n'est touché. Règle de
+ * Q8 et Q9, partagée par la réparation (refus) et par la correction ou
+ * l'annulation du préavis (avertissement, lot 5, P1).
+ */
+export function revisionDepuisPremierMoisTouche(
+  premierMoisTouche: string | null,
+  revisions: readonly RevisionLoyerAControler[]
+): string | null {
   if (premierMoisTouche === null) {
-    return;
+    return null;
   }
   const retenues = revisions
     .map((revision) => {
@@ -720,12 +739,26 @@ export function refuserSiRevisionDepuisPremierMoisTouche(
     })
     .filter((date) => date >= `${premierMoisTouche}-01`)
     .sort();
-  const premiere = retenues[0];
-  if (premiere) {
-    throw new RefusRealignement(
-      `Rattrapage refusé : le loyer de ce bail a été révisé le ${formaterDateCourteFr(premiere)}, pendant ou après la période des échéances à créer ou recalculer (à partir ${deMois(premierMoisTouche)}). Rien n'a été modifié. Créez ou corrigez ces mois à la main avec le montant applicable à chacun (Finances, « Nouveau paiement »), puis réparez le préavis.`
-    );
+  return retenues[0] ?? null;
+}
+
+/**
+ * Lot 5, P1 (réponse de Jimmy du 2026-12-18 : « faire + avertir ») :
+ * corriger ou annuler un préavis n'est jamais refusé pour une révision de
+ * loyer (un refus serait sans issue, la révision restant en place). Les
+ * mois recalculés ou recréés le sont au loyer actuel du bail ; si une
+ * révision est intervenue depuis le premier d'entre eux, l'action est
+ * faite et ce message demande de les vérifier. null sinon.
+ */
+export function avertissementRevisionApresActionPreavis(
+  premierMoisTouche: string | null,
+  revisions: readonly RevisionLoyerAControler[]
+): string | null {
+  const premiere = revisionDepuisPremierMoisTouche(premierMoisTouche, revisions);
+  if (premiere === null || premierMoisTouche === null) {
+    return null;
   }
+  return `Le loyer de ce bail a été révisé le ${formaterDateCourteFr(premiere)}, pendant ou après la période des échéances recalculées ou recréées (à partir ${deMois(premierMoisTouche)}). Elles l'ont été au loyer actuel du bail : vérifiez-les dans Finances et corrigez à la main le montant de chaque mois antérieur à la révision.`;
 }
 
 /**
@@ -740,7 +773,10 @@ export function refuserSiRevisionDepuisPremierMoisTouche(
 export function refuserSiEcheancePayeeApresNouvelleFin(
   nouvelleFin: string | null,
   nombreCreations: number,
-  echeances: readonly EcheanceExistanteRattrapage[]
+  echeances: readonly EcheanceExistanteRattrapage[],
+  // Lot 5, P1 : même contrôle pour la correction du préavis, avec son
+  // propre libellé.
+  action: "reparation" | "correction" = "reparation"
 ): void {
   if (nouvelleFin === null || nombreCreations === 0) {
     return;
@@ -759,8 +795,12 @@ export function refuserSiEcheancePayeeApresNouvelleFin(
   }
   const autres = enCause.length - 1;
   const phraseAutres = autres === 0 ? "" : autres === 1 ? " 1 autre échéance dans ce cas." : ` ${autres} autres échéances dans ce cas.`;
+  const mots =
+    action === "reparation"
+      ? { refus: "Réparation refusée", sujet: "la réparation", ensuite: "réparez le préavis" }
+      : { refus: "Correction refusée", sujet: "la correction", ensuite: "corrigez le préavis" };
   throw new RefusRealignement(
-    `Réparation refusée : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après la nouvelle date de fin (${formaterDateCourteFr(nouvelleFin)}) et a reçu des versements, alors que la réparation va créer des échéances impayées.${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis réparez le préavis.`
+    `${mots.refus} : l'échéance de loyer du ${formaterDateCourteFr(premiere.dateEcheance)} (${formaterMontantChiffres(montantEnCentimes(premiere.montant))} €, versements reçus : ${formaterMontantChiffres(montantEnCentimes(premiere.montantRecu))} €) est datée après la nouvelle date de fin (${formaterDateCourteFr(nouvelleFin)}) et a reçu des versements, alors que ${mots.sujet} va créer des échéances impayées.${phraseAutres} Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis ${mots.ensuite}.`
   );
 }
 

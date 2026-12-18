@@ -1461,4 +1461,147 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       await expect(dansMonOrganisation(() => preavisService.annuler(actif))).rejects.toThrow("Ce bail n'a pas de préavis en cours.");
     });
   });
+
+  // Lot 5, P1 : corriger() et annuler() passent par les contrôles de la
+  // réparation. Q10 : refus (409, rien d'écrit). Q8 et Q9 : l'action est
+  // faite, avec un avertissement (réponse de Jimmy du 2026-12-18 : « faire
+  // + avertir »).
+  describe("lot 5, P1 : contrôles de corriger() et annuler()", () => {
+    // Révision appliquée (indexation 500 → 510, ou correction) : ligne
+    // revision_loyer et loyer du bail, comme le fait l'application.
+    async function revise(bailId: string, dateEffet: string, nature: "indexation" | "correction" = "indexation") {
+      await db.insert(revisionLoyer).values({
+        bailId,
+        organisationId,
+        nature,
+        motif: "Révision de test",
+        dateEffet,
+        loyerAvant: "500.00",
+        loyerApres: "510.00",
+        ...(nature === "indexation" && {
+          trimestreReference: 2,
+          anneeReference: 2026,
+          indiceReferenceValeur: "145.17",
+          indicePrecedentValeur: "142.29"
+        }),
+        createdAt: new Date(`${dateEffet}T10:00:00Z`)
+      });
+      await db.update(baux).set({ loyerMensuel: "510.00" }).where(eq(baux.id, bailId));
+    }
+    const avertissementRevision = (date: string, mois: string) =>
+      `Le loyer de ce bail a été révisé le ${date}, pendant ou après la période des échéances recalculées ou recréées (à partir ${mois}). Elles l'ont été au loyer actuel du bail : vérifiez-les dans Finances et corrigez à la main le montant de chaque mois antérieur à la révision.`;
+
+    // Préavis au 15/04/2027 déclaré le 02/04 ; avril au prorata (275,00 €).
+    async function bailEnPreavisAuQuinzeAvril() {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "275.00" });
+      return bailId;
+    }
+
+    it("corriger (recul au 30/06) après une révision du 05/04/2027 : fait, avril remis plein au loyer actuel, avertissement", async () => {
+      const bailId = await bailEnPreavisAuQuinzeAvril();
+      await revise(bailId, "2027-04-05");
+      aujourdHui("2027-04-10");
+
+      const resultat = await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-06-30")));
+
+      expect(resultat.avertissement).toBe(avertissementRevision("05/04/2027", "d'avril 2027"));
+      expect(resultat.dateFin).toBe("2027-06-30");
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "560.00" });
+      expect(await ligneActive(bailId)).toMatchObject({ dateFin: "2027-06-30" });
+    });
+
+    it("annuler après une révision du 05/04/2027 : fait, avertissement", async () => {
+      const bailId = await bailEnPreavisAuQuinzeAvril();
+      await revise(bailId, "2027-04-05");
+      aujourdHui("2027-04-10");
+
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+
+      expect(resultat.avertissement).toBe(avertissementRevision("05/04/2027", "d'avril 2027"));
+      expect(resultat.statut).toBe("actif");
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "560.00" });
+      expect(await ligneActive(bailId)).toBeNull();
+    });
+
+    it("révision antérieure au premier mois touché (01/03/2027), ou simple correction du loyer : aucun avertissement", async () => {
+      const bailId = await bailEnPreavisAuQuinzeAvril();
+      await revise(bailId, "2027-03-01");
+      aujourdHui("2027-04-10");
+      expect((await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-06-30")))).avertissement).toBeNull();
+
+      const autre = await bailEnPreavisAuQuinzeAvril();
+      await revise(autre, "2027-04-05", "correction");
+      aujourdHui("2027-04-10");
+      expect((await dansMonOrganisation(() => preavisService.annuler(autre))).avertissement).toBeNull();
+    });
+
+    it("corriger en rapprochant la fin (30/06 → 15/04) après une révision du 01/05 : avertissement à partir d'avril, avril au prorata du loyer actuel, mai archivé", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-06-30")));
+      aujourdHui("2027-05-02");
+      await revise(bailId, "2027-05-01");
+      await alertesJobService.genererEcheancesRecurrentes("2027-05-01");
+
+      const resultat = await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-15")));
+
+      expect(resultat.avertissement).toBe(avertissementRevision("01/05/2027", "d'avril 2027"));
+      expect(resultat.dateFin).toBe("2027-04-15");
+      // Avril : 15 jours sur 30 de 560,00 € (510 + 50, loyer actuel).
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "280.00" });
+      const mai = (await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-05"));
+      expect(mai).toHaveLength(1);
+      expect(mai[0]!.archivedAt).not.toBeNull();
+    });
+
+    it("Q10 : corriger (recul 30/04 → 30/06) qui recrée mai, juillet saisi et payé : 409 qui nomme juillet, rien d'écrit", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-30")));
+      const [juillet] = await db
+        .insert(paiements)
+        .values({ bailId, type: "loyer", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", dateEcheance: "2027-07-05" })
+        .returning();
+      await aLaDateDuVersement("2027-04-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: juillet!.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+        )
+      );
+      aujourdHui("2027-04-20");
+      const avant = await echeancesLoyer(bailId);
+      const lignesAvant = await lignesPreavis(bailId);
+
+      await expect(dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-06-30")))).rejects.toThrow(
+        new ConflictException(
+          "Correction refusée : l'échéance de loyer du 05/07/2027 (550,00 €, versements reçus : 550,00 €) est datée après la nouvelle date de fin (30/06/2027) et a reçu des versements, alors que la correction va créer des échéances impayées. Rien n'a été modifié. Vérifiez-la et corrigez-la d'abord (Finances : corrigez sa date si elle est erronée, ou archivez le versement saisi sur le mauvais mois puis saisissez-le de nouveau sur le bon), puis corrigez le préavis."
+        )
+      );
+      expect(await echeancesLoyer(bailId)).toEqual(avant);
+      expect(await lignesPreavis(bailId)).toEqual(lignesAvant);
+      expect((await lireBail(bailId)).dateFin).toBe("2027-04-30");
+    });
+
+    it("Q10 ne s'applique pas à l'annulation (aucune nouvelle fin) : juillet payé, annulation faite", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04", "2027-05"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-30")));
+      const [juillet] = await db
+        .insert(paiements)
+        .values({ bailId, type: "loyer", montant: "550.00", loyerHorsCharges: "500.00", charges: "50.00", dateEcheance: "2027-07-05" })
+        .returning();
+      await aLaDateDuVersement("2027-04-05", () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({ paiementId: juillet!.id, montant: "550.00", mode: "virement", dateVersement: "2027-04-05" })
+        )
+      );
+      aujourdHui("2027-04-20");
+
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      expect(resultat.statut).toBe("actif");
+      expect(resultat.avertissement).toBeNull();
+    });
+  });
 });

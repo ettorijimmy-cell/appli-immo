@@ -419,6 +419,11 @@ export interface ResultatActionPreavis {
   dateFin: string | null;
   preavis: Preavis | null;
   realignement: RealignementPreavis;
+  /**
+   * Lot 5, P1 : correction ou annulation faite alors qu'une révision de
+   * loyer est intervenue pendant les mois recalculés ou recréés.
+   */
+  avertissement?: string | null;
 }
 
 export function consulterPreavis(bailId: string): Promise<PreavisDuBail> {

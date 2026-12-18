@@ -77,7 +77,9 @@ export function PreavisSection({
 }): React.JSX.Element | null {
   const [formulaire, setFormulaire] = useState<"aucun" | "declaration" | "correction" | "reparation">("aucun");
   const [enAttente, setEnAttente] = useState<ActionEnAttente | null>(null);
-  const [resultat, setResultat] = useState<string | null>(null);
+  // `avertissement` : lot 5, P1 (révision de loyer intervenue pendant les
+  // mois recalculés ou recréés par une correction ou une annulation).
+  const [resultat, setResultat] = useState<{ texte: string | null; avertissement: string | null } | null>(null);
   // Aperçu des échéances à créer, demandé avant la confirmation d'une
   // réparation (refus du serveur affiché ici, rien n'est écrit).
   const [apercuEnCours, setApercuEnCours] = useState(false);
@@ -128,7 +130,7 @@ export function PreavisSection({
           : action.type === "reparation"
             ? await reparerPreavis(bail.id, action.input)
             : await annulerPreavis(bail.id);
-    setResultat(texteResultatPreavis(reponse.realignement));
+    setResultat({ texte: texteResultatPreavis(reponse.realignement), avertissement: reponse.avertissement ?? null });
     return reponse;
   }
 
@@ -160,9 +162,18 @@ export function PreavisSection({
     <div className="space-y-3 rounded-lg border border-slate-200 p-4">
       <h3 className="text-sm font-semibold text-slate-700">Préavis</h3>
 
-      {resultat && (
+      {resultat?.texte && (
         <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          {resultat}
+          {resultat.texte}
+        </p>
+      )}
+      {resultat?.avertissement && (
+        <p
+          role="note"
+          aria-label="Avertissement du préavis"
+          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          {resultat.avertissement}
         </p>
       )}
 

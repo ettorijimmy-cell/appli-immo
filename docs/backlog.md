@@ -2421,10 +2421,23 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   bail résilié (`RemboursementsSection`).
 
 **Préavis et réparation**
-- Historiser les modifications manuelles du loyer et des provisions, avec
-  date d'effet (aujourd'hui `PATCH /baux/:id` ne laisse ni ancienne valeur
-  ni date) ; contrôle des révisions (Q8/Q9) et du refus Q10 pour
-  `annuler()`/`corriger()`.
+- Historiser les modifications manuelles des provisions, avec date
+  d'effet (aujourd'hui `PATCH /baux/:id` ne laisse ni ancienne valeur ni
+  date). Le loyer l'est depuis « Corriger le loyer » (lot B4).
+- **Fait** (lot 5, défaut P1 de l'audit du 2026-12-14, réponse de Jimmy
+  du 2026-12-18) : `corriger()` et `annuler()` passent par les contrôles
+  de la réparation, avant toute écriture et sous le verrou du bail.
+  Q10 (recul qui crée des mois alors qu'une échéance payée est datée
+  après la nouvelle fin) : refus 409, « Correction refusée … » ; jamais
+  pour l'annulation (aucune nouvelle fin). Q8/Q9 (indexation depuis le
+  premier mois touché) : l'action est faite, avec un avertissement dans
+  la réponse (`avertissement`), affiché sous le résultat sur la fiche du
+  bail (« faire + avertir » : un refus serait sans issue, la révision
+  restant en place). Pas de plafond de 12 créations (réparation
+  seulement). Tests : core (`action-preavis-revision.test.ts`),
+  intégration (`preavis-reparation.integration.spec.ts`, « lot 5, P1 »),
+  e2e (`preavis.spec.ts`, annulation après une révision, échoue sans
+  l'affichage).
 - Relecture de l'outil de réparation (M-1 à M-4) : avance avec un mois de
   fin payé non contrôlée pour les révisions ; ordre réel des refus ;
   ancienne fin antérieure à l'entrée dans les lieux en 2b ou en clôture →

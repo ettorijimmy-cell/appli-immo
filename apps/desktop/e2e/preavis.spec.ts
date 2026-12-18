@@ -18,6 +18,7 @@ import {
   dateFr,
   jourDuMois,
   lire,
+  modifier,
   ouvrirAppartement,
   plusMois,
   type BailApi,
@@ -416,4 +417,43 @@ test("préavis incohérent (état produit en base) : carte, encadré, réparatio
   expect(await preavisARegulariserApi(api, bail.id)).toEqual([]);
   await ouvrirTableauDeBord(page);
   await expect(ligneCartePreavis(page, logement.numeroAppartement)).toHaveCount(0);
+});
+
+// Lot 5, P1 (réponse de Jimmy du 2026-12-18 : « faire + avertir ») : une
+// annulation après une révision de loyer appliquée aujourd'hui (date
+// d'application dans le mois de fin, premier mois touché) est faite, avec
+// un avertissement sous le résultat. Bail entré il y a 14 mois, révision
+// « hors Briky » à son premier anniversaire, préavis finissant aujourd'hui.
+test("annulation du préavis après une révision de loyer : faite, avertissement affiché", async ({ page, api, suffixe }) => {
+  const logement = await creerLogement(api, suffixe);
+  const aujourdhui = dateRelative(0);
+  const dateDebut = plusMois(jourDuMois(0, 1), -14);
+  const { bail } = await creerBailActif(api, logement.appartement.id, { ...LOYER, dateDebut });
+  await modifier<BailApi>(api, `/baux/${bail.id}`, { trimestreReferenceRevision: 2 });
+  await creer(api, `/baux/${bail.id}/revisions-hors-briky`, {
+    dateEffet: plusMois(dateDebut, 12),
+    nouveauLoyer: "714.00",
+    motif: "Révision e2e"
+  });
+  await creer(api, `/baux/${bail.id}/preavis`, {
+    auteur: "locataire",
+    dateReception: aujourdhui,
+    modeRemise: "lrar",
+    dureeMois: 3,
+    dateFin: aujourdhui
+  });
+
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  const section = sectionPreavis(page);
+  const avertissement = section.getByRole("note", { name: "Avertissement du préavis" });
+  await expect(avertissement).toHaveCount(0);
+  await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
+  await confirmation.getByRole("button", { name: "Annuler le préavis" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(statutAffiche(page)).toHaveText("Actif");
+  await expect(avertissement).toContainText(`Le loyer de ce bail a été révisé le ${dateFr(aujourdhui)}`);
+  await expect(avertissement).toContainText("vérifiez-les dans Finances");
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", dateFin: null });
 });
