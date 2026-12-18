@@ -1,11 +1,12 @@
-import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
+import type { Attente, BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import type { StockageBrouillons } from "./brouillon-local";
 import type { ContexteEtatDesLieux, StockageContextes } from "./contexte-local";
+import { attenteDuCompte, duCompte, rienEnAttente, type StockageCompte } from "./deconnexion";
 
 // Stockage en mémoire pour les tests unitaires (le vrai : IndexedDB,
 // stockage-indexeddb.ts, vérifié par les tests navigateur). Copie chaque
 // valeur comme le ferait IndexedDB (jamais de référence partagée).
-export class StockageMemoire implements StockageBrouillons, StockageContextes {
+export class StockageMemoire implements StockageBrouillons, StockageContextes, StockageCompte {
   readonly contenu = new Map<string, unknown>();
   readonly photos = new Map<string, PhotoEnAttente>();
   readonly contextes = new Map<string, unknown>();
@@ -70,5 +71,21 @@ export class StockageMemoire implements StockageBrouillons, StockageContextes {
 
   async compterPhotosDe(cle: string): Promise<number> {
     return [...this.photos.values()].filter((p) => p.cle === cle).length;
+  }
+
+  // Même règle que stockage-indexeddb.ts (décision 58).
+  async effacerCompteSiRienEnAttente(utilisateurId: string): Promise<Attente> {
+    const attente = attenteDuCompte([...this.contenu.values()], [...this.photos.values()], utilisateurId);
+    if (!rienEnAttente(attente)) {
+      return attente;
+    }
+    for (const magasin of [this.contenu, this.photos, this.contextes] as Map<string, unknown>[]) {
+      for (const [cle, valeur] of magasin) {
+        if (duCompte(valeur, utilisateurId)) {
+          magasin.delete(cle);
+        }
+      }
+    }
+    return attente;
   }
 }

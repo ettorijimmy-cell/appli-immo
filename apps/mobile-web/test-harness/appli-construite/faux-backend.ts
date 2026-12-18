@@ -146,6 +146,19 @@ export async function fauxBackend(req: IncomingMessage, res: ServerResponse, sui
     return;
   }
 
+  // Connexion par l'écran (deconnexion.spec.ts) : n'importe quel mot de
+  // passe ; le compte est l'adresse saisie (sub du faux jeton).
+  if (methode === "POST" && pathname === "/auth/login") {
+    const { email } = ((await lireCorps(req)) ?? {}) as { email?: unknown };
+    if (typeof email !== "string" || email === "") {
+      json(res, { statusCode: 401, message: "Identifiants invalides" }, 401);
+      return;
+    }
+    const base64Url = (objet: unknown): string => Buffer.from(JSON.stringify(objet), "utf8").toString("base64url");
+    json(res, { accessToken: `${base64Url({ alg: "HS256" })}.${base64Url({ sub: email, email })}.signature` });
+    return;
+  }
+
   const compte = compteDuJeton(req);
   if (!compte) {
     json(res, { statusCode: 401, message: "Non authentifié" }, 401);

@@ -2,10 +2,12 @@ import { libelleStatutBail } from "core";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { chargerContexteBail, listBaux, type Bail, type ContexteBail } from "../api/patrimoine";
+import { useAuth } from "../auth/AuthContext";
 import { TOKEN_STORAGE_KEY } from "../auth/auth-events";
 import { utilisateurDepuisJeton } from "../auth/jeton";
 import type { Attente } from "../brouillon/brouillon";
 import { etatsDesLieuxGardes, type EtatDesLieuxGarde } from "../brouillon/etats-des-lieux-gardes";
+import { deconnecter, MESSAGE_ECHEC_DECONNEXION, MESSAGE_SAISIES_EN_ATTENTE } from "../brouillon/deconnexion";
 import { classerEchec } from "../brouillon/file-envoi";
 import { contextesIndexedDb, stockageIndexedDb } from "../brouillon/stockage-indexeddb";
 import { libelleAttente } from "../etat-des-lieux/BandeauEnvoi";
@@ -95,6 +97,83 @@ function EtatsDesLieuxGardes({ gardes }: { gardes: EtatDesLieuxGarde[] }): React
   );
 }
 
+// « Se déconnecter » (décision 58), avec confirmation. Refusé tant que des
+// saisies attendent d'être envoyées ; sinon les données du compte gardées
+// sur le téléphone sont effacées, puis l'écran de connexion revient
+// (brouillon/deconnexion.ts).
+function BoutonDeconnexion(): React.JSX.Element {
+  const { logout } = useAuth();
+  const [confirmation, setConfirmation] = useState(false);
+  const [enCours, setEnCours] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const confirmer = async (): Promise<void> => {
+    setEnCours(true);
+    const utilisateurId = utilisateurDepuisJeton(localStorage.getItem(TOKEN_STORAGE_KEY));
+    const resultat = await deconnecter(stockageIndexedDb, utilisateurId, logout);
+    if (resultat.statut === "faite") {
+      return;
+    }
+    setEnCours(false);
+    setConfirmation(false);
+    setMessage(
+      resultat.statut === "refusee"
+        ? `${MESSAGE_SAISIES_EN_ATTENTE} (${libelleAttente(resultat.attente)} en attente.)`
+        : MESSAGE_ECHEC_DECONNEXION
+    );
+  };
+
+  return (
+    <div className="flex flex-col items-end">
+      <button
+        type="button"
+        onClick={() => {
+          setMessage(null);
+          setConfirmation(true);
+        }}
+        className="shrink-0 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700"
+      >
+        Se déconnecter
+      </button>
+      {confirmation && (
+        <div
+          role="dialog"
+          aria-label="Confirmer la déconnexion"
+          className="fixed inset-x-4 top-20 z-10 mx-auto max-w-md rounded-md border border-slate-300 bg-white p-4 shadow-lg"
+        >
+          <p className="text-sm text-slate-800">
+            Se déconnecter ? Les états des lieux gardés sur ce téléphone pour ce compte seront effacés. Ce qui a été
+            envoyé reste sur le serveur.
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={enCours}
+              onClick={() => setConfirmation(false)}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700"
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={enCours}
+              onClick={() => void confirmer()}
+              className="rounded-md bg-indigo-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+            >
+              Oui, se déconnecter
+            </button>
+          </div>
+        </div>
+      )}
+      {message && (
+        <p role="alert" data-testid="deconnexion-refusee" className="fixed inset-x-4 top-20 z-10 mx-auto max-w-md rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // Écran d'accueil du parcours mobile : sélection du bail à traiter.
 // Liste plate + recherche texte (pas de navigation hiérarchique SCI →
 // immeuble → appartement) — le parc reste petit (~20 logements, voir
@@ -157,7 +236,10 @@ export function BauxPage(): React.JSX.Element {
 
   return (
     <div className="mx-auto min-h-screen max-w-md px-4 py-4">
-      <h1 className="mb-4 text-lg font-semibold text-slate-900">État des lieux — choisir un bail</h1>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <h1 className="text-lg font-semibold text-slate-900">État des lieux — choisir un bail</h1>
+        <BoutonDeconnexion />
+      </div>
 
       <input
         value={recherche}

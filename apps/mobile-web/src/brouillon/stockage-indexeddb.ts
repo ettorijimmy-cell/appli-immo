@@ -1,6 +1,7 @@
-import type { BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
+import type { Attente, BrouillonEtatDesLieux, PhotoEnAttente } from "./brouillon";
 import type { StockageBrouillons } from "./brouillon-local";
 import type { ContexteEtatDesLieux, StockageContextes } from "./contexte-local";
+import { attenteDuCompte, duCompte, rienEnAttente, type StockageCompte } from "./deconnexion";
 
 // IndexedDB plutôt que localStorage : plus de place, et les photos (Blob)
 // y seront gardées aussi. Petite couche maison, sans dépendance.
@@ -115,7 +116,63 @@ function enPhotoEnAttente(valeur: unknown): unknown {
   return { ...reste, fichier };
 }
 
-export const stockageIndexedDb: StockageBrouillons = {
+// Déconnexion (décision 58) : lecture, contrôle et effacement dans UNE
+// transaction sur les trois magasins. Aucune écriture (étape mise en file,
+// photo gardée) ne peut se glisser entre le contrôle et l'effacement.
+function effacerCompteSiRienEnAttente(utilisateurId: string): Promise<Attente> {
+  return ouvrirBase().then(
+    (base) =>
+      new Promise<Attente>((resolve, reject) => {
+        let transaction: IDBTransaction;
+        try {
+          transaction = base.transaction([MAGASIN_BROUILLONS, MAGASIN_PHOTOS, MAGASIN_CONTEXTES], "readwrite");
+        } catch (erreur) {
+          baseOuverte = null;
+          reject(erreur);
+          return;
+        }
+        let attente: Attente = { etapes: 0, photos: 0 };
+        transaction.oncomplete = () => resolve(attente);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error ?? new Error("Effacement local annulé"));
+
+        const brouillons = transaction.objectStore(MAGASIN_BROUILLONS);
+        const photos = transaction.objectStore(MAGASIN_PHOTOS);
+        const contextes = transaction.objectStore(MAGASIN_CONTEXTES);
+        const lectureBrouillons = brouillons.getAll();
+        lectureBrouillons.onsuccess = () => {
+          const lecturePhotos = photos.getAll();
+          lecturePhotos.onsuccess = () => {
+            attente = attenteDuCompte(lectureBrouillons.result, lecturePhotos.result, utilisateurId);
+            if (!rienEnAttente(attente)) {
+              return;
+            }
+            for (const brouillon of lectureBrouillons.result) {
+              if (duCompte(brouillon, utilisateurId)) {
+                brouillons.delete((brouillon as { cle: string }).cle);
+              }
+            }
+            for (const photo of lecturePhotos.result) {
+              if (duCompte(photo, utilisateurId)) {
+                photos.delete((photo as { identifiantClient: IDBValidKey }).identifiantClient);
+              }
+            }
+            const lectureContextes = contextes.getAll();
+            lectureContextes.onsuccess = () => {
+              for (const contexte of lectureContextes.result) {
+                if (duCompte(contexte, utilisateurId)) {
+                  contextes.delete((contexte as { cle: string }).cle);
+                }
+              }
+            };
+          };
+        };
+      })
+  );
+}
+
+export const stockageIndexedDb: StockageBrouillons & StockageCompte = {
+  effacerCompteSiRienEnAttente,
   async lire(cle) {
     return (await avecMagasin<unknown>("readonly", (magasin) => magasin.get(cle))) ?? null;
   },

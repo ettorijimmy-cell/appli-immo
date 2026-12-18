@@ -4333,7 +4333,9 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   acquise. Saisie d'une phase dépassée (entrée signée ailleurs avant
   qu'elle parte, jamais mise en file) : signalée sur l'écran de choix,
   « Abandonner cette saisie ». La copie n'est pas effacée à la
-  déconnexion (rattachée au compte, comme le brouillon, décision 10).
+  déconnexion automatique (jeton expiré ; rattachée au compte, comme le
+  brouillon, décision 10). Le bouton « Se déconnecter » (décision 58,
+  ci-dessous) l'efface.
 - Commit 6 (fait) : service worker et manifeste (décision 14).
   `service-worker/sw-modele.js`, complété au build (version = empreinte
   des fichiers, liste des fichiers du build) et émis en `sw.js` à la
@@ -4473,6 +4475,33 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   grand pour l'instant). Couleur de la barre du téléphone (`theme_color`,
   indigo `#4338ca`) inchangée ; une couleur du logo pourra être choisie
   plus tard.
+- **Fait** (2026-12-18, décision 58) : **bouton « Se déconnecter »** de
+  l'appli mobile, en haut de la liste des baux, avec confirmation.
+  - **Refusé** tant que des saisies du compte attendent d'être envoyées
+    (étapes en file ou photos), avec ou sans réseau : « Des saisies d'état
+    des lieux attendent d'être envoyées. Reconnectez le téléphone au réseau
+    et attendez l'envoi avant de vous déconnecter. » Rien n'est effacé.
+  - Sinon : brouillons, photos et copies d'ouverture du compte (liste
+    « Gardés sur ce téléphone ») effacés, puis jeton oublié et retour à
+    l'écran de connexion. Contrôle et effacement dans **une seule
+    transaction** IndexedDB (`brouillon/deconnexion.ts`,
+    `stockage-indexeddb.ts`) : aucune mise en file ne peut s'y glisser.
+    Données d'un autre compte jamais touchées. Stockage illisible : refus,
+    rien d'effacé.
+  - Cache du service worker non vidé : il ne contient que l'appli, jamais
+    une réponse de l'API (vérifié par le test).
+  - **Côté serveur, rien** : le jeton (JWT sans état, pas de route de
+    déconnexion ni de révocation) est seulement oublié par le téléphone ;
+    il reste valable jusqu'à son expiration (`JWT_EXPIRES_IN_SECONDS`,
+    1 h par défaut).
+  - Inchangé : la déconnexion automatique sur un 401 n'efface rien (les
+    saisies partent après reconnexion avec le même compte). Le verrou
+    Basic du navigateur n'est pas concerné.
+  - Tests : unitaires (`deconnexion.test.ts`, 7) ; appli construite,
+    Chromium et WebKit (`deconnexion.spec.ts` : déconnexion, données
+    effacées, cache de l'appli gardé, reconnexion ; refus avec une étape en
+    attente, rien d'effacé, puis acceptée après l'envoi). Le faux backend
+    accepte désormais `POST /auth/login`.
 - **Verrou Basic redemandé à chaque ouverture depuis l'icône** (Android et
   iPhone, essais du 2026-12-13) : laissé tel quel ; à revoir si c'est
   gênant sur le terrain.
