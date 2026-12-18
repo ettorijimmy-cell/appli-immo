@@ -25,6 +25,7 @@ export class ReglesCategorisationService {
     const [regle] = await this.db
       .insert(regleCategorisation)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         motCle: dto.motCle,
         categorie: dto.categorie,
         organisationId: user.organisationId

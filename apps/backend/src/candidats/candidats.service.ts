@@ -55,6 +55,7 @@ export class CandidatsService {
       return tx
       .insert(candidat)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         nom: dto.nom,
         prenom: dto.prenom,
         telephone: dto.telephone,

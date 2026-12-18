@@ -60,6 +60,7 @@ export class BailLocatairesService {
       return tx
         .insert(bailLocataires)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           bailId: dto.bailId,
           locataireId: dto.locataireId,
           role: dto.role

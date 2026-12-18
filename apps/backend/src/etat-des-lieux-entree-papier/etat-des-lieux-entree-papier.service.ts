@@ -163,6 +163,7 @@ export class EtatDesLieuxEntreePapierService {
         let documentId: string;
         if (nouveauScan) {
           await tx.insert(documents).values({
+            updatedBy: this.requestContext.getUtilisateurId(),
             id: nouveauScan.documentId,
             entiteType: "etat_des_lieux",
             entiteId: etatDesLieuxId,

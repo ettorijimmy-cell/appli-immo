@@ -65,6 +65,7 @@ export class PaiementsService {
     const [paiement] = await this.db
       .insert(paiements)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         bailId: dto.bailId,
         type: dto.type,
         montant: dto.montant,

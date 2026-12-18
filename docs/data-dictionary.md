@@ -8,6 +8,11 @@ Règles communes à toutes les tables métier : `id` (UUID v7), `created_at`,
 `updated_at`, `updated_by`, `version`, `archived_at` (nullable). Aucune ligne
 n'est jamais supprimée physiquement.
 
+`updated_by` est renseigné **dès la création** (décision 1 du 2026-12-14,
+lot 1c) : l'utilisateur qui saisit à l'écran, `null` pour ce qu'écrit un
+job (hors requête). Les lignes créées avant le 2026-12-18 peuvent l'avoir
+vide (aucune reprise). Il n'existe pas de colonne `created_by`.
+
 **PowerSync retiré le 2026-12-12.** Les mentions qui suivent de PowerSync,
 des Sync Streams, de la publication `powersync`, du rôle `powersync_role`
 ou de la base locale `powersync.db` sont historiques : elles décrivent
@@ -2975,8 +2980,8 @@ le premier bilan d'un nouveau bail ne dépend pas des bilans de l'ancien.
 **Limite levée le 2026-11-28 (`7ecbca9`)** : contrôle et enregistrement
 (bilan et tâche) se font désormais sous la transaction du verrou du bail,
 l'insertion de la tâche sous point de sauvegarde ; le déclenchement
-automatique passe lui aussi sous ce verrou. Un bilan n'enregistre pas son
-auteur (`updated_by` vide). Limite d'origine (revue financial-logic-reviewer,
+automatique passe lui aussi sous ce verrou. Auteur du bilan : l'utilisateur
+pour un déclenchement manuel, `null` pour le job (lot 1c, 2026-12-18). Limite d'origine (revue financial-logic-reviewer,
 2026-10-05), pour mémoire : l'INSERT de la tâche et l'INSERT du bilan
 n'étaient PAS enveloppés dans une transaction commune. Un `this.db.transaction(...)`
 naïf casserait la récupération déjà en place sur l'INSERT concurrent

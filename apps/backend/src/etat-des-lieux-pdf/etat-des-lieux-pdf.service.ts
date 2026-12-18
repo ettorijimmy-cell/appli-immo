@@ -368,6 +368,8 @@ export class EtatDesLieuxPdfService implements OnApplicationShutdown {
     await this.storage.enregistrer(contenu, cheminStockage);
     try {
       await this.db.insert(documents).values({
+        // Hors requête (job de génération du PDF) : null (décision 1).
+        updatedBy: this.requestContext.getUtilisateurId(),
         id: documentId,
         entiteType: "etat_des_lieux",
         entiteId: etatDesLieuxId,

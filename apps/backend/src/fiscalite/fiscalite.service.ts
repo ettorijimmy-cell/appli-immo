@@ -336,7 +336,13 @@ export class FiscaliteService {
 
     const [cree] = await this.db
       .insert(annexe1SaisieManuelle)
-      .values({ bienId, annee, organisationId: bienConcerne.organisationId, ...valeurs })
+      .values({
+        bienId,
+        annee,
+        organisationId: bienConcerne.organisationId,
+        ...valeurs,
+        updatedBy: this.requestContext.getUtilisateurId()
+      })
       .returning();
     if (!cree) {
       throw new Error("Échec de la création de la saisie manuelle Annexe 1");

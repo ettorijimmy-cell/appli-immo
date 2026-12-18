@@ -320,6 +320,7 @@ export class TachesService {
     // Historique complet : jamais de update() prévu sur revision_loyer,
     // une révision appliquée est un fait historique (docs/data-dictionary.md).
     await tx.insert(revisionLoyer).values({
+      updatedBy: this.requestContext.getUtilisateurId(),
       bailId: bail.id,
       tacheId: tacheRow.id,
       nature: "indexation",

@@ -141,6 +141,7 @@ export class DepensesService {
     const [nouvelleDepense] = await this.db
       .insert(depense)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         categorie: dto.categorie,
         montant: dto.montant,
         dateDepense: dto.dateDepense,
@@ -299,6 +300,7 @@ export class DepensesService {
         const [enfant] = await tx
           .insert(depense)
           .values({
+            updatedBy: this.requestContext.getUtilisateurId(),
             categorie: depenseSource.categorie,
             montant: centimesVersMontant(part.montantCentimes),
             dateDepense: depenseSource.dateDepense,

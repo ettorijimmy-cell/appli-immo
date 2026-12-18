@@ -68,6 +68,7 @@ export class ModelesCourrierService {
     const [cree] = await this.db
       .insert(modeleCourrier)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         code: params.code,
         nom: params.nom,
         canal: params.canal,

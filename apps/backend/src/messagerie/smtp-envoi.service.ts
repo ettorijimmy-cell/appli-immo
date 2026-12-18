@@ -3,6 +3,7 @@ import { messageCommunication, pieceJointeMessage, type Database } from "db";
 import type { ResultatClassification } from "core";
 import { uuidv7 } from "uuidv7";
 import nodemailer from "nodemailer";
+import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { DocumentStorageService } from "../storage/document-storage.service";
 import { BoiteMailDedieeService } from "./boite-mail-dediee.service";
@@ -59,7 +60,8 @@ export class SmtpEnvoiService {
     @Inject(DATABASE_CONNECTION) private readonly db: Database,
     private readonly boiteMailDedieeService: BoiteMailDedieeService,
     private readonly classificationMessageService: ClassificationMessageService,
-    private readonly documentStorageService: DocumentStorageService
+    private readonly documentStorageService: DocumentStorageService,
+    private readonly requestContext: RequestContextService
   ) {}
 
   // Renvoie l'id du message_communication journalisé, ou null si le mail est
@@ -197,6 +199,9 @@ export class SmtpEnvoiService {
     const [ligne] = await this.db
       .insert(messageCommunication)
       .values({
+        // Envoi à l'écran : l'utilisateur ; envoi par un job (hors
+        // requête) : null (décision 1).
+        updatedBy: this.requestContext.getUtilisateurId(),
         direction: "envoye",
         objet,
         corpsTexte: corps,
@@ -236,6 +241,7 @@ export class SmtpEnvoiService {
     const chemin = `messages/${messageId}/${pieceJointeId}.enc`;
     await this.documentStorageService.enregistrer(pieceJointe.contenu, chemin);
     await this.db.insert(pieceJointeMessage).values({
+      updatedBy: this.requestContext.getUtilisateurId(),
       id: pieceJointeId,
       messageId,
       nomFichier: pieceJointe.nomFichier,

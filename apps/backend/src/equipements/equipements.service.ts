@@ -27,6 +27,7 @@ export class EquipementsService {
       const [cree] = await tx
         .insert(equipements)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           appartementId: dto.appartementId,
           type: dto.type,
           dateDernierEntretien: dto.dateDernierEntretien,

@@ -292,6 +292,7 @@ export class EtatsDesLieuxSignatureService {
           const signataire = signataires[i]!;
           const blob = blobsEcrits[i]!;
           await tx.insert(documents).values({
+            updatedBy: this.requestContext.getUtilisateurId(),
             id: blob.documentId,
             entiteType: "etat_des_lieux",
             entiteId: etatDesLieuxId,
@@ -303,6 +304,7 @@ export class EtatsDesLieuxSignatureService {
             etatDesLieuxPhase: phase
           });
           await tx.insert(etatDesLieuxSignature).values({
+            updatedBy: this.requestContext.getUtilisateurId(),
             etatDesLieuxId,
             phase,
             role: signataire.role,

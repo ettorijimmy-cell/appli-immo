@@ -199,6 +199,7 @@ export class BauxService {
       const [bail] = await tx
         .insert(baux)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           appartementId: dto.appartementId,
           typeBail: dto.typeBail,
           dateDebut: dto.dateDebut,
@@ -476,6 +477,7 @@ export class BauxService {
         .limit(1);
 
       await tx.insert(revisionLoyer).values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         bailId: id,
         nature: "correction",
         motif: dto.motif.trim(),
@@ -860,6 +862,7 @@ export class BauxService {
       }
       const nouveauLoyer = centimesVersMontant(montantEnCentimes(dto.nouveauLoyer));
       await tx.insert(revisionLoyer).values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         bailId: id,
         nature: "indexation",
         motif: dto.motif.trim(),
@@ -1111,6 +1114,7 @@ export class BauxService {
       // jamais toutes générées d'avance.
       if (bail.depotGarantie && montantEnCentimes(bail.depotGarantie) > 0) {
         await tx.insert(paiements).values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           bailId: id,
           type: "depot_garantie",
           montant: bail.depotGarantie,
@@ -1130,6 +1134,7 @@ export class BauxService {
         bail.dateDebut
       );
       await tx.insert(paiements).values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         bailId: id,
         type: "loyer",
         montant: decompositionEntree.montant,
@@ -1366,6 +1371,7 @@ export class BauxService {
           const aCreer = calculerEcheanceMoisFinACreer(bailCloture, dateFin);
           if (aCreer) {
             await tx.insert(paiements).values({
+              updatedBy: this.requestContext.getUtilisateurId(),
               bailId: id,
               type: "loyer",
               montant: aCreer.montant,

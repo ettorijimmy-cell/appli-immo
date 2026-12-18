@@ -50,6 +50,7 @@ export class EvenementsCalendrierService {
       return tx
       .insert(evenementCalendrier)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         type: dto.type,
         titre: dto.titre,
         dateDebut: new Date(dto.dateDebut),

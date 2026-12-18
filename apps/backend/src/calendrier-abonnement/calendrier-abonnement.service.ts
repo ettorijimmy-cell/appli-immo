@@ -70,7 +70,11 @@ export class CalendrierAbonnementService {
 
     const [ligne] = await this.db
       .insert(calendrierAbonnement)
-      .values({ jeton: nouveauJeton, organisationId: user.organisationId })
+      .values({
+        jeton: nouveauJeton,
+        organisationId: user.organisationId,
+        updatedBy: this.requestContext.getUtilisateurId()
+      })
       .returning();
     if (!ligne) {
       throw new Error("Échec de la création du jeton d'abonnement");

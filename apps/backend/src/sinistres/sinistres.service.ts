@@ -47,6 +47,7 @@ export class SinistresService {
       return tx
       .insert(sinistre)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         type: dto.type,
         bienId: dto.bienId,
         appartementId: dto.appartementId,

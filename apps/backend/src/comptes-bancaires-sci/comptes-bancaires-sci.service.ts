@@ -29,6 +29,7 @@ export class ComptesBancairesSciService {
       return tx
         .insert(comptesBancairesSci)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           sciId: dto.sciId,
           ibanChiffre: this.encryptionService.encrypt(dto.iban),
           bicChiffre: this.encryptionService.encrypt(dto.bic)

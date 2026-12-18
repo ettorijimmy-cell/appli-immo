@@ -149,6 +149,8 @@ export class AlertesJobService {
           }
 
           await tx.insert(paiements).values({
+            // Écrite par le job, pas par un utilisateur (décision 1).
+            updatedBy: null,
             bailId: bail.id,
             type: "loyer",
             montant: aGenerer.montant,
@@ -230,7 +232,10 @@ export class AlertesJobService {
       case "aucune":
         return;
       case "creer":
-        await this.db.insert(alertes).values({ type, entiteId, dateReference, message, derniereConditionVraie: true });
+        // Écrite par le job, pas par un utilisateur (décision 1).
+        await this.db
+          .insert(alertes)
+          .values({ type, entiteId, dateReference, message, derniereConditionVraie: true, updatedBy: null });
         return;
       case "fermer":
         await mettreAJourAvecAudit(

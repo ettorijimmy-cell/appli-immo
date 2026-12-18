@@ -51,6 +51,7 @@ export class ContactsService {
     const [ligne] = await this.db
       .insert(contact)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         nom: dto.nom,
         typeEntite: dto.typeEntite,
         role: dto.role,

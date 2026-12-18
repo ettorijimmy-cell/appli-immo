@@ -46,6 +46,7 @@ export class BoiteMailDedieeService {
         .where(and(eq(boiteMailDediee.organisationId, organisationId), isNull(boiteMailDediee.archivedAt)));
 
       await tx.insert(boiteMailDediee).values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         organisationId,
         email: dto.email,
         motDePasseAppChiffre: this.encryptionService.encrypt(dto.motDePasseApp)

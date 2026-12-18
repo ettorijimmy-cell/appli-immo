@@ -33,6 +33,7 @@ export class ProprietairesService {
     const [ligne] = await this.db
       .insert(proprietaire)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         // Jamais transmise par le client.
         organisationId: user.organisationId,
         prenom: dto.prenom,

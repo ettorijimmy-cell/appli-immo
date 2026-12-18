@@ -227,6 +227,7 @@ export class RemboursementsService {
       const [remboursement] = await tx
         .insert(remboursements)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           id: remboursementId,
           bailId: dto.bailId,
           paiementId: dto.paiementId ?? null,

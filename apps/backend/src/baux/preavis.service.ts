@@ -939,6 +939,7 @@ export class PreavisService {
       const [ligne] = await tx
         .insert(paiements)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           bailId,
           type: "loyer",
           montant: creation.montant,

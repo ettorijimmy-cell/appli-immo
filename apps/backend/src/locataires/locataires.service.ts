@@ -31,6 +31,7 @@ export class LocatairesService {
     const [locataire] = await executeur
       .insert(locataires)
       .values({
+        updatedBy: this.requestContext.getUtilisateurId(),
         nom: dto.nom,
         prenom: dto.prenom,
         email: dto.email,

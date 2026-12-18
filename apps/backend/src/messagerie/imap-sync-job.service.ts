@@ -190,6 +190,8 @@ export class ImapSyncJobService {
     const [ligne] = await this.db
       .insert(messageCommunication)
       .values({
+        // Message reçu, écrit par le job de relève : aucun auteur (décision 1).
+        updatedBy: null,
         direction: "recu",
         objet: parsed.subject ?? null,
         corpsTexte: parsed.text ?? null,
@@ -212,6 +214,7 @@ export class ImapSyncJobService {
       const chemin = `messages/${ligne.id}/${pieceJointeId}.enc`;
       await this.documentStorageService.enregistrer(piece.content, chemin);
       await this.db.insert(pieceJointeMessage).values({
+        updatedBy: null,
         id: pieceJointeId,
         messageId: ligne.id,
         nomFichier: piece.filename ?? "piece-jointe",

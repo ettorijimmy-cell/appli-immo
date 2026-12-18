@@ -2919,7 +2919,7 @@ heure de Paris, ces dates donnent la veille :
   2b. Le code passe bien le même instant (vérifié à la lecture).
 
 **Audit et sécurité**
-- **`updated_by` à la création** : 59 insertions sur 64 dans
+- **Historique** — `updated_by` à la création : 59 insertions sur 64 dans
   apps/backend ne l'écrivent pas (relevé heuristique du 2026-12-03, à
   relire ligne par ligne avant tout traitement). Priorité proposée :
   1. tables financières : `paiements` (création manuelle, activation ×3,
@@ -2934,7 +2934,31 @@ heure de Paris, ces dates donnent la veille :
   colonnes d'audit standard. `null` est attendu pour ce qu'écrit un job
   (tâches, alertes, échéances du job mensuel). Question à trancher :
   auteur à la création pour toutes les tables métier (règle CLAUDE.md), ou
-  trace de création par `journal_audit` là où elle existe ?
+  trace de création par `journal_audit` là où elle existe ? Tranché par
+  la décision 1 (auteur à la création), voir ci-dessous.
+- **Fait** (lot 1c, défauts T1 et D5 de l'audit du 2026-12-14, décision
+  1) : **`updated_by` à la création**. Recompte du 2026-12-18 : 71
+  `.insert(` hors tests dans apps/backend/src ; 6 l'écrivaient déjà, 6
+  visent des tables sans la colonne (`journal_audit` ×5, `indices_irl`),
+  les 59 autres l'écrivent désormais :
+  - saisie à l'écran : `RequestContextService.getUtilisateurId()`, qui
+    vaut `null` hors requête. Une même méthode appelée par un job (envoi
+    ou PDF de l'état des lieux, génération des tâches et des bilans de
+    régularisation) écrit donc `null`, et l'utilisateur quand il la
+    déclenche lui-même à l'écran (déclenchement manuel de la
+    régularisation, par exemple) ;
+  - `null` explicite pour ce qui n'est jamais une saisie : échéances et
+    alertes du job quotidien, messages reçus par la relève IMAP ;
+  - connexion Gmail : l'utilisateur voyage dans le `state` signé, le
+    retour de Google arrivant sans JWT applicatif.
+  Anciennes lignes laissées vides, aucune migration. Garde-fou :
+  `apps/backend/src/common/auteur-insertions.spec.ts` lit le code et
+  échoue si une instruction `.insert(table)` n'écrit pas `updatedBy`
+  (contrôle textuel : la valeur n'est pas vérifiée, et les insertions
+  hors apps/backend/src ne sont pas lues). Valeurs vérifiées en
+  intégration (`auteur-saisies.integration.spec.ts`) : bail, échéances
+  d'activation, dépense, correction du loyer, bilan manuel →
+  l'utilisateur ; bilan et tâche du job → `null`.
 - **Fait** (lot 4, défaut X1 de l'audit du 2026-12-14) :
   **`GET /etats-des-lieux?bailId=`** avec un `bailId` qui n'est pas un
   UUID (ou absent) : 400 au lieu de 500 (erreur Postgres), `ParseUUIDPipe`

@@ -142,6 +142,7 @@ export class BienService {
       const [nouveauBien] = await tx
         .insert(bien)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           type: dto.type,
           proprietaireType: dto.proprietaireType,
           // organisationId résolu côté serveur depuis l'utilisateur
@@ -177,6 +178,7 @@ export class BienService {
         const [detailRow] = await tx
           .insert(bienImmeubleDetail)
           .values({
+            updatedBy: this.requestContext.getUtilisateurId(),
             bienId: nouveauBien.id,
             syndic: dto.syndic,
             nbLots: dto.nbLots,
@@ -231,7 +233,10 @@ export class BienService {
     if (existante) {
       return existante;
     }
-    const [creee] = await tx.insert(proprietaire).values({ organisationId, nom }).returning();
+    const [creee] = await tx
+      .insert(proprietaire)
+      .values({ organisationId, nom, updatedBy: this.requestContext.getUtilisateurId() })
+      .returning();
     if (!creee) {
       throw new Error("Échec de la création du propriétaire");
     }

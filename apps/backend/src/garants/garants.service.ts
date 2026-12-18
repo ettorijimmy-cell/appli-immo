@@ -84,6 +84,7 @@ export class GarantsService {
       return tx
         .insert(garants)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           bailId: dto.bailId,
           email: dto.email,
           telephone: dto.telephone,

@@ -162,6 +162,7 @@ export class DocumentsService {
     await this.storage.enregistrer(retirerPositionGps(contenu), cheminStockage);
 
     const insertion = this.db.insert(documents).values({
+      updatedBy: this.requestContext.getUtilisateurId(),
       id: documentId,
       entiteType: dto.entiteType,
       entiteId: dto.entiteId,
@@ -315,6 +316,7 @@ export class DocumentsService {
       const [nouveau] = await tx
         .insert(documents)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           id: documentId,
           entiteType: ancien.entiteType,
           entiteId: ancien.entiteId,

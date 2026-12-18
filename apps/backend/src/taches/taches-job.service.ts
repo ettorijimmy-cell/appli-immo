@@ -36,6 +36,7 @@ import {
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { traitementPeriodeRevision } from "../baux/periode-revision";
 import { dateDuJourParis } from "../common/date-paris";
+import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { IndicesIrlService } from "../indices-irl/indices-irl.service";
 import { ModelesCourrierService } from "../modeles-courrier/modeles-courrier.service";
@@ -105,8 +106,16 @@ export class TachesJobService {
     @Inject(DATABASE_CONNECTION) private readonly db: Database,
     private readonly indicesIrlService: IndicesIrlService,
     private readonly modelesCourrierService: ModelesCourrierService,
-    private readonly regularisationChargesService: RegularisationChargesService
+    private readonly regularisationChargesService: RegularisationChargesService,
+    private readonly requestContext: RequestContextService
   ) {}
+
+  // Auteur des lignes créées (décision 1) : null pour le job planifié (hors
+  // requête) ; l'utilisateur quand il déclenche lui-même la génération à
+  // l'écran (déclenchement manuel).
+  private auteur(): string | null {
+    return this.requestContext.getUtilisateurId();
+  }
 
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async executerJobQuotidien(): Promise<void> {
@@ -165,6 +174,7 @@ export class TachesJobService {
           : { ...(await this.construireMetadataNotification(alerte, cible)), sinistreId: null };
 
       await this.db.insert(tache).values({
+        updatedBy: this.auteur(),
         type: alerte.type,
         statut: "a_faire",
         origine: "alerte",
@@ -319,6 +329,7 @@ export class TachesJobService {
       const loyerPropose = calculerRevisionLoyer(bail.loyerMensuel, indiceReference.valeur, indicePrecedent.valeur);
 
       await this.db.insert(tache).values({
+        updatedBy: this.auteur(),
         type: "revision_loyer",
         statut: "a_faire",
         origine: "planifiee",
@@ -403,6 +414,7 @@ export class TachesJobService {
       const metadata = await this.construireMetadataQuittance(paiement, cible, titulaire);
 
       await this.db.insert(tache).values({
+        updatedBy: this.auteur(),
         type: "quittance_mensuelle",
         statut: "a_faire",
         origine: "planifiee",
@@ -662,6 +674,7 @@ export class TachesJobService {
             sp
               .insert(tache)
               .values({
+                updatedBy: this.auteur(),
                 type: "regularisation_charges",
                 statut: "a_faire",
                 origine: "planifiee",
@@ -692,6 +705,7 @@ export class TachesJobService {
     }
 
     await executeur.insert(bilanRegularisationCharges).values({
+      updatedBy: this.auteur(),
       bailId,
       periodeDebut,
       periodeFin,

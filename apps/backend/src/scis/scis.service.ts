@@ -32,6 +32,7 @@ export class ScisService {
       const [sci] = await tx
         .insert(scis)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           nom: dto.nom,
           regimeFiscal: dto.regimeFiscal,
           formeJuridique: dto.formeJuridique,
@@ -55,7 +56,7 @@ export class ScisService {
         dateDebut: dateDuJourParis()
       });
 
-      await tx.insert(organisationSci).values(rattachement);
+      await tx.insert(organisationSci).values({ ...rattachement, updatedBy: this.requestContext.getUtilisateurId() });
 
       return this.versDto(sci);
     });

@@ -396,6 +396,9 @@ export class EtatDesLieuxEnvoiService {
     const [ligne] = await this.db
       .insert(etatDesLieuxEnvoi)
       .values({
+        // Envoi déclenché à l'écran : l'utilisateur ; par le job de
+        // relance (hors requête) : null (décision 1).
+        updatedBy: this.requestContext.getUtilisateurId(),
         etatDesLieuxId,
         phase,
         locataireId,

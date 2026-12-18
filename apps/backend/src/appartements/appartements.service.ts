@@ -90,6 +90,7 @@ export class AppartementsService {
       const [appartement] = await tx
         .insert(appartements)
         .values({
+          updatedBy: this.requestContext.getUtilisateurId(),
           bienId: dto.bienId,
           numero: dto.numero,
           type: dto.type,

@@ -291,7 +291,10 @@ export class EtatsDesLieuxService {
 
     let entete: typeof etatsDesLieux.$inferSelect | undefined;
     try {
-      [entete] = await this.db.insert(etatsDesLieux).values({ bailId: dto.bailId }).returning();
+      [entete] = await this.db
+        .insert(etatsDesLieux)
+        .values({ bailId: dto.bailId, updatedBy: this.requestContext.getUtilisateurId() })
+        .returning();
     } catch (erreur) {
       if (estViolationUnicite(erreur)) {
         throw new ConflictException("Un état des lieux existe déjà pour ce bail");
@@ -1157,7 +1160,7 @@ export class EtatsDesLieuxService {
     }
     const [ligne] = await this.db
       .insert(table)
-      .values({ etatDesLieuxId, ...champs } as T["$inferInsert"])
+      .values({ etatDesLieuxId, ...champs, updatedBy: utilisateurId } as T["$inferInsert"])
       .returning();
     if (!ligne) {
       throw new Error("Échec de l'enregistrement de la pièce");
@@ -1222,7 +1225,8 @@ export class EtatsDesLieuxService {
         etatDesLieuxId,
         numero,
         ...champs,
-        ajouteeApresSignatureEntree: phases.entreeSignee
+        ajouteeApresSignatureEntree: phases.entreeSignee,
+        updatedBy: utilisateurId
       } as T["$inferInsert"])
       .returning();
     if (!ligne) {
@@ -1339,7 +1343,8 @@ export class EtatsDesLieuxService {
             ...(ligne.id && { id: ligne.id }),
             etatDesLieuxId,
             ...ligne.champs,
-            ajouteeApresSignatureEntree: phases.entreeSignee
+            ajouteeApresSignatureEntree: phases.entreeSignee,
+            updatedBy: utilisateurId
           } as T["$inferInsert"]);
         }
       }
@@ -1427,7 +1432,8 @@ export class EtatsDesLieuxService {
             etatDesLieuxId,
             elementId: ligne.elementId,
             ...ligne.champs,
-            ajouteeApresSignatureEntree: phases.entreeSignee
+            ajouteeApresSignatureEntree: phases.entreeSignee,
+            updatedBy: utilisateurId
           });
         }
       }

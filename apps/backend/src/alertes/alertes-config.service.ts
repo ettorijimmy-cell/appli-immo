@@ -75,7 +75,10 @@ export class AlertesConfigService {
       .where(eq(parametresAlertes.type, type))
       .limit(1);
     if (!existant) {
-      const [cree] = await this.db.insert(parametresAlertes).values({ type, seuilJoursAvant }).returning();
+      const [cree] = await this.db
+        .insert(parametresAlertes)
+        .values({ type, seuilJoursAvant, updatedBy: this.requestContext.getUtilisateurId() })
+        .returning();
       if (!cree) {
         throw new Error("Échec de la création du paramètre d'alerte");
       }
@@ -101,7 +104,7 @@ export class AlertesConfigService {
     }
     const [cree] = await this.db
       .insert(parametresAlertes)
-      .values({ type, seuilJoursAvant: seuilParDefaut })
+      .values({ type, seuilJoursAvant: seuilParDefaut, updatedBy: this.requestContext.getUtilisateurId() })
       .onConflictDoNothing()
       .returning();
     if (cree) {

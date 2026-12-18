@@ -60,6 +60,10 @@ interface IdTokenPayload {
 
 interface StatePayload {
   organisationId: string;
+  // Auteur de la connexion (décision 1) : le retour de Google arrive sans
+  // JWT applicatif, l'utilisateur voyage donc dans le state signé. Absent
+  // d'un state émis avant ce champ : connexion enregistrée sans auteur.
+  utilisateurId?: string;
   nonce: string;
   purpose: string;
 }
@@ -121,7 +125,7 @@ export class GoogleOAuthService {
     // qu'un stockage serveur intermédiaire — stateless, aucune table de
     // sessions OAuth à gérer. Courte durée de vie : protection CSRF, un
     // state volé ne reste exploitable que quelques minutes.
-    const payload: StatePayload = { organisationId, nonce: randomUUID(), purpose: STATE_PURPOSE };
+    const payload: StatePayload = { organisationId, utilisateurId, nonce: randomUUID(), purpose: STATE_PURPOSE };
     const state = await this.jwtService.signAsync(payload, { expiresIn: STATE_EXPIRES_IN });
 
     const params = new URLSearchParams({
@@ -186,6 +190,7 @@ export class GoogleOAuthService {
         .where(and(eq(connexionGmail.organisationId, payload.organisationId), isNull(connexionGmail.archivedAt)));
 
       await tx.insert(connexionGmail).values({
+        updatedBy: payload.utilisateurId ?? null,
         organisationId: payload.organisationId,
         emailCompte,
         accessTokenChiffre: this.encryptionService.encrypt(jetons.accessToken),
