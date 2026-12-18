@@ -142,3 +142,22 @@ describe("parserReleveCsv", () => {
     });
   });
 });
+
+// Défaut T2 de l'audit du 2026-12-14 : un montant ambigu est refusé avec le
+// numéro de ligne, au lieu d'être lu de travers (1,23 € ou 12,34 €).
+describe("parserReleveCsv : montants (défaut T2)", () => {
+  it("lit « 1.234,56 » (point des milliers) tel quel, converti plus loin en 1234.56", () => {
+    const [ligne] = parserReleveCsv('Date;Montant;Libelle\n05/08/2026;"1.234,56";A\n');
+    expect(ligne?.montant).toBe("1.234,56");
+  });
+
+  it.each(["1.234.56", "12,345", "1,234.56"])("rejette le montant ambigu %s", (montant) => {
+    const csv = `Date;Montant;Libelle\n05/08/2026;${montant};A\n`;
+    expect(() => parserReleveCsv(csv)).toThrow(`Montant invalide dans le CSV, ligne 2 : "${montant}"`);
+  });
+
+  it("rejette aussi un montant ambigu en colonnes débit/crédit", () => {
+    const csv = "Date;Libelle;Debit;Credit\n05/08/2026;A;12,345;\n";
+    expect(() => parserReleveCsv(csv)).toThrow('Montant invalide dans le CSV, ligne 2 : "-12,345"');
+  });
+});

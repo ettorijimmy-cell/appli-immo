@@ -1,4 +1,5 @@
 import { estDateIsoValide } from "../dates/calendrier";
+import { estMontantBienForme } from "./montant";
 
 export interface LigneReleveCsv {
   date: string;
@@ -206,6 +207,14 @@ export function parserReleveCsv(contenu: string): LigneReleveCsv[] {
         if (!montant) {
           throw new Error(`Ligne ${numeroLigne} du CSV incomplète (montant manquant).`);
         }
+      }
+
+      // Défaut T2 de l'audit du 2026-12-14 : jamais un montant lu de travers
+      // sans erreur (« 1.234.56 », « 12,345 »).
+      if (!estMontantBienForme(montant)) {
+        throw new Error(
+          `Montant invalide dans le CSV, ligne ${numeroLigne} : "${montant}" (au plus deux décimales ; milliers séparés par une espace, ou par un point dans la forme 1.234,56).`
+        );
       }
 
       return { date: normaliserDateCsv(date), montant, libelle };

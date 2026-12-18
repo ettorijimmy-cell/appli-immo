@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   centimesVersMontant,
+  estMontantBienForme,
   estMontantNegatif,
   montantEnCentimes,
   normaliserMontant,
@@ -71,6 +72,12 @@ describe("montantEnCentimes", () => {
 
   it("rejette un montant non numérique", () => {
     expect(() => montantEnCentimes("abc")).toThrow(/invalide/i);
+  });
+
+  // Défaut T2 : « 1.234.56 » était lu 1,23 € sans erreur.
+  it("rejette plus d'un séparateur décimal", () => {
+    expect(() => montantEnCentimes("1.234.56")).toThrow('Montant invalide : "1.234.56"');
+    expect(() => montantEnCentimes("1,234,56")).toThrow(/invalide/i);
   });
 
   it("ne produit jamais d'imprécision flottante sur des cas connus pour piéger parseFloat", () => {
@@ -150,5 +157,40 @@ describe("repartirCentimesEgalement", () => {
 
   it("gère un total de 0", () => {
     expect(repartirCentimesEgalement(0, 4)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+// Défaut T2 de l'audit du 2026-12-14 : le point des milliers est accepté
+// dans la seule forme « 1.234,56 » ; jamais un montant lu de travers sans
+// erreur.
+describe("point des milliers (défaut T2)", () => {
+  it("« 1.234,56 » → 1234.56, soit 123456 centimes", () => {
+    expect(normaliserMontant("1.234,56")).toBe("1234.56");
+    expect(montantEnCentimes("1.234,56")).toBe(123456);
+  });
+
+  it("plusieurs groupes, une décimale, signe moins", () => {
+    expect(normaliserMontant("1.234.567,8")).toBe("1234567.8");
+    expect(montantEnCentimes("-12.345,60")).toBe(-1234560);
+  });
+});
+
+describe("estMontantBienForme", () => {
+  it.each(["850", "850.5", "850,50", "-12,50", "1 234,56", "1.234,56", "0.00"])("« %s » : bien formé", (montant) => {
+    expect(estMontantBienForme(montant)).toBe(true);
+  });
+
+  it.each([
+    ["1.234.56", "deux points"],
+    ["12,345", "trois décimales"],
+    ["1.234", "point suivi de trois chiffres, sans virgule"],
+    ["1,234.56", "virgule des milliers, point décimal"],
+    ["1234.567,89", "plus de trois chiffres avant le point"],
+    ["1.23,45", "groupe de deux chiffres après le point"],
+    ["+400", "signe plus"],
+    ["abc", "texte"],
+    ["", "vide"]
+  ])("« %s » (%s) : refusé", (montant) => {
+    expect(estMontantBienForme(montant)).toBe(false);
   });
 });

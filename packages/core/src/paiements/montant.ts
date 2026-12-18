@@ -1,3 +1,5 @@
+const MILLIERS_POINT_DECIMALE_VIRGULE = /^-?\d{1,3}(\.\d{3})+,\d{1,2}$/;
+
 /**
  * Normalise un montant saisi ou importé (virgule OU point décimal, espaces
  * de séparation de milliers) vers un format canonique unique (point
@@ -8,7 +10,25 @@
  * (apps/desktop), pour ne jamais dupliquer cette interprétation.
  */
 export function normaliserMontant(montant: string): string {
-  return montant.trim().replace(/\s/g, "").replace(",", ".");
+  const compact = montant.trim().replace(/\s/g, "");
+  // Défaut T2 de l'audit du 2026-12-14 : le point des milliers n'est
+  // accepté que dans la forme « 1.234,56 » (groupes de trois chiffres, puis
+  // une virgule décimale) ; toute autre forme à plusieurs séparateurs reste
+  // telle quelle et sera refusée (montantEnCentimes, estMontantBienForme).
+  if (MILLIERS_POINT_DECIMALE_VIRGULE.test(compact)) {
+    return compact.replace(/\./g, "").replace(",", ".");
+  }
+  return compact.replace(",", ".");
+}
+
+/**
+ * Montant lisible sans ambiguïté (défaut T2) : après normaliserMontant, un
+ * signe moins facultatif, des chiffres, puis au plus deux décimales. Refuse
+ * « 1.234.56 » (deux séparateurs) et « 12,345 » (trois décimales), lus
+ * autrefois 1,23 € et 12,34 € sans erreur.
+ */
+export function estMontantBienForme(montant: string): boolean {
+  return /^-?\d+(\.\d{1,2})?$/.test(normaliserMontant(montant));
 }
 
 /**
@@ -23,8 +43,11 @@ export function montantEnCentimes(montant: string): number {
   const negatif = normalise.startsWith("-");
   const sansSigne = negatif ? normalise.slice(1) : normalise;
 
-  const [partieEntiere = "0", partieDecimale = ""] = sansSigne.split(".");
-  if (!/^\d+$/.test(partieEntiere) || !/^\d*$/.test(partieDecimale)) {
+  const morceaux = sansSigne.split(".");
+  const [partieEntiere = "0", partieDecimale = ""] = morceaux;
+  // Plus d'un séparateur décimal (« 1.234.56 ») : refusé (défaut T2), au
+  // lieu de lire les deux premiers morceaux seulement.
+  if (morceaux.length > 2 || !/^\d+$/.test(partieEntiere) || !/^\d*$/.test(partieDecimale)) {
     throw new Error(`Montant invalide : "${montant}"`);
   }
 

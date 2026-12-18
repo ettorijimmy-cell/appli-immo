@@ -2746,10 +2746,18 @@ heure de Paris, ces dates donnent la veille :
   valeur au lieu de la date d'opération, versement archivé puis recréé à
   la main, versement saisi à sa date de saisie (plus de 5 jours après le
   virement).
-- **Séparateur de milliers à point** : « 1.234,56 » est lu 1,23 € par
-  `montantEnCentimes` / `normaliserMontant`. Non prioritaire : les
-  relevés de Jimmy n'en ont pas. « 1234,56 » et « 1 234,56 » (espace,
-  U+00A0, U+202F) sont bien lus 1 234,56 € (test unitaire).
+- **Fait** (lot 4, défaut T2 de l'audit du 2026-12-14) : séparateur de
+  milliers à point. « 1.234,56 » est lu 1 234,56 € (`normaliserMontant` :
+  le point des milliers n'est accepté que dans cette forme, groupes de
+  trois chiffres puis une virgule décimale). Une ligne de relevé au
+  montant ambigu (« 1.234.56 », « 12,345 », « 1,234.56 ») est refusée
+  avec son numéro de ligne (`estMontantBienForme`, `parserReleveCsv`),
+  comme une date invalide, au lieu d'être lue 1,23 € ou 12,34 € ;
+  `montantEnCentimes` refuse plus d'un séparateur décimal. Effet sur les
+  formulaires (même fonction partagée) : « 1.234,56 » y est désormais
+  accepté (1 234,56 €) au lieu d'être refusé pour format ; « 12,345 »
+  reste refusé. « 1234,56 » et « 1 234,56 » (espace, U+00A0, U+202F)
+  inchangés. Tests : core.
 - **Corrigé** (`e094157`, défaut T8, décision 4 du 2026-12-14) : date de
   calendrier impossible (30/02) refusée par `normaliserDateCsv` et par
   tous les DTO (400) ; versement daté après aujourd'hui (date de Paris)
