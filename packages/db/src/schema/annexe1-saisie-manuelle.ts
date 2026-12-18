@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import { decimal, integer, pgTable, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { auditColumns } from "./columns.helpers";
+import { montantBorne } from "./contraintes-montants";
 import { bien } from "./bien";
 import { organisations } from "./organisations";
 
@@ -35,5 +37,14 @@ export const annexe1SaisieManuelle = pgTable(
       .notNull()
       .references(() => organisations.id)
   },
-  (table) => [uniqueIndex("annexe1_saisie_manuelle_bien_annee_unique").on(table.bienId, table.annee)]
+  (table) => [
+    uniqueIndex("annexe1_saisie_manuelle_bien_annee_unique").on(table.bienId, table.annee),
+    // Décision 44 : une règle pour les 11 lignes (chacune >= 0 si
+    // renseignée ; least() ignore les NULL), lignes actives seulement.
+    montantBorne(
+      "annexe1_saisie_manuelle_lignes_non_negatives",
+      table.archivedAt,
+      sql`least(${table.ligne2}, ${table.ligne3}, ${table.ligne4}, ${table.ligne9Bis}, ${table.ligne10}, ${table.ligne11}, ${table.ligne14}, ${table.ligne15}, ${table.ligne19}, ${table.ligne20}, ${table.ligne22}) >= 0`
+    )
+  ]
 );

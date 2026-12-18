@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { date, numeric, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { appartements } from "./appartements";
 import { bien } from "./bien";
 import { auditColumns } from "./columns.helpers";
@@ -61,4 +63,9 @@ export const sinistre = pgTable("sinistre", {
   organisationId: uuid("organisation_id")
     .notNull()
     .references(() => organisations.id)
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+  montantBorne("sinistre_montant_reclame_non_negatif", table.archivedAt, sql`${table.montantReclame} >= 0`),
+  montantBorne("sinistre_montant_indemnise_non_negatif", table.archivedAt, sql`${table.montantIndemnise} >= 0`),
+  montantBorne("sinistre_franchise_non_negatif", table.archivedAt, sql`${table.franchise} >= 0`)
+]);

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { date, decimal, integer, pgEnum, pgTable, text, uuid, check } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { auditColumns } from "./columns.helpers";
 import { immeubleRegimeJuridiqueEnum, immeubleTypeHabitatEnum } from "./immeubles";
 import { organisations } from "./organisations";
@@ -101,6 +102,8 @@ export const bien = pgTable(
       "bien_proprietaire_coherent",
       sql`(${table.proprietaireType} = 'sci' AND ${table.proprietaireId} IS NULL) OR (${table.proprietaireType} = 'personne_physique' AND ${table.proprietaireId} IS NOT NULL)`
     ),
-    check("bien_nom_requis_si_immeuble", sql`${table.type} != 'immeuble' OR ${table.nom} IS NOT NULL`)
+    check("bien_nom_requis_si_immeuble", sql`${table.type} != 'immeuble' OR ${table.nom} IS NOT NULL`),
+    // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+    montantBorne("bien_valeur_acquisition_non_negatif", table.archivedAt, sql`${table.valeurAcquisition} >= 0`)
   ]
 );

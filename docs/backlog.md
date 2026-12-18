@@ -2345,9 +2345,20 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   la messagerie) lançables par tout utilisateur connecté : traitements
   globaux sur toutes les organisations ; à réserver avant la
   commercialisation.
-- Contraintes CHECK sur les montants (chantier séparé, décision 3).
-  Préalable : deux dépenses à 0 € en base de dev (aucune route ne permet de
-  modifier une dépense) ; comptage à refaire en production.
+- **Contraintes CHECK sur les montants : faites** (lot 1b, décisions 3, 44
+  et 45, migration 0087, voir docs/data-dictionary.md « Contraintes CHECK
+  des montants »). 23 contraintes, lignes actives seulement, mêmes bornes
+  que les contrôles de saisie ; loyer d'un bail > 0 sauf en brouillon
+  (loyer prérempli à 0 € possible, refusé à l'activation) ;
+  `depense.montant >= 0` car les deux
+  dépenses à 0 € de la base de dev sont des dépenses sources de
+  répartition entre lots (la répartition remet la source à 0,00 €,
+  comportement voulu). Migration essayée sur une copie de la base de dev
+  (base jetable, détruite ensuite) : appliquée sans erreur. Requête 26 de
+  `tmp/verifier-production-petites-suites.sql` à lancer en production
+  avant la migration (attendu 0 partout). Reste théorique : un prorata
+  d'échéance arrondi à 0,00 € (loyer inférieur à 0,31 €) serait refusé
+  par la base à la résiliation.
 - **Corrigé** (`6509332`, décision 3 du 2026-12-14 ; étendu par la
   décision 16 du 2026-12-17, commit « plafond remboursé ≤ reçu au niveau
   du bail partout (décision 16) ») : plafond « total remboursé du bail ≤

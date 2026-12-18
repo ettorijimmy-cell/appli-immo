@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { decimal, integer, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { auditColumns } from "./columns.helpers";
 import { bien } from "./bien";
 
@@ -25,4 +27,11 @@ export const bienImmeubleDetail = pgTable("bien_immeuble_detail", {
   syndic: text("syndic"),
   nbLots: integer("nb_lots"),
   chargesCoproAnnuelles: decimal("charges_copro_annuelles", { precision: 10, scale: 2 })
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+  montantBorne(
+    "bien_immeuble_detail_charges_copro_annuelles_non_negatif",
+    table.archivedAt,
+    sql`${table.chargesCoproAnnuelles} >= 0`
+  )
+]);

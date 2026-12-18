@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, date, decimal, integer, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { auditColumns } from "./columns.helpers";
 import { baux } from "./baux";
 import { organisations } from "./organisations";
@@ -61,6 +62,8 @@ export const revisionLoyer = pgTable(
       "revision_loyer_motif_si_sans_tache",
       sql`${table.tacheId} IS NOT NULL OR (${table.motif} IS NOT NULL AND btrim(${table.motif}) <> '')`
     ),
-    check("revision_loyer_correction_sans_tache", sql`${table.nature} <> 'correction' OR ${table.tacheId} IS NULL`)
+    check("revision_loyer_correction_sans_tache", sql`${table.nature} <> 'correction' OR ${table.tacheId} IS NULL`),
+    // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+    montantBorne("revision_loyer_loyer_apres_positif", table.archivedAt, sql`${table.loyerApres} > 0`)
   ]
 );

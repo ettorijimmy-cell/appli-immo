@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, date, decimal, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { appartements } from "./appartements";
 import { auditColumns } from "./columns.helpers";
 
@@ -104,6 +105,15 @@ export const baux = pgTable(
     check(
       "baux_trimestre_reference_revision_valide",
       sql`${table.trimestreReferenceRevision} IS NULL OR ${table.trimestreReferenceRevision} BETWEEN 1 AND 4`
-    )
+    ),
+    // Décision 44 (filet sous MontantSaisi, lignes actives seulement). Un
+    // brouillon peut porter un loyer prérempli à 0 € (loyer de référence du
+    // logement à 0) : c'est l'activation qui refuse un loyer nul (réponse
+    // de Jimmy du 2026-12-18, « brouillon exempté »).
+    montantBorne("baux_loyer_mensuel_positif", table.archivedAt, sql`${table.statut} = 'brouillon' OR ${table.loyerMensuel} > 0`),
+    montantBorne("baux_provisions_charges_non_negatif", table.archivedAt, sql`${table.provisionsCharges} >= 0`),
+    montantBorne("baux_depot_garantie_non_negatif", table.archivedAt, sql`${table.depotGarantie} >= 0`),
+    montantBorne("baux_honoraires_bailleur_non_negatif", table.archivedAt, sql`${table.honorairesBailleur} >= 0`),
+    montantBorne("baux_honoraires_locataire_non_negatif", table.archivedAt, sql`${table.honorairesLocataire} >= 0`)
   ]
 );

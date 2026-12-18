@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { date, decimal, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { auditColumns } from "./columns.helpers";
+import { montantBorne } from "./contraintes-montants";
 import { paiementModeEnum, paiements } from "./paiements";
 
 // Un `paiement` reste "ce qui est dû à une échéance" ; un `versement`
@@ -39,6 +40,8 @@ export const versements = pgTable(
     // on conflict do nothing), jamais un SELECT préalable seul.
     uniqueIndex("versements_identifiant_client_unique")
       .on(table.identifiantClient)
-      .where(sql`${table.identifiantClient} IS NOT NULL`)
+      .where(sql`${table.identifiantClient} IS NOT NULL`),
+    // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+    montantBorne("versements_montant_positif", table.archivedAt, sql`${table.montant} > 0`)
   ]
 );

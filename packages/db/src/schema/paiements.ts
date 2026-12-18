@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { decimal, pgEnum, pgTable, uuid, date } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { baux } from "./baux";
 import { auditColumns } from "./columns.helpers";
 
@@ -38,4 +40,7 @@ export const paiements = pgTable("paiements", {
   // jusque-là systématiquement la quittance du premier mois).
   loyerHorsCharges: decimal("loyer_hors_charges", { precision: 10, scale: 2 }),
   charges: decimal("charges", { precision: 10, scale: 2 })
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+  montantBorne("paiements_montant_positif", table.archivedAt, sql`${table.montant} > 0`)
+]);

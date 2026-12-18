@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import { decimal, integer, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { bien } from "./bien";
+import { montantBorne } from "./contraintes-montants";
 import { auditColumns } from "./columns.helpers";
 
 // "T5+" remplacé par des valeurs précises T5/T6 (confirmé : aucun
@@ -129,4 +131,9 @@ export const appartements = pgTable("appartements", {
   // de bail actif (règle de transition automatique vacant -> loue au
   // Module 3).
   statut: appartementStatutEnum("statut").notNull().default("vacant")
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantSaisi, lignes actives seulement).
+  montantBorne("appartements_loyer_reference_non_negatif", table.archivedAt, sql`${table.loyerReference} >= 0`),
+  montantBorne("appartements_depenses_energie_min_non_negatif", table.archivedAt, sql`${table.depensesEnergieMin} >= 0`),
+  montantBorne("appartements_depenses_energie_max_non_negatif", table.archivedAt, sql`${table.depensesEnergieMax} >= 0`)
+]);

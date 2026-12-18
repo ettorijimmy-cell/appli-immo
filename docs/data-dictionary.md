@@ -1717,6 +1717,49 @@ itération (pas de vue annuelle — composant substantiellement différent,
 12 mini-grilles, densité d'information réduite, laissé pour une
 itération future si le besoin se confirme).
 
+## Contraintes CHECK des montants (lot 1b, migration 0087)
+
+Décisions 44 et 45 du 2026-12-18. 23 contraintes, filet en base sous les
+contrôles de saisie de l'application (`MontantSaisi`,
+`MontantPositifOuNulOptionnel`), mêmes bornes. Elles ne portent que sur
+les lignes **actives** : `CHECK (archived_at IS NOT NULL OR <règle>)`
+(utilitaire `montantBorne`, `packages/db/src/schema/contraintes-montants.ts`) ;
+une ligne archivée n'est jamais touchée, quelle que soit sa valeur. Une
+valeur `NULL` passe (champ facultatif). La migration ne modifie aucune
+donnée. Le message vu à l'écran reste celui de l'application : la base
+ne refuse (code `23514`) que si un contrôle de saisie manquait.
+
+| Contrainte | Règle |
+|---|---|
+| `versements_montant_positif` | `montant > 0` |
+| `paiements_montant_positif` | `montant > 0` |
+| `remboursements_montant_origine_positif` | `montant_origine > 0` |
+| `remboursements_montant_rembourse_non_negatif` | `montant_rembourse >= 0` (0 € = retenue totale du dépôt) |
+| `baux_loyer_mensuel_positif` | `statut = 'brouillon' OR loyer_mensuel > 0` : un brouillon peut porter un loyer prérempli à 0 € (loyer de référence du logement à 0) ; c'est l'activation qui refuse un loyer nul (réponse de Jimmy du 2026-12-18) |
+| `baux_provisions_charges_non_negatif` | `provisions_charges >= 0` |
+| `baux_depot_garantie_non_negatif` | `depot_garantie >= 0` |
+| `baux_honoraires_bailleur_non_negatif` | `honoraires_bailleur >= 0` |
+| `baux_honoraires_locataire_non_negatif` | `honoraires_locataire >= 0` |
+| `depense_montant_non_negatif` | `montant >= 0` : 0 € permis en base, car la répartition entre lots remet la dépense source à 0,00 € (décision 45) ; la création d'une dépense à 0 € reste refusée par l'application |
+| `appartements_loyer_reference_non_negatif` | `loyer_reference >= 0` |
+| `appartements_depenses_energie_min_non_negatif` | `depenses_energie_min >= 0` |
+| `appartements_depenses_energie_max_non_negatif` | `depenses_energie_max >= 0` |
+| `bien_valeur_acquisition_non_negatif` | `valeur_acquisition >= 0` |
+| `bien_immeuble_detail_charges_copro_annuelles_non_negatif` | `charges_copro_annuelles >= 0` |
+| `sinistre_montant_reclame_non_negatif` | `montant_reclame >= 0` |
+| `sinistre_montant_indemnise_non_negatif` | `montant_indemnise >= 0` |
+| `sinistre_franchise_non_negatif` | `franchise >= 0` |
+| `candidat_revenu_mensuel_net_non_negatif` | `revenu_mensuel_net >= 0` |
+| `candidat_loyer_vise_non_negatif` | `loyer_vise >= 0` |
+| `candidat_garant_revenu_mensuel_net_non_negatif` | `garant_revenu_mensuel_net >= 0` |
+| `annexe1_saisie_manuelle_lignes_non_negatives` | `least(ligne_2, ligne_3, ligne_4, ligne_9_bis, ligne_10, ligne_11, ligne_14, ligne_15, ligne_19, ligne_20, ligne_22) >= 0` (chaque ligne renseignée) |
+| `revision_loyer_loyer_apres_positif` | `loyer_apres > 0` |
+
+Contrôle avant migration : requête 26 de
+`tmp/verifier-production-petites-suites.sql` (lignes actives hors bornes,
+attendu 0 partout). Tests :
+`apps/backend/src/database/contraintes-montants.integration.spec.ts`.
+
 ## versements & remboursements — décisions de conception (chantier terminé)
 
 **`versements.identifiant_client` (lot 1b, 2026-12-18, migration 0086)** :

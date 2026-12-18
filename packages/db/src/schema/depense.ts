@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, date, decimal, pgEnum, pgTable, text, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { appartements } from "./appartements";
 import { auditColumns } from "./columns.helpers";
 import { bien } from "./bien";
@@ -92,6 +93,10 @@ export const depense = pgTable(
       .references(() => organisations.id)
   },
   (table) => [
-    check("depense_rattachement_requis", sql`${table.bienId} IS NOT NULL OR ${table.sciId} IS NOT NULL`)
+    check("depense_rattachement_requis", sql`${table.bienId} IS NOT NULL OR ${table.sciId} IS NOT NULL`),
+    // Décisions 44 et 45 : >= 0 (et non > 0) car la répartition entre lots
+    // remet la dépense source à 0,00 € ; la création à 0 € reste refusée par
+    // l'application (MontantSaisi strictement positif).
+    montantBorne("depense_montant_non_negatif", table.archivedAt, sql`${table.montant} >= 0`)
   ]
 );

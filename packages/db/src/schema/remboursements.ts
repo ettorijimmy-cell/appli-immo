@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { date, decimal, integer, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { auditColumns } from "./columns.helpers";
 import { baux } from "./baux";
 import { paiementModeEnum, paiements } from "./paiements";
@@ -64,4 +66,9 @@ export const remboursements = pgTable("remboursements", {
   pieceJustificativeNomFichier: text("piece_justificative_nom_fichier"),
   pieceJustificativeMimeType: text("piece_justificative_mime_type"),
   pieceJustificativeTailleOctets: integer("piece_justificative_taille_octets")
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantSaisi, lignes actives seulement). 0 €
+  // remboursé reste permis (retenue totale du dépôt).
+  montantBorne("remboursements_montant_origine_positif", table.archivedAt, sql`${table.montantOrigine} > 0`),
+  montantBorne("remboursements_montant_rembourse_non_negatif", table.archivedAt, sql`${table.montantRembourse} >= 0`)
+]);

@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import { decimal, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { montantBorne } from "./contraintes-montants";
 import { appartements } from "./appartements";
 import { auditColumns } from "./columns.helpers";
 import { organisations } from "./organisations";
@@ -52,4 +54,10 @@ export const candidat = pgTable("candidat", {
   organisationId: uuid("organisation_id")
     .notNull()
     .references(() => organisations.id)
-});
+}, (table) => [
+  // Décision 44 (filet sous MontantPositifOuNulOptionnel, lignes actives
+  // seulement).
+  montantBorne("candidat_revenu_mensuel_net_non_negatif", table.archivedAt, sql`${table.revenuMensuelNet} >= 0`),
+  montantBorne("candidat_loyer_vise_non_negatif", table.archivedAt, sql`${table.loyerVise} >= 0`),
+  montantBorne("candidat_garant_revenu_mensuel_net_non_negatif", table.archivedAt, sql`${table.garantRevenuMensuelNet} >= 0`)
+]);
