@@ -2465,8 +2465,8 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   donc pas (seule la répartition crée des dépenses de logement).
   Tests : core, intégration
   (`saisie-periode-regularisee.integration.spec.ts`), e2e
-  (`saisie-periode-regularisee.spec.ts` : versement et répartition ;
-  l'affichage dans l'import CSV n'a pas d'e2e).
+  (`saisie-periode-regularisee.spec.ts` : versement, répartition, et
+  import CSV, décision 48 ; ce dernier échoue sans l'affichage).
 - Job quotidien des tâches daté en UTC, déclenchement manuel en heure de
   Paris ; risque théorique d'épuisement du pool de connexions (aucun
   `lock_timeout`).
