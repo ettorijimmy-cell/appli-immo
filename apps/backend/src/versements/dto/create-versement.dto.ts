@@ -26,4 +26,12 @@ export class CreateVersementDto {
   @IsOptional()
   @IsString()
   referenceRapprochement?: string;
+
+  // Lot 1b (2026-12-18) : identifiant créé par le client à l'ouverture du
+  // formulaire (ou par ligne de relevé). Rejoué avec le même contenu : le
+  // versement déjà créé est rendu (200), rien n'est écrit ; avec un autre
+  // contenu : 409.
+  @IsOptional()
+  @IsUUID()
+  identifiantClient?: string;
 }

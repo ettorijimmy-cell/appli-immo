@@ -2681,8 +2681,18 @@ heure de Paris, ces dates donnent la veille :
   suivante.
 
 **Rapprochement CSV**
-- **Clé d'idempotence serveur** sur `POST /versements`. Le verrou de
-  `b061529` ne protège que l'écran.
+- **Clé d'idempotence serveur sur `POST /versements` : faite** (lot 1b,
+  2026-12-18, migration 0086, `versements.identifiant_client`, voir
+  docs/data-dictionary.md). Le desktop envoie un identifiant par ouverture
+  du formulaire « Ajouter un versement » et par ligne de relevé (par
+  analyse) au rapprochement CSV : double clic, nouvel essai après une
+  coupure réseau ou un délai dépassé rendent le versement déjà créé
+  (200), jamais un second. Le mobile ne crée pas de versement. Tests :
+  `apps/backend/src/versements/versements-idempotence.integration.spec.ts`,
+  `apps/desktop/e2e/erreurs-simulees.spec.ts` (double clic, réponse
+  perdue puis nouvel essai). Reste : un rapprochement réanalysé (nouvelle
+  analyse du même fichier) reçoit de nouveaux identifiants ; c'est l'avis
+  « ligne déjà rapprochée » qui protège ce cas, comme avant.
 - **Doublon dans un même import** : deux lignes du même relevé peuvent
   correspondre au même solde. Après confirmation de la première, la
   seconde reste confirmable sans avertissement, car l'analyse est figée

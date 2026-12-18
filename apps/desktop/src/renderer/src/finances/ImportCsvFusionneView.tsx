@@ -41,6 +41,11 @@ export function ImportCsvFusionneView(): React.JSX.Element {
   // un second clic arrivé avant le nouveau rendu.
   const [rapprochementsEnCours, setRapprochementsEnCours] = useState<Set<string>>(new Set());
   const rapprochementsEnCoursRef = useRef<Set<string>>(new Set());
+  // Lot 1b : un identifiant client par ligne de relevé et par analyse (les
+  // lignes s'appellent ligne-0, ligne-1… dans chaque analyse : la table
+  // repart à zéro à chaque nouvelle analyse). Une confirmation rejouée
+  // après une erreur réseau ne crée jamais un second versement.
+  const identifiantsParLigneRef = useRef<Map<string, string>>(new Map());
 
   // Section "Dépenses à créer".
   const [lignesDepenses, setLignesDepenses] = useState<LigneReleveCsvDepense[] | null>(null);
@@ -77,6 +82,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
         listScis()
       ]);
 
+      identifiantsParLigneRef.current = new Map();
       setResultatRapprochement(resultatImport);
       setConfirmesParLigne(new Set());
       const caches = creerCachesContexteBail();
@@ -123,13 +129,19 @@ export function ImportCsvFusionneView(): React.JSX.Element {
     // Le refus du serveur (ex. montant à 0 €, petites suites, décision 3)
     // s'affiche au lieu d'une erreur silencieuse.
     setError(null);
+    let identifiantClient = identifiantsParLigneRef.current.get(ligneId);
+    if (!identifiantClient) {
+      identifiantClient = crypto.randomUUID();
+      identifiantsParLigneRef.current.set(ligneId, identifiantClient);
+    }
     try {
       await ajouterVersement({
         paiementId,
         montant: normaliserMontant(ligne.montant),
         mode: "virement",
         dateVersement: ligne.date,
-        referenceRapprochement: ligne.libelle
+        referenceRapprochement: ligne.libelle,
+        identifiantClient
       });
     } catch (erreur) {
       setError(messageErreurApi(erreur, "Impossible d'enregistrer ce versement"));

@@ -1,0 +1,2 @@
+ALTER TABLE "versements" ADD COLUMN "identifiant_client" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "versements_identifiant_client_unique" ON "versements" USING btree ("identifiant_client") WHERE "versements"."identifiant_client" IS NOT NULL;

@@ -622,13 +622,18 @@ function NewVersementForm({
   const [dateVersement, setDateVersement] = useState(() => aujourdHuiParis());
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Lot 1b : un identifiant par ouverture du formulaire, jamais par clic. Le
+  // formulaire se ferme après l'enregistrement : le versement suivant en
+  // reçoit un nouveau. Un second envoi (double clic, nouvel essai après une
+  // erreur réseau) rend le versement déjà créé, jamais un second.
+  const [identifiantClient] = useState(() => crypto.randomUUID());
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
     setIsSubmitting(true);
     try {
-      await ajouterVersement({ paiementId: paiement.id, montant, mode, dateVersement });
+      await ajouterVersement({ paiementId: paiement.id, montant, mode, dateVersement, identifiantClient });
       onCreated();
     } catch (erreur) {
       setError(messageErreurApi(erreur, "Impossible d'ajouter le versement"));

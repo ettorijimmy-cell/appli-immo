@@ -603,6 +603,13 @@
       "when": 1797513923965,
       "tag": "0085_thankful_wilson_fisk",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1797585857944,
+      "tag": "0086_nebulous_terrax",
+      "breakpoints": true
     }
   ]
 }

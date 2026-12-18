@@ -82,6 +82,74 @@ export class VersementsService {
   // PaiementsModule) : même jointure reproduite ici sur la requête déjà
   // exécutée pour récupérer paiement.montant, même pattern qu'E1/E2/E3.
   async ajouter(dto: CreateVersementDto) {
+    return (await this.enregistrer(dto)).versement;
+  }
+
+  // Lot 1b (2026-12-18) : idempotence par identifiant client, même modèle
+  // que les photos (DocumentsService.upload, décision 12). `rejoue` : le
+  // versement existait déjà pour cet identifiant, rien n'a été écrit (200
+  // au lieu de 201).
+  async enregistrer(dto: CreateVersementDto) {
+    // Avant toute autre vérification : une requête acceptée puis rejouée
+    // (réponse perdue) reste un succès, même si l'échéance a changé depuis.
+    const dejaEnregistre = await this.versementDejaEnregistre(this.db, dto);
+    if (dejaEnregistre) {
+      return { versement: dejaEnregistre, rejoue: true };
+    }
+    const resultat = await this.inserer(dto);
+    if (resultat) {
+      return { versement: resultat, rejoue: false };
+    }
+    // Deux requêtes simultanées du même identifiant sur des baux différents
+    // (donc sans verrou commun) : l'index unique a tranché, le gagnant est
+    // relu une fois sa transaction terminée.
+    const gagnant = await this.versementDejaEnregistre(this.db, dto);
+    if (!gagnant) {
+      throw new Error("Échec de l'ajout du versement");
+    }
+    return { versement: gagnant, rejoue: true };
+  }
+
+  // Versement déjà créé avec le même identifiant client. Même contenu : il
+  // est rendu tel quel (y compris annulé depuis : la requête rejouée n'écrit
+  // jamais rien). Autre contenu, ou versement d'une autre organisation :
+  // conflit, jamais le versement d'un autre.
+  private async versementDejaEnregistre(executeur: Pick<Database, "select">, dto: CreateVersementDto) {
+    if (dto.identifiantClient === undefined) {
+      return null;
+    }
+    const organisationId = this.requestContext.getOrganisationId();
+    const [ligne] = await executeur
+      .select({ versement: versements, organisationId: bien.organisationId })
+      .from(versements)
+      .innerJoin(paiements, eq(paiements.id, versements.paiementId))
+      .innerJoin(baux, eq(baux.id, paiements.bailId))
+      .innerJoin(appartements, eq(appartements.id, baux.appartementId))
+      .innerJoin(bien, eq(bien.id, appartements.bienId))
+      .where(eq(versements.identifiantClient, dto.identifiantClient))
+      .limit(1);
+    if (!ligne) {
+      return null;
+    }
+    const existant = ligne.versement;
+    const memeContenu =
+      (!organisationId || ligne.organisationId === organisationId) &&
+      existant.paiementId === dto.paiementId &&
+      montantEnCentimes(existant.montant) === montantEnCentimes(dto.montant) &&
+      existant.mode === dto.mode &&
+      existant.dateVersement === dto.dateVersement &&
+      existant.referenceRapprochement === (dto.referenceRapprochement ?? null);
+    if (!memeContenu) {
+      throw new ConflictException(
+        "Ce versement a déjà été enregistré avec d'autres informations. Rechargez l'écran pour voir ce qui a été enregistré avant de recommencer."
+      );
+    }
+    return this.versDto(existant);
+  }
+
+  // Écriture du versement. Null : un autre envoi du même identifiant client
+  // l'a déjà créé (rien n'est écrit ici).
+  private async inserer(dto: CreateVersementDto) {
     const organisationId = this.requestContext.getOrganisationId();
     const [ligne] = await this.db
       .select({ paiement: paiements })
@@ -115,24 +183,33 @@ export class VersementsService {
       if (!paiement) {
         throw new NotFoundException("Paiement introuvable");
       }
+      // Même identifiant envoyé deux fois pour la même échéance : le verrou
+      // du bail les a mis l'un après l'autre, le second voit le premier ici.
+      const dejaEnregistre = await this.versementDejaEnregistre(tx, dto);
+      if (dejaEnregistre) {
+        return null;
+      }
       if (paiement.archivedAt) {
         throw new ConflictException(MESSAGE_ECHEANCE_ARCHIVEE);
       }
 
-      const [versement] = await tx
-        .insert(versements)
-        .values({
-          paiementId: dto.paiementId,
-          montant: dto.montant,
-          dateVersement: dto.dateVersement,
-          mode: dto.mode,
-          referenceRapprochement: dto.referenceRapprochement ?? null,
-          // Auteur de la création (défaut 4.1 du parcours 11, 2026-12-03) :
-          // la traçabilité d'un versement repose sur son propre updated_by.
-          updatedBy: this.requestContext.getUtilisateurId()
-        })
-        .returning();
+      const insertion = tx.insert(versements).values({
+        paiementId: dto.paiementId,
+        montant: dto.montant,
+        dateVersement: dto.dateVersement,
+        mode: dto.mode,
+        referenceRapprochement: dto.referenceRapprochement ?? null,
+        identifiantClient: dto.identifiantClient ?? null,
+        // Auteur de la création (défaut 4.1 du parcours 11, 2026-12-03) :
+        // la traçabilité d'un versement repose sur son propre updated_by.
+        updatedBy: this.requestContext.getUtilisateurId()
+      });
+      const [versement] =
+        dto.identifiantClient !== undefined ? await insertion.onConflictDoNothing().returning() : await insertion.returning();
       if (!versement) {
+        if (dto.identifiantClient !== undefined) {
+          return null;
+        }
         throw new Error("Échec de l'ajout du versement");
       }
 

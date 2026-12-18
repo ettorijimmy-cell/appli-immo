@@ -1719,6 +1719,28 @@ itération future si le besoin se confirme).
 
 ## versements & remboursements — décisions de conception (chantier terminé)
 
+**`versements.identifiant_client` (lot 1b, 2026-12-18, migration 0086)** :
+`uuid`, nullable. Identifiant créé par le desktop à l'ouverture du
+formulaire « Ajouter un versement » (jamais par clic ; le formulaire se
+ferme après l'enregistrement, le versement suivant en reçoit un nouveau),
+ou par ligne de relevé et par analyse au rapprochement CSV. Envoyé par
+`POST /versements` (champ `identifiantClient`, UUID). Même identifiant et
+même contenu (échéance, montant au centime, mode, date, référence de
+rapprochement) : le versement déjà créé est rendu (200 au lieu de 201),
+rien n'est écrit, statut de l'échéance inchangé ; la recherche a lieu
+avant toute autre vérification (une requête acceptée puis rejouée reste
+un succès). Autre contenu, ou identifiant d'une autre organisation : 409
+« Ce versement a déjà été enregistré avec d'autres informations… ».
+Index unique partiel `versements_identifiant_client_unique` sur
+(`identifiant_client`) `WHERE identifiant_client IS NOT NULL`, toutes
+organisations confondues (`versements` n'a pas de colonne
+`organisation_id` ; l'unicité globale contient l'unicité par
+organisation). Deux requêtes simultanées : sous le verrou du bail, la
+seconde voit la première ; sur deux baux différents, l'index tranche
+(`insert … on conflict do nothing`), le perdant relit le gagnant. `NULL`
+pour les versements antérieurs et tout client qui n'en envoie pas :
+comportement inchangé. Même modèle que `documents.identifiant_client`.
+
 **Compléments des petites suites (2026-11-22 au 2026-12-01)** :
 - une échéance archivée n'accepte ni versement (rapprochement CSV compris)
   ni remboursement lié (409) ; son statut n'est plus jamais recalculé ; un

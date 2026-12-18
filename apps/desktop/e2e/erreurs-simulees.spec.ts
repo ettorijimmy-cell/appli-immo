@@ -158,6 +158,64 @@ test.describe("401 en cours de session", () => {
   });
 });
 
+// Lot 1b (2026-12-18) : un versement n'est jamais enregistré deux fois.
+async function ouvrirFormulaireVersement(page: Page, api: Parameters<typeof creerLogement>[0], suffixe: string) {
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, { loyerMensuel: "641.23", dateDebut: jourDuMois(-2, 1) });
+  const dateEcheance = jourDuMois(0, 5);
+  const echeance = await creerEcheanceLoyer(api, bail.id, "641.23", dateEcheance);
+  await ouvrirRevenus(page);
+  const ligne = ligneDePaiement(page, logement.numeroAppartement, dateEcheance);
+  await expect(ligne).toHaveCount(1);
+  await ligne.getByRole("button", { name: "Versements" }).click();
+  await expect(page.getByText("Aucun versement pour le moment.")).toBeVisible();
+  await page.getByRole("button", { name: "+ Ajouter un versement" }).click();
+  await expect(page.getByLabel("Montant", { exact: true })).toHaveValue("641.23");
+  return { ligne, echeance, ajouter: page.getByRole("button", { name: "Ajouter", exact: true }) };
+}
+
+test.describe("double clic sur « Ajouter »", () => {
+  test("un seul versement enregistré", async ({ page, api, suffixe }) => {
+    const { ligne, echeance, ajouter } = await ouvrirFormulaireVersement(page, api, suffixe);
+    await ajouter.dblclick();
+    await expect(ajouter).toBeHidden();
+    await expect(ligne.getByRole("cell").nth(4)).toHaveText("641.23 € (reçu 641.23 €)");
+    expect(await lire<VersementApi[]>(api, `/versements?paiementId=${echeance.id}`)).toHaveLength(1);
+    expect(await lire<PaiementApi>(api, `/paiements/${echeance.id}`)).toMatchObject({ statut: "paye" });
+  });
+});
+
+test.describe("réponse perdue après l'enregistrement d'un versement", () => {
+  test.use({
+    erreursConsoleAttendues: erreursAttendues({ texte: /^Failed to load resource: net::ERR_FAILED$/, url: /\/versements$/ })
+  });
+
+  test("nouvel essai : le versement déjà enregistré est rendu, jamais un second", async ({ page, api, suffixe }) => {
+    const { ligne, echeance, ajouter } = await ouvrirFormulaireVersement(page, api, suffixe);
+
+    // Premier envoi : il atteint le vrai backend (versement écrit), puis la
+    // réponse est perdue (coupure réseau vue par l'écran).
+    let statutPerdu = 0;
+    const perte = await detourner(page, "POST", "/versements", async (route) => {
+      statutPerdu = (await route.fetch()).status();
+      await route.abort("failed");
+    });
+    await ajouter.click();
+    await expect(page.getByRole("alert")).toHaveText("Impossible d'ajouter le versement");
+    expect(perte.appels()).toBe(1);
+    expect(statutPerdu).toBe(201);
+    expect(await lire<VersementApi[]>(api, `/versements?paiementId=${echeance.id}`)).toHaveLength(1);
+
+    // L'utilisateur réessaie : même formulaire, même identifiant, le serveur
+    // rend le versement déjà créé.
+    await ajouter.click();
+    await expect(ajouter).toBeHidden();
+    await expect(ligne.getByRole("cell").nth(4)).toHaveText("641.23 € (reçu 641.23 €)");
+    await expect(ligne.getByRole("cell").nth(5)).toHaveText("paye");
+    expect(await lire<VersementApi[]>(api, `/versements?paiementId=${echeance.id}`)).toHaveLength(1);
+  });
+});
+
 test.describe("réseau coupé au chargement d'une fiche", () => {
   test.use({
     erreursConsoleAttendues: erreursAttendues({

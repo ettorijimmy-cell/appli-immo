@@ -59,6 +59,8 @@ interface VersementLu {
   archivedAt: string | null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 function corpsDuVersementEnvoye(page: Page) {
   return page
     .waitForRequest((requete) => requete.method() === "POST" && new URL(requete.url()).pathname === "/versements")
@@ -193,7 +195,9 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
     montant: "913.56",
     mode: "virement",
     dateVersement: dateLigneA,
-    referenceRapprochement: libelleA
+    referenceRapprochement: libelleA,
+    // Lot 1b : un identifiant client par ligne de relevé.
+    identifiantClient: expect.stringMatching(UUID)
   });
   const envoiB = corpsDuVersementEnvoye(page);
   await candidatB.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
@@ -203,8 +207,11 @@ test("import CSV : ligne exacte, solde d'une échéance partielle, ligne sans co
     montant: "413.56",
     mode: "virement",
     dateVersement: dateLigneB,
-    referenceRapprochement: libelleB
+    referenceRapprochement: libelleB,
+    identifiantClient: expect.stringMatching(UUID)
   });
+  // Deux lignes : deux identifiants distincts.
+  expect((await envoiA)["identifiantClient"]).not.toBe((await envoiB)["identifiantClient"]);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   const versementsA = await lire<VersementLu[]>(api, `/versements?paiementId=${echeanceA.id}`);

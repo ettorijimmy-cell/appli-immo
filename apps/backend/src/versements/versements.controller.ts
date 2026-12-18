@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpStatus, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { CreateVersementDto } from "./dto/create-versement.dto";
 import { VersementsService } from "./versements.service";
 
@@ -6,9 +7,15 @@ import { VersementsService } from "./versements.service";
 export class VersementsController {
   constructor(private readonly versementsService: VersementsService) {}
 
+  // 201 à la création ; 200 quand la requête est rejouée avec le même
+  // identifiant client (versement déjà enregistré, rien n'est écrit).
   @Post()
-  ajouter(@Body() dto: CreateVersementDto) {
-    return this.versementsService.ajouter(dto);
+  async ajouter(@Body() dto: CreateVersementDto, @Res({ passthrough: true }) reponse: Response) {
+    const { versement, rejoue } = await this.versementsService.enregistrer(dto);
+    if (rejoue) {
+      reponse.status(HttpStatus.OK);
+    }
+    return versement;
   }
 
   @Get()

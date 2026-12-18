@@ -59,6 +59,9 @@ export interface AjouterVersementInput {
   mode: PaiementMode;
   dateVersement: string;
   referenceRapprochement?: string;
+  // Lot 1b : créé à l'ouverture du formulaire (ou par ligne de relevé),
+  // jamais par clic. Une requête rejouée rend le versement déjà créé.
+  identifiantClient: string;
 }
 
 export type RemboursementType = "trop_percu" | "depot_garantie";
