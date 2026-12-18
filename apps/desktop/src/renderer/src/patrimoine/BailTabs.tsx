@@ -1415,6 +1415,9 @@ function DepotGarantieSection({
       ) : montantEnCentimes(resteARembourser) > 0 ? (
         showForm ? (
           <NewRemboursementDepotForm
+            // Défaut T7 (audit du 2026-12-14) : remonté dès que les montants
+            // rechargés arrivent, jamais l'ancien préremplissage.
+            key={`${paiementDepot.id}|${montantRecu}|${resteARembourser}`}
             bailId={bail.id}
             paiementId={paiementDepot.id}
             montantOrigine={montantRecu}

@@ -2478,6 +2478,14 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   versement partiel ; ordre 400 « motif et justificatif requis » avant 409
   « aucune provision » ; provision effacée sans avertissement si le bien
   est passé en « individuel ».
+- **Fait** (lot 4, défaut T7 de l'audit du 2026-12-14) : formulaire
+  « Restituer le dépôt » rouvert aussitôt après une restitution, avant la
+  relecture de la sortie : il gardait l'ancien préremplissage (le serveur
+  refusait ensuite en 409). Une `key` suit le préremplissage
+  (`SortieLocataireSection`, et les montants dans `DepotGarantieSection`) :
+  le formulaire est remonté dès que les données relues arrivent. Test :
+  e2e `regularisation-faite.spec.ts` (relecture retenue le temps de
+  rouvrir ; échoue sans la correction).
 - Plusieurs échéances `depot_garantie` actives : versements additionnés,
   rattachement à la plus ancienne.
 - Bail résilié sans remise des clés saisie : rien n'est signalé (décision

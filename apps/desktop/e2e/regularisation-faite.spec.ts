@@ -242,3 +242,46 @@ test("Q2 : solde réglé avant la saisie de la date d'approbation des comptes �
   await page.reload();
   await expect(ligneCarte(page, logement.numeroAppartement)).toHaveCount(0);
 });
+
+// Défaut T7 de l'audit du 2026-12-14 : formulaire rouvert juste après une
+// restitution, avant que la section ait relu la sortie. La relecture est
+// retenue (route interceptée) le temps de rouvrir le formulaire : il montre
+// d'abord l'ancien préremplissage (600,00 €), puis le solde (100,00 €) dès
+// que la sortie relue arrive, sans être refermé.
+test("T7 : « Restituer le dépôt » rouvert aussitôt après la restitution provisoire : préremplissage du solde dès la sortie relue", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const { bail } = await preparerSortieAvecProvision(page, api, suffixe, dateRelative(-2));
+  const section = sectionSortie(page);
+  const montant = section.getByLabel("Montant remboursé");
+  await section.getByRole("button", { name: "Restituer le dépôt" }).click();
+  await expect(montant).toHaveValue("600.00");
+  await section.getByLabel("Date", { exact: true }).fill(dateRelative(0));
+  await section.getByLabel("Justificatif (photo, devis...)").setInputFiles(pdfFictif("provision.pdf"));
+
+  let liberer: () => void = () => {};
+  const relectureRetenue = new Promise<void>((resolve) => {
+    liberer = resolve;
+  });
+  const routeSortie = `**/baux/${bail.id}/sortie`;
+  await page.route(routeSortie, async (route) => {
+    if (route.request().method() === "GET") {
+      await relectureRetenue;
+    }
+    await route.continue();
+  });
+
+  await section.getByRole("button", { name: "Valider le remboursement" }).click();
+  await expect(montant).toBeHidden();
+  await expect.poll(async () => (await remboursements(api, bail.id)).length).toBe(1);
+  // Réouverture immédiate : la sortie n'est pas encore relue.
+  await section.getByRole("button", { name: "Restituer le dépôt" }).click();
+  await expect(montant).toHaveValue("600.00");
+
+  liberer();
+  await expect(montant).toHaveValue("100.00");
+  await expect(section.getByText(AIDE_Q4, { exact: true })).toBeVisible();
+  await page.unroute(routeSortie);
+});

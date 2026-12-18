@@ -1,5 +1,5 @@
 import { centimesVersMontant, type ObligationEnAttente, type PreremplissageRestitution } from "core";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { aujourdHuiParis } from "../lib/date-paris";
@@ -183,15 +183,21 @@ export function SortieLocataireSection({
           ))}
 
           {restitution && sortie?.preremplissage && contexte?.paiementDepotId ? (
-            renderRestitution(
-              {
-                paiementId: contexte.paiementDepotId,
-                preremplissage: sortie.preremplissage,
-                obligation: sortie.enAttente[0] ?? null,
-                loyerHorsChargesCentimes: contexte.loyerHorsChargesCentimes
-              },
-              () => setRestitution(false)
-            )
+            // Défaut T7 (audit du 2026-12-14) : rouvert juste après une
+            // restitution, le formulaire gardait le préremplissage d'avant le
+            // rechargement. La clé suit le préremplissage : le formulaire est
+            // remonté dès que la sortie rechargée arrive.
+            <Fragment key={JSON.stringify([contexte.paiementDepotId, sortie.preremplissage])}>
+              {renderRestitution(
+                {
+                  paiementId: contexte.paiementDepotId,
+                  preremplissage: sortie.preremplissage,
+                  obligation: sortie.enAttente[0] ?? null,
+                  loyerHorsChargesCentimes: contexte.loyerHorsChargesCentimes
+                },
+                () => setRestitution(false)
+              )}
+            </Fragment>
           ) : (
             <div className="flex flex-wrap gap-2">
               {sortie?.preremplissage && contexte?.paiementDepotId && (
