@@ -47,6 +47,7 @@ import {
   texteObligation
 } from "../lib/textes-sortie-locataire";
 import { ChangementLoyerSection } from "./ChangementLoyerSection";
+import { CorrectionProvisionsSection } from "./CorrectionProvisionsSection";
 import { PreavisSection } from "./PreavisSection";
 import { SortieLocataireSection } from "./SortieLocataireSection";
 import { lignesAvertissementsGaranties } from "./avertissements-garanties";
@@ -817,6 +818,8 @@ function BailActuelDetail({
       <AvertissementPlafondDepotFiche bail={bail} />
 
       <ChangementLoyerSection bail={bail} onChanged={onChanged} />
+
+      <CorrectionProvisionsSection bail={bail} onChanged={onChanged} />
 
       <PreavisSection
         bail={bail}
@@ -2034,7 +2037,9 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
         // ou une révision) ; un ancien bail sans loyer peut recevoir le sien.
         ...(loyerModifiable && loyerMensuel && { loyerMensuel }),
         ...(estBrouillon && depotGarantie && { depotGarantie }),
-        ...(provisionsCharges && { provisionsCharges }),
+        // Lot 5, D2 : provisions verrouillées hors brouillon (« Corriger les
+        // provisions », fiche du bail).
+        ...(estBrouillon && provisionsCharges && { provisionsCharges }),
         ...(jourEcheance && { jourEcheance: Number(jourEcheance) }),
         ...(trimestreReferenceRevision && { trimestreReferenceRevision: Number(trimestreReferenceRevision) }),
         assuranceLoyersImpayes
@@ -2163,8 +2168,14 @@ function EditBailForm({ bail, onSaved }: { bail: Bail; onSaved: () => void }): R
             id="bail-edit-provisions-charges"
             value={provisionsCharges}
             onChange={(event) => setProvisionsCharges(event.target.value)}
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+            disabled={!estBrouillon}
+            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
           />
+          {!estBrouillon && (
+            <p className="text-xs text-slate-500">
+              Hors brouillon, les provisions se changent par « Corriger les provisions » (fiche du bail), avec une date d'effet et un motif.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">

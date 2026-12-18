@@ -447,8 +447,10 @@ les trois parcours ci-dessus).
     prorata du mois d'entrée et du mois de fin, loyer en vigueur à la date) ;
     loyer hors charges = total − charges. L'API accepte encore une échéance
     sans ce champ (desktop installé avant, nombreux appelants de test).
-    Provisions : valeur actuelle du bail, leurs changements ne sont pas
-    historisés. Couvert par l'e2e (`loyer-charges.spec.ts`).
+    Provisions : celles en vigueur à la date de l'échéance depuis « Corriger
+    les provisions » (lot 5, D2 ; changements antérieurs à la migration 0088
+    non historisés, valeur actuelle). Couvert par l'e2e
+    (`loyer-charges.spec.ts`).
   - **Loyer saisi inférieur au loyer du bail : avertissement — fait**
     (décision 42 du 2026-12-17). « Nouveau paiement » signale, sans bloquer,
     un total inférieur à ce que le bail prévoit pour le mois (loyer +
@@ -2421,9 +2423,33 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   bail résilié (`RemboursementsSection`).
 
 **Préavis et réparation**
-- Historiser les modifications manuelles des provisions, avec date
-  d'effet (aujourd'hui `PATCH /baux/:id` ne laisse ni ancienne valeur ni
-  date). Le loyer l'est depuis « Corriger le loyer » (lot B4).
+- **Fait** (lot 5, défaut D2, décision 13 ; réponses de Jimmy du
+  2026-12-18) : « Corriger les provisions » sur la fiche du bail, sur le
+  modèle de « Corriger le loyer » : date d'effet saisie (début du bail ≤
+  date ≤ aujourd'hui, pas avant la dernière correction), motif obligatoire,
+  historique (table `correction_provisions`, migration 0088), verrou du
+  bail, trace `journal_audit`. Provisions verrouillées dans « Modifier »
+  hors brouillon (409, valeur inchangée acceptée). Échéances impayées au
+  mois plein datées à partir de la date d'effet recalculées ; les autres
+  listées à revoir (versement reçu, sans détail, mois d'entrée au
+  prorata, mois de fin d'un préavis ou d'un bail résilié, charges ou
+  montant différents). Relu par financial-logic-reviewer : deux défauts
+  corrigés avant le commit (mois d'entrée au prorata d'un bail sans
+  provisions ; deux corrections à la même date d'effet). « dont charges » d'un mois ancien
+  prérempli avec les provisions en vigueur à sa date. Détail :
+  docs/data-dictionary.md, `correction_provisions`. Tests : core
+  (`corrections-provisions.test.ts`), intégration
+  (`corriger-provisions.integration.spec.ts`), e2e
+  (`changement-loyer.spec.ts`). Limites : changements de provisions
+  antérieurs à 0088 non historisés ; une échéance recalculée dans une
+  période déjà régularisée n'est pas signalée (aucun versement, donc aucun
+  effet sur le bilan déjà calculé) ; le préavis n'utilise pas l'historique
+  (mois recalculés aux provisions actuelles, comme pour le loyer) :
+  annuler ou corriger un préavis après une correction des provisions dont
+  la date d'effet suit l'ancienne fin remet les mois redevenus dus aux
+  provisions actuelles, même payés (décision 9), sans avertissement —
+  question posée à Jimmy le 2026-12-18 (avertir comme pour la révision
+  du loyer ?).
 - **Fait** (lot 5, défaut P1 de l'audit du 2026-12-14, réponse de Jimmy
   du 2026-12-18) : `corriger()` et `annuler()` passent par les contrôles
   de la réparation, avant toute écriture et sous le verrou du bail.

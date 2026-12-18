@@ -294,6 +294,24 @@ export interface ResultatCorrectionLoyer {
   messageTacheAnnulee?: string | null;
 }
 
+// Lot 5, D2 (décision 13) : « Corriger les provisions ».
+export interface ResultatCorrectionProvisions {
+  bail: Bail;
+  echeancesRecalculees: { paiementId: string; dateEcheance: string; montant: string; charges: string }[];
+  echeancesARevoir: { paiementId: string; dateEcheance: string; charges: string | null; motif: string }[];
+  messageEcheances: string;
+}
+
+export function corrigerProvisions(
+  id: string,
+  input: { dateEffet: string; nouvellesProvisions: string; motif: string }
+): Promise<ResultatCorrectionProvisions> {
+  return authenticatedFetch<ResultatCorrectionProvisions>(`/baux/${id}/corriger-provisions`, {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
 export function corrigerLoyer(id: string, input: { nouveauLoyer: string; motif: string }): Promise<ResultatCorrectionLoyer> {
   return authenticatedFetch<ResultatCorrectionLoyer>(`/baux/${id}/corriger-loyer`, {
     method: "POST",

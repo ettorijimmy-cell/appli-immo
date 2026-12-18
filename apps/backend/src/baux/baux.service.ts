@@ -33,6 +33,12 @@ import {
   messageRefusPeriodeDejaTraitee,
   messageRefusRevisionPlusRecente,
   messageVerrouLoyer,
+  MESSAGE_PROVISIONS_BAIL_BROUILLON,
+  MESSAGE_PROVISIONS_IDENTIQUES,
+  messageCorrectionProvisions,
+  messageRefusDateEffetProvisions,
+  messageVerrouProvisions,
+  planCorrectionProvisions,
   montantEnCentimes,
   motifRenseigne,
   peutActiverBail,
@@ -49,6 +55,8 @@ import {
   bailPreavis,
   baux,
   bien,
+  correctionProvisions,
+  journalAudit,
   mettreAJourAvecAudit,
   mettreAJourFicheNonArchiveeAvecAudit,
   paiements,
@@ -353,6 +361,21 @@ export class BauxService {
         ) {
           throw new ConflictException(messageVerrouLoyer(bailExistant.statut));
         }
+        // Lot 5, D2 (décision 13) : hors brouillon, les provisions ne
+        // changent que par « Corriger les provisions » (date d'effet, motif,
+        // historique dans correction_provisions). Valeur inchangée acceptée
+        // (formulaire complet) ; un premier montant sur un bail qui n'en
+        // avait pas passe aussi par la correction (il change les échéances).
+        const provisionsRecues: unknown = dto.provisionsCharges;
+        if (
+          provisionsRecues !== undefined &&
+          !(
+            (provisionsRecues === null && bailExistant.provisionsCharges === null) ||
+            (typeof provisionsRecues === "string" && memeMontant(provisionsRecues, bailExistant.provisionsCharges))
+          )
+        ) {
+          throw new ConflictException(messageVerrouProvisions(bailExistant.statut));
+        }
       } else if (dto.typeBail !== undefined || dto.loyerMensuel !== undefined || dto.depotGarantie !== undefined) {
         const refusPlafond = verifierPlafondDepotGarantie({
           typeBail: dto.typeBail ?? bailExistant.typeBail,
@@ -483,6 +506,162 @@ export class BauxService {
         ...(await this.echeancesARevoir(tx, bail, derniereIndexation?.dateEffet ?? null, nouveauLoyer, "corrige")),
         messageCourrier,
         avertissementCourrier
+      };
+    });
+  }
+
+  /**
+   * « Corriger les provisions » (lot 5, défaut D2, décision 13 ; réponses
+   * de Jimmy du 2026-12-18). Hors brouillon et hors archive. Sous le verrou
+   * du bail (FOR UPDATE, même verrou que update(), le préavis et le job) :
+   * - date d'effet saisie (début du bail ≤ date ≤ aujourd'hui, pas avant la
+   *   dernière correction), motif obligatoire, valeur différente ;
+   * - ligne correction_provisions (historique), provisions du bail mises à
+   *   jour (trace d'audit) ;
+   * - échéances de loyer datées à partir de la date d'effet : impayées au
+   *   mois plein recalculées, les autres listées à revoir
+   *   (planCorrectionProvisions, packages/core). Mois de fin d'un bail en
+   *   préavis ou résilié : à revoir, jamais recalculé.
+   */
+  async corrigerProvisions(id: string, dto: { dateEffet: string; nouvellesProvisions: string; motif: string }) {
+    await this.verifierAppartenanceBail(id);
+    if (!motifRenseigne(dto.motif)) {
+      throw new BadRequestException(MESSAGE_MOTIF_OBLIGATOIRE);
+    }
+    return this.db.transaction(async (tx) => {
+      const [bail] = await tx.select().from(baux).where(eq(baux.id, id)).limit(1).for("update");
+      if (!bail) {
+        throw new NotFoundException("Bail introuvable");
+      }
+      exigerNonArchiveePourModifier(bail);
+      if (bail.statut === "brouillon") {
+        throw new ConflictException(MESSAGE_PROVISIONS_BAIL_BROUILLON);
+      }
+      const nouvellesProvisions = centimesVersMontant(montantEnCentimes(dto.nouvellesProvisions));
+      // Sans provisions (NULL) vers 0,00 € : identique aussi (rien ne change).
+      if (memeMontant(nouvellesProvisions, bail.provisionsCharges)) {
+        throw new BadRequestException(MESSAGE_PROVISIONS_IDENTIQUES);
+      }
+      const [derniere] = await tx
+        .select({ dateEffet: correctionProvisions.dateEffet })
+        .from(correctionProvisions)
+        .where(and(eq(correctionProvisions.bailId, id), isNull(correctionProvisions.archivedAt)))
+        .orderBy(desc(correctionProvisions.dateEffet))
+        .limit(1);
+      const refusDate = messageRefusDateEffetProvisions(
+        bail.dateDebut,
+        dto.dateEffet,
+        dateDuJourParis(),
+        derniere?.dateEffet ?? null
+      );
+      if (refusDate) {
+        throw new BadRequestException(refusDate);
+      }
+      const [logement] = await tx
+        .select({ organisationId: bien.organisationId })
+        .from(appartements)
+        .innerJoin(bien, eq(bien.id, appartements.bienId))
+        .where(eq(appartements.id, bail.appartementId))
+        .limit(1);
+      if (!logement) {
+        throw new NotFoundException("Appartement introuvable");
+      }
+
+      // Échéances de loyer et versements actifs, lus sous le verrou du bail
+      // (l'ajout et la modification d'un versement prennent aussi ce
+      // verrou, VersementsService).
+      const echeances = await tx
+        .select({
+          id: paiements.id,
+          type: paiements.type,
+          dateEcheance: paiements.dateEcheance,
+          archivedAt: paiements.archivedAt,
+          montant: paiements.montant,
+          loyerHorsCharges: paiements.loyerHorsCharges,
+          charges: paiements.charges
+        })
+        .from(paiements)
+        .where(and(eq(paiements.bailId, id), eq(paiements.type, "loyer")));
+      const ids = echeances.map((e) => e.id);
+      const versementsActifs =
+        ids.length > 0
+          ? await tx
+              .select({ paiementId: versements.paiementId, montant: versements.montant })
+              .from(versements)
+              .where(and(inArray(versements.paiementId, ids), isNull(versements.archivedAt)))
+          : [];
+      const moisDeFin =
+        (bail.statut === "preavis" || bail.statut === "resilie") && bail.dateFin !== null ? bail.dateFin.slice(0, 7) : null;
+      const plan = planCorrectionProvisions({
+        echeances: echeances.map((e) => ({
+          id: e.id,
+          type: e.type,
+          dateEcheance: e.dateEcheance,
+          archivee: e.archivedAt !== null,
+          montant: e.montant,
+          loyerHorsCharges: e.loyerHorsCharges,
+          charges: e.charges,
+          montantRecu: centimesVersMontant(
+            versementsActifs.filter((v) => v.paiementId === e.id).reduce((total, v) => total + montantEnCentimes(v.montant), 0)
+          )
+        })),
+        dateEffet: dto.dateEffet,
+        anciennesProvisions: bail.provisionsCharges,
+        nouvellesProvisions,
+        dateDebutBail: bail.dateDebut,
+        moisDeFin
+      });
+
+      const utilisateurId = this.requestContext.getUtilisateurId();
+      const [ligne] = await tx
+        .insert(correctionProvisions)
+        .values({
+        bailId: id,
+        dateEffet: dto.dateEffet,
+        provisionsAvant: bail.provisionsCharges,
+        provisionsApres: nouvellesProvisions,
+        motif: dto.motif.trim(),
+        organisationId: logement.organisationId,
+        updatedBy: utilisateurId
+        })
+        .returning({ id: correctionProvisions.id });
+      if (!ligne) {
+        throw new Error("Échec de l'enregistrement de la correction des provisions");
+      }
+      // Trace d'audit (journal_audit), comme les actions du préavis.
+      await tx.insert(journalAudit).values({
+        entiteType: "correction_provisions",
+        entiteId: ligne.id,
+        action: "creation",
+        donneesAvant: { bailId: id, provisionsCharges: bail.provisionsCharges },
+        donneesApres: {
+          bailId: id,
+          provisionsCharges: nouvellesProvisions,
+          dateEffet: dto.dateEffet,
+          motif: dto.motif.trim(),
+          echeancesRecalculees: plan.recalculs.map((r) => ({ paiementId: r.paiementId, montant: r.montant, charges: r.charges }))
+        },
+        utilisateurId
+      });
+      const [bailCorrige] = await mettreAJourAvecAudit(tx, baux, id, { provisionsCharges: nouvellesProvisions }, utilisateurId);
+      if (!bailCorrige) {
+        throw new NotFoundException("Bail introuvable");
+      }
+      // Aucun versement sur ces échéances : statut inchangé (impayé).
+      for (const recalcul of plan.recalculs) {
+        await mettreAJourAvecAudit(
+          tx,
+          paiements,
+          recalcul.paiementId,
+          { montant: recalcul.montant, loyerHorsCharges: recalcul.loyerHorsCharges, charges: recalcul.charges },
+          utilisateurId
+        );
+      }
+      return {
+        bail: this.versDto(bailCorrige as BailRow),
+        echeancesRecalculees: plan.recalculs,
+        echeancesARevoir: plan.aRevoir,
+        messageEcheances: messageCorrectionProvisions(plan, nouvellesProvisions)
       };
     });
   }

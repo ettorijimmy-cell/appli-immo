@@ -325,7 +325,7 @@ l'existence du bail compte, jamais le chemin par lequel il y est arrivé.
 | statut | enum | `brouillon` \| `actif` \| `preavis` \| `resilie` \| `archive` |
 | loyer_mensuel | decimal, nullable | Loyer **hors charges** (HC) — pré-rempli depuis `appartements.loyer_reference` à la création si non saisi explicitement (packages/core, `preremplirLoyerBail`) ; reste modifiable ensuite (en brouillon, sous réserve du plafond du dépôt ; hors brouillon, en attendant l'action « Corriger le loyer » tracée du lot B) |
 | depot_garantie | decimal, nullable | Montant du dépôt de garantie prévu au bail. `null` ou `0` : pas de dépôt (aucune échéance `depot_garantie` à l'activation). **Plafond légal** (loi n° 89-462 ; packages/core, `verifierPlafondDepotGarantie`, `plafondDepotGarantie` ; lot A du 2026-12-11) : bail `vide`, un mois de loyer en principal (art. 22, al. 1) ; bail `meuble`, deux mois de loyer en principal (art. 25-6). Loyer en principal = `loyer_mensuel`, hors `provisions_charges` ; calcul en centimes ; **égalité acceptée** ; loyer absent, nul ou négatif : plafond inconnu, rien n'est vérifié (le loyer est exigé ailleurs). Contrôlé : à la création (400) et à la modification d'un brouillon qui envoie `type_bail`, `loyer_mensuel` ou `depot_garantie` (400, valeurs fusionnées avec celles déjà enregistrées), à l'activation (409, « Impossible d'activer ce bail. » suivi du message) et à la génération du bail Word (400, « Génération impossible. » suivi du message). Message : « Le dépôt de garantie (X €) dépasse le plafond légal pour un bail vide : un mois de loyer en principal, soit Y € au plus (loi n° 89-462, art. 22). » (meublé : « deux mois… art. 25-6 »). **Verrouillé hors brouillon** (actif, préavis, résilié ; l'archivé est déjà refusé) : il « ne doit faire l'objet d'aucune révision durant l'exécution du contrat de location » (art. 22, al. 6) — 409 sur toute nouvelle valeur, la même valeur au centime près est acceptée ; l'échéance `depot_garantie` créée à l'activation reste donc toujours alignée. **Bail existant au-delà du plafond** (saisi avant ce contrôle) : jamais bloqué ni réécrit ; avertissement « Dépôt supérieur au plafond légal » sur la fiche du bail (desktop), calculé sur le loyer actuel ; seuls l'activation (d'un brouillon) et le bail Word sont refusés. Le loyer de référence après une révision reste une question posée à l'ADIL (docs/questions-adil-sortie-et-preavis.md, section E) |
-| provisions_charges | decimal, nullable | Provisions mensuelles pour charges, en plus du loyer HC. `null` traité comme `0` dans tout calcul (jamais de distinction "pas de charges" vs "charges non renseignées" au niveau calcul, seulement au niveau saisie) |
+| provisions_charges | decimal, nullable | Provisions mensuelles pour charges, en plus du loyer HC. `null` traité comme `0` dans tout calcul (jamais de distinction "pas de charges" vs "charges non renseignées" au niveau calcul, seulement au niveau saisie). **Verrouillé hors brouillon** (lot 5, D2, décision 13) : `PATCH /baux/:id` refuse toute nouvelle valeur (409), la même valeur au centime près est acceptée ; la valeur change par « Corriger les provisions » (table `correction_provisions`, date d'effet, motif) |
 | jour_echeance | integer, nullable, 1-28 | Jour du mois auquel une échéance de loyer **récurrente** (2e mois et suivants) tombera, une fois le job du Module 6 construit. **N'a aucun effet sur la première échéance** (ni son montant, ni sa date d'exigibilité — voir décision ci-dessous) : c'est précisément la confusion qui causait le bug d'origine (échéance d'entrée calculée sur le jour d'activation au lieu de `date_debut`). Borné à 28 pour rester valide sur tous les mois. Renseignable progressivement comme `loyer_mensuel`/`depot_garantie`, mais **obligatoire pour activer** un bail (`BauxService.activer()` refuse si `null`) — uniquement pour ne jamais activer un bail qui ne pourrait plus jamais être facturé une fois le Module 6 construit, pas pour la première échéance elle-même |
 | date_signature | date, nullable | Date de signature du bail, distincte de `date_debut` (un bail est souvent signé plusieurs semaines avant sa prise d'effet). Modifiable via `CreateBailDto`/`UpdateBailDto`, contrairement à `date_activation`/`date_resiliation`. Sert de référence pour déterminer le régime de clause résolutoire applicable (décret n° 2026-596, la loi parle de contrats "conclus" à telle date) et pour la mention "Fait à..., le" du document généré — **repli documenté sur `date_debut`** tant qu'elle n'est pas renseignée (baux créés avant l'introduction de ce champ, migration 0018, ou simplement pas encore saisie) |
 | date_activation | date, nullable | Posée une seule fois par `BauxService.activer()`, jamais modifiée ensuite (absente d'`UpdateBailDto`). Trace historique du moment administratif de l'activation — **n'entre plus dans aucun calcul financier** (ni la première échéance, ni la résiliation, voir décisions ci-dessous). Sert, avec `date_resiliation`, à choisir le bail du précédent locataire pour la mention du loyer précédent (art. 3) du bail généré : un bail n'est retenu que si l'une des deux est renseignée (seuls `activer()` et `resilier()` les posent, jamais un brouillon ; `a2aadb2`). `null` pour les baux passés à `actif` avant l'introduction de cette colonne (migration 0007, sans backfill) |
@@ -939,7 +939,7 @@ sinon.
 | montant | decimal | Somme attendue à l'échéance |
 | date_echeance | date | |
 | loyer_hors_charges | decimal, nullable | **Module Tâches, Étape 4 — quittance mensuelle, 2026-08-31.** Décomposition FIGÉE au moment de la génération de l'échéance (`AlertesJobService.genererEcheancesRecurrentes`, copie directe de `baux.loyer_mensuel`), **jamais recalculée** ensuite même si le bail est révisé — décision produit explicite, tranchée avec l'utilisateur, volontairement différente de l'ESTIMATION `calculerProvisionsRecuesEcheance`/`calculerLoyerNetRecuEcheance` décrite juste au-dessus (celles-ci restent inchangées, utilisées uniquement par l'agrégation du tableau de bord Module 7). Nullable : compatibilité avec les échéances déjà existantes avant l'ajout de cette colonne, jamais rétro-remplies. Sert de garde-fou bloquant pour `QuittanceDocumentDocxService` (`validerCompletudeGenerationQuittance`, packages/core) : une échéance antérieure à cette date n'est pas éligible à la génération de quittance tant qu'elle n'est pas figée. **Invalidé (repassé à `NULL`) par `PaiementsService.update()`** dès que `montant` change sur une échéance déjà figée (revue financial-logic-reviewer, 2026-08-31) : sans ce garde-fou, une correction légitime de `montant` (typo, ajustement) laisserait `loyer_hors_charges`/`charges` PÉRIMÉS, et une quittance générée ensuite afficherait un montant faux plutôt que de bloquer explicitement |
-| charges | decimal, nullable | Symétrique de `loyer_hors_charges` ci-dessus (copie de `baux.provisions_charges`, figée, jamais recalculée). Vaut `'0.00'` (jamais `NULL`) quand le bail n'a pas de provisions pour charges, pour qu'une quittance affiche explicitement zéro plutôt qu'un champ vide ambigu — `NULL` signifie uniquement "cette colonne n'existait pas encore lors de la génération de cette échéance", jamais "pas de charges" |
+| charges | decimal, nullable | Symétrique de `loyer_hors_charges` ci-dessus (copie de `baux.provisions_charges`, figée ; seule exception : « Corriger les provisions » recalcule une échéance sans aucun versement, au mois plein, datée à partir de la date d'effet, voir `correction_provisions`). Vaut `'0.00'` (jamais `NULL`) quand le bail n'a pas de provisions pour charges, pour qu'une quittance affiche explicitement zéro plutôt qu'un champ vide ambigu — `NULL` signifie uniquement "cette colonne n'existait pas encore lors de la génération de cette échéance", jamais "pas de charges" |
 
 **Décision produit (Module 5, tranchée avec l'utilisateur)** : le critère
 "référence" du rapprochement bancaire (`packages/core`,
@@ -2708,6 +2708,58 @@ Jamais de `update()` prévu sur cette table : une révision appliquée est un
 fait historique, pas modifiable après coup (cohérent avec la règle CLAUDE.md
 "jamais de suppression physique" — ici, jamais de correction physique non
 plus).
+
+## correction_provisions
+Migration 0088 (lot 5, défaut D2 de l'audit du 2026-12-14, décision 13 ;
+réponses de Jimmy du 2026-12-18). Historique de « Corriger les
+provisions » (`POST /baux/:id/corriger-provisions`) : hors brouillon,
+`baux.provisions_charges` ne change plus que par cette action. Une ligne
+par correction, jamais réécrite ensuite. Table additive : aucune donnée
+existante touchée (les changements de provisions antérieurs à 0088 ne sont
+pas historisés).
+
+| Champ | Type | Description |
+|---|---|---|
+| id, created_at, updated_at, updated_by, version, archived_at | colonnes d'audit | `updated_by` = auteur de la correction |
+| bail_id | uuid, FK `baux`, NOT NULL | Index `correction_provisions_bail_id_idx` |
+| date_effet | date, NOT NULL | Saisie : pas avant `baux.date_debut`, pas après aujourd'hui (Paris), pas avant la date d'effet de la dernière correction non archivée du bail (`messageRefusDateEffetProvisions`, packages/core) |
+| provisions_avant | decimal(10,2), nullable | Valeur de `baux.provisions_charges` avant la correction ; NULL = le bail n'avait pas de provisions |
+| provisions_apres | decimal(10,2), NOT NULL | Nouvelle valeur (≥ 0, différente de l'ancienne) |
+| motif | text, NOT NULL | Obligatoire, enregistré sans espaces de début et de fin |
+| organisation_id | uuid, FK `organisations`, NOT NULL | Organisation du bien du bail |
+
+Contraintes CHECK : `correction_provisions_motif_non_vide`
+(`btrim(motif) <> ''`) ; `correction_provisions_apres_non_negatif`
+(`archived_at IS NOT NULL OR provisions_apres >= 0`, décision 44).
+
+Effets d'une correction, dans une transaction sous le verrou du bail
+(`SELECT … FOR UPDATE`) :
+- `baux.provisions_charges` = `provisions_apres` ; trace `journal_audit`
+  (`entite_type = 'correction_provisions'`, action `creation`, avant/après,
+  date d'effet, motif, échéances recalculées) ;
+- échéances `type = 'loyer'` non archivées datées à partir de la date
+  d'effet (`planCorrectionProvisions`, packages/core) : **recalculées**
+  (`charges` = nouvelles provisions, `montant` = `loyer_hors_charges` +
+  nouvelles provisions, statut inchangé) si elles n'ont aucun versement
+  actif, ont le détail loyer / charges, ne sont ni du mois d'entrée au
+  prorata (bail qui ne commence pas le 1er) ni du mois de fin d'un bail en
+  préavis ou résilié, ont `charges` égal aux anciennes provisions (mois
+  plein) et `montant` = `loyer_hors_charges` + `charges` ; sinon **listées
+  à revoir**, jamais modifiées (versement reçu, sans détail, mois d'entrée,
+  mois de fin, charges ou montant différents) ;
+- sans provisions (NULL) vers 0,00 € : refusé comme identique ;
+- échéances générées ensuite par le job : nouvelle valeur du bail ;
+- préremplissage de « dont charges » (`GET /paiements/loyer-prevu`) :
+  provisions en vigueur à la date de l'échéance (`provisionsEnVigueur` :
+  `provisions_avant` de la première correction dont la date d'effet est
+  postérieure à cette date, à date égale la première enregistrée par son
+  `id` UUID v7, généré après le verrou du bail — pas `created_at`, heure
+  de début de la transaction —, sinon la valeur actuelle) ;
+- régularisation des charges : inchangée dans son principe (provisions
+  perçues = part `charges` figée des échéances, au prorata des versements
+  datés dans la période). Une échéance recalculée compte donc avec ses
+  nouvelles provisions dès qu'elle est payée ; une échéance déjà payée garde
+  ses anciennes provisions tant qu'elle n'est pas corrigée à la main.
 
 ## Régularisation des charges, Sous-commit C — calcul + déclenchement (2026-10-01)
 Compare, pour un bail et une période données, les provisions pour charges

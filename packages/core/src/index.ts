@@ -46,6 +46,7 @@ export * from "./baux/anniversaire-revision";
 export * from "./baux/choix-indices-revision";
 export * from "./baux/regles-revision-loyer";
 export * from "./baux/corrections-loyer";
+export * from "./baux/corrections-provisions";
 export * from "./baux/ordonner-parties-bail";
 export * from "./baux/locataire-cautionne";
 export * from "./baux/formater-fourchette-depenses-energie";

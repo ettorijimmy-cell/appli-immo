@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from "@nestjs/common";
 import { BauxService } from "./baux.service";
-import { CorrigerLoyerDto, RevisionHorsBrikyDto } from "./dto/changement-loyer.dto";
+import { CorrigerLoyerDto, CorrigerProvisionsDto, RevisionHorsBrikyDto } from "./dto/changement-loyer.dto";
 import { CreateBailDto } from "./dto/create-bail.dto";
 import { ResilierBailDto } from "./dto/resilier-bail.dto";
 import { UpdateBailDto } from "./dto/update-bail.dto";
@@ -48,6 +48,12 @@ export class BauxController {
   @Post(":id/corriger-loyer")
   corrigerLoyer(@Param("id") id: string, @Body() dto: CorrigerLoyerDto) {
     return this.bauxService.corrigerLoyer(id, dto);
+  }
+
+  // Lot 5, D2 : « Corriger les provisions » (date d'effet, motif).
+  @Post(":id/corriger-provisions")
+  corrigerProvisions(@Param("id") id: string, @Body() dto: CorrigerProvisionsDto) {
+    return this.bauxService.corrigerProvisions(id, dto);
   }
 
   // Lot B4 : « Révision faite hors Briky » (indexation sans tâche).

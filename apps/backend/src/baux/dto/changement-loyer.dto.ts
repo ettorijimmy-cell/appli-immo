@@ -16,6 +16,20 @@ export class CorrigerLoyerDto {
   motif!: string;
 }
 
+// Lot 5, D2 (décision 13) : « Corriger les provisions ».
+export class CorrigerProvisionsDto {
+  @IsDateString({ strict: true }, { message: "La date d'effet doit être une date valide (AAAA-MM-JJ)." })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "La date d'effet doit être une date valide (AAAA-MM-JJ)." })
+  dateEffet!: string;
+
+  @MontantSaisi("nouvelles provisions pour charges", "positif_ou_nul")
+  nouvellesProvisions!: string;
+
+  @IsString({ message: MESSAGE_MOTIF_TEXTE })
+  @MaxLength(500, { message: "Le motif ne peut pas dépasser 500 caractères." })
+  motif!: string;
+}
+
 export class RevisionHorsBrikyDto {
   @IsDateString({ strict: true }, { message: "La date d'effet doit être une date valide (AAAA-MM-JJ)." })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "La date d'effet doit être une date valide (AAAA-MM-JJ)." })

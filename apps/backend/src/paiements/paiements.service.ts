@@ -8,6 +8,7 @@ import {
   datesRapprochementAnterieur,
   detaillerLoyerCharges,
   echeanceLoyerPrevue,
+  provisionsEnVigueur,
   montantEnCentimes,
   parserReleveCsv,
   proposerRapprochements,
@@ -26,6 +27,7 @@ import {
   paiements,
   remboursements,
   revisionLoyer,
+  correctionProvisions,
   versements,
   type Database
 } from "db";
@@ -105,7 +107,28 @@ export class PaiementsService {
       })
       .from(revisionLoyer)
       .where(and(eq(revisionLoyer.bailId, bailId), eq(revisionLoyer.nature, "indexation")));
-    return { prevu: echeanceLoyerPrevue(bail, date, revisions) };
+    // Lot 5, D2 : provisions en vigueur à la date (historique de
+    // « Corriger les provisions »), et non plus seulement les actuelles.
+    const corrections = await this.db
+      .select({
+        dateEffet: correctionProvisions.dateEffet,
+        provisionsAvant: correctionProvisions.provisionsAvant,
+        archivedAt: correctionProvisions.archivedAt,
+        id: correctionProvisions.id
+      })
+      .from(correctionProvisions)
+      .where(eq(correctionProvisions.bailId, bailId));
+    const provisionsCharges = provisionsEnVigueur(
+      date,
+      bail.provisionsCharges,
+      corrections.map((c) => ({
+        dateEffet: c.dateEffet,
+        provisionsAvant: c.provisionsAvant,
+        archivee: c.archivedAt !== null,
+        id: c.id
+      }))
+    );
+    return { prevu: echeanceLoyerPrevue({ ...bail, provisionsCharges }, date, revisions) };
   }
 
   // Contrôle d'appartenance sur dto.bailId (Priorité E3, chantier scoping

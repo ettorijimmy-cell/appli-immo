@@ -88,7 +88,9 @@ export interface BailEcheancePrevue {
  *
  * Loyer : celui en vigueur à la date de l'échéance (`revisions` =
  * indexations du bail, loyerHorsChargesEnVigueurAuCentimes). Provisions :
- * la valeur actuelle du bail, leurs changements ne sont pas historisés.
+ * `bail.provisionsCharges`, que l'appelant remplace par celles en vigueur à
+ * la date (provisionsEnVigueur, historique de « Corriger les provisions »,
+ * lot 5, D2).
  */
 export function echeanceLoyerPrevue(
   bail: BailEcheancePrevue,
