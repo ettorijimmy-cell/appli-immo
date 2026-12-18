@@ -4,7 +4,8 @@ import {
   calculerStatutPaiement,
   centimesVersMontant,
   montantEnCentimes,
-  refusDateVersementFuture
+  refusDateVersementFuture,
+  versementEntreDansRegularisation
 } from "core";
 import {
   appartements,
@@ -19,6 +20,7 @@ import {
 import { and, eq, isNull } from "drizzle-orm";
 import { dateDuJourParis } from "../common/date-paris";
 import { archiverFiche, exigerNonArchiveePourArchiver } from "../common/fiche-archivee";
+import { avertissementPeriodeRegulariseeDuBail } from "../common/periode-regularisee";
 import { exigerRembourseBailCouvert } from "../common/plafond-rembourse-bail";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
@@ -90,6 +92,33 @@ export class VersementsService {
   // versement existait déjà pour cet identifiant, rien n'a été écrit (200
   // au lieu de 201).
   async enregistrer(dto: CreateVersementDto) {
+    const { versement, rejoue } = await this.ecrireOuRelire(dto);
+    return { versement, rejoue, avertissement: await this.avertissementPeriodeRegularisee(versement) };
+  }
+
+  // Décision 12 du 2026-12-14 (défaut D8) : versement actif daté dans une
+  // période de charges déjà régularisée du bail, sur une échéance qui entre
+  // dans ce bilan. Avertissement seulement : le versement est enregistré.
+  private async avertissementPeriodeRegularisee(versement: {
+    paiementId: string;
+    dateVersement: string;
+    archivedAt: Date | null;
+  }): Promise<string | null> {
+    if (versement.archivedAt !== null) {
+      return null;
+    }
+    const [paiement] = await this.db
+      .select({ bailId: paiements.bailId, type: paiements.type, loyerHorsCharges: paiements.loyerHorsCharges })
+      .from(paiements)
+      .where(eq(paiements.id, versement.paiementId))
+      .limit(1);
+    if (!paiement || !versementEntreDansRegularisation(paiement.type, paiement.loyerHorsCharges)) {
+      return null;
+    }
+    return avertissementPeriodeRegulariseeDuBail(this.db, paiement.bailId, versement.dateVersement, "versement");
+  }
+
+  private async ecrireOuRelire(dto: CreateVersementDto) {
     // Avant toute autre vérification : une requête acceptée puis rejouée
     // (réponse perdue) reste un succès, même si l'échéance a changé depuis.
     const dejaEnregistre = await this.versementDejaEnregistre(this.db, dto);

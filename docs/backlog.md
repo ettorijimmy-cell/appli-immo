@@ -2447,8 +2447,26 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
 - Bilans existants qui se chevauchent, ou qui finissent après leur date de
   calcul : non corrigés (requêtes de contrôle passées en production avant
   le déploiement).
-- Alerte « saisie dans une période déjà régularisée » (versement ou
-  dépense antidatés dans une période close).
+- **Fait** (lot 4, défaut D8, décision 12 du 2026-12-14) : saisie dans
+  une période de charges déjà régularisée. Avertissement à
+  l'enregistrement, jamais un refus (`avertissementSaisiePeriodeRegularisee`,
+  `packages/core/src/charges/saisie-periode-regularisee.ts`) : versement
+  sur une échéance qui entre dans le bilan (charges, ou loyer à
+  décomposition figée), daté dans la période d'un bilan du bail
+  (`POST /versements` rend `avertissement`, aussi sur une requête
+  rejouée) ; dépense récupérable rattachée à un logement, datée dans la
+  période d'un bilan de ce logement (`POST /depenses` rend
+  `avertissement`) ; répartition entre lots, une ligne par logement
+  concerné (`avertissements`). Affiché sous les versements de l'échéance,
+  sous la ligne confirmée de l'import CSV et en tête de l'écran Dépenses
+  après une répartition. Pas d'alerte au tableau de bord (elle demanderait
+  une migration d'enum). Le formulaire « Nouvelle dépense » du desktop ne
+  rattache jamais une dépense à un logement : l'avertissement n'y apparaît
+  donc pas (seule la répartition crée des dépenses de logement).
+  Tests : core, intégration
+  (`saisie-periode-regularisee.integration.spec.ts`), e2e
+  (`saisie-periode-regularisee.spec.ts` : versement et répartition ;
+  l'affichage dans l'import CSV n'a pas d'e2e).
 - Job quotidien des tâches daté en UTC, déclenchement manuel en heure de
   Paris ; risque théorique d'épuisement du pool de connexions (aucun
   `lock_timeout`).

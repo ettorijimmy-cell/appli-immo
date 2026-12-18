@@ -194,8 +194,12 @@ export function listVersements(filters: { paiementId?: string } = {}): Promise<V
   return authenticatedFetch<Versement[]>(`/versements${query ? `?${query}` : ""}`);
 }
 
-export function ajouterVersement(input: AjouterVersementInput): Promise<Versement> {
-  return authenticatedFetch<Versement>("/versements", { method: "POST", body: JSON.stringify(input) });
+// avertissement : décision 12 du 2026-12-14 (défaut D8), versement daté
+// dans une période de charges déjà régularisée ; null sinon.
+export type VersementAjoute = Versement & { avertissement: string | null };
+
+export function ajouterVersement(input: AjouterVersementInput): Promise<VersementAjoute> {
+  return authenticatedFetch<VersementAjoute>("/versements", { method: "POST", body: JSON.stringify(input) });
 }
 
 export function annulerVersement(id: string): Promise<Versement> {

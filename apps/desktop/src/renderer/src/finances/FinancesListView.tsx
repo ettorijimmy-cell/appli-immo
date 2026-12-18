@@ -52,6 +52,11 @@ export function FinancesListView({
   const [filtreStatut, setFiltreStatut] = useState<PaiementStatut | "tous">("tous");
   const [groupement, setGroupement] = useState<"aucun" | "sci" | "echeance">("echeance");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Décision 12 du 2026-12-14 (défaut D8) : dernier avertissement de saisie
+  // d'un versement, affiché sous les versements de son échéance.
+  const [avertissementVersement, setAvertissementVersement] = useState<{ paiementId: string; message: string } | null>(
+    null
+  );
   const [filtreBailActif, setFiltreBailActif] = useState(bailIdFiltre);
 
   // Un paiement peut désormais recevoir plusieurs versements (docs/data-
@@ -261,7 +266,16 @@ export function FinancesListView({
                       {expandedId === paiement.id && (
                         <tr className="border-b border-slate-100 bg-slate-50">
                           <td colSpan={7} className="p-3">
-                            <VersementsPanel paiement={paiement} onChanged={() => void refresh()} />
+                            <VersementsPanel
+                              paiement={paiement}
+                              onChanged={() => void refresh()}
+                              avertissementSaisie={
+                                avertissementVersement?.paiementId === paiement.id ? avertissementVersement.message : null
+                              }
+                              setAvertissementSaisie={(message) =>
+                                setAvertissementVersement(message === null ? null : { paiementId: paiement.id, message })
+                              }
+                            />
                           </td>
                         </tr>
                       )}
@@ -506,12 +520,18 @@ function NewPaiementForm({ onCreated }: { onCreated: () => void }): React.JSX.El
 // tous les versements actifs, permet d'en ajouter un nouveau (jamais
 // n'écrase les précédents) et d'en annuler un précis (jamais une action
 // groupée — décision D2).
+// avertissementSaisie : gardé par l'écran parent, car le rechargement de la
+// liste des paiements (onChanged) démonte puis remonte ce panneau.
 function VersementsPanel({
   paiement,
-  onChanged
+  onChanged,
+  avertissementSaisie,
+  setAvertissementSaisie
 }: {
   paiement: Paiement;
   onChanged: () => void;
+  avertissementSaisie: string | null;
+  setAvertissementSaisie: (avertissement: string | null) => void;
 }): React.JSX.Element {
   const [versements, setVersements] = useState<Versement[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -541,7 +561,10 @@ function VersementsPanel({
         <h3 className="text-sm font-semibold text-slate-700">Versements</h3>
         <button
           type="button"
-          onClick={() => setShowForm((v) => !v)}
+          onClick={() => {
+            setAvertissementSaisie(null);
+            setShowForm((v) => !v);
+          }}
           className="text-sm text-indigo-700 hover:text-indigo-800"
         >
           {showForm ? "Annuler" : "+ Ajouter un versement"}
@@ -551,12 +574,25 @@ function VersementsPanel({
       {showForm && (
         <NewVersementForm
           paiement={paiement}
-          onCreated={() => {
+          onCreated={(avertissement) => {
             setShowForm(false);
+            setAvertissementSaisie(avertissement);
             void refresh();
             onChanged();
           }}
         />
+      )}
+
+      {/* Décision 12 du 2026-12-14 (défaut D8) : jamais un refus, le
+          versement est enregistré. */}
+      {avertissementSaisie && (
+        <p
+          role="note"
+          aria-label="Avertissement de saisie"
+          className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+        >
+          {avertissementSaisie}
+        </p>
       )}
 
       {isLoading ? (
@@ -615,7 +651,7 @@ function NewVersementForm({
   onCreated
 }: {
   paiement: Paiement;
-  onCreated: () => void;
+  onCreated: (avertissement: string | null) => void;
 }): React.JSX.Element {
   const [montant, setMontant] = useState(paiement.montant);
   const [mode, setMode] = useState<PaiementMode>("virement");
@@ -633,8 +669,8 @@ function NewVersementForm({
     setError(null);
     setIsSubmitting(true);
     try {
-      await ajouterVersement({ paiementId: paiement.id, montant, mode, dateVersement, identifiantClient });
-      onCreated();
+      const ajoute = await ajouterVersement({ paiementId: paiement.id, montant, mode, dateVersement, identifiantClient });
+      onCreated(ajoute.avertissement);
     } catch (erreur) {
       setError(messageErreurApi(erreur, "Impossible d'ajouter le versement"));
     } finally {

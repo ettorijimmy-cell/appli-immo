@@ -11,11 +11,12 @@ export class VersementsController {
   // identifiant client (versement déjà enregistré, rien n'est écrit).
   @Post()
   async ajouter(@Body() dto: CreateVersementDto, @Res({ passthrough: true }) reponse: Response) {
-    const { versement, rejoue } = await this.versementsService.enregistrer(dto);
+    const { versement, rejoue, avertissement } = await this.versementsService.enregistrer(dto);
     if (rejoue) {
       reponse.status(HttpStatus.OK);
     }
-    return versement;
+    // Décision 12 (défaut D8) : période de charges déjà régularisée, ou null.
+    return { ...versement, avertissement };
   }
 
   @Get()

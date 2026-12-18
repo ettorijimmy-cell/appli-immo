@@ -164,6 +164,9 @@ export interface ResultatRepartition {
   cle: "tantieme" | "surface";
   source: Depense;
   enfants: Depense[];
+  // Décision 12 du 2026-12-14 (défaut D8) : une ligne par logement dont la
+  // part tombe dans une période de charges déjà régularisée.
+  avertissements: string[];
 }
 
 // Module Régularisation des charges, Sous-commit D — lecture seule,

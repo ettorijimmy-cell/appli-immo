@@ -35,6 +35,9 @@ export function ImportCsvFusionneView(): React.JSX.Element {
   const [resultatRapprochement, setResultatRapprochement] = useState<RapprocherCsvResult | null>(null);
   const [contextesParPaiement, setContextesParPaiement] = useState<Map<string, string>>(new Map());
   const [confirmesParLigne, setConfirmesParLigne] = useState<Set<string>>(new Set());
+  // Décision 12 (défaut D8) : avertissement rendu par le serveur pour une
+  // ligne confirmée datée dans une période de charges déjà régularisée.
+  const [avertissementsParLigne, setAvertissementsParLigne] = useState<Map<string, string>>(new Map());
   // Défaut 4.2 (2026-12-03) : un double-clic sur « Confirmer ce
   // rapprochement » créait deux versements. Lignes dont la confirmation est
   // en cours : l'état désactive le bouton, la référence bloque tout de suite
@@ -68,6 +71,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
     setResultatRapprochement(null);
     setLignesDepenses(null);
     setConfirmesParLigne(new Set());
+    setAvertissementsParLigne(new Map());
     setConfirmeesParLigne(new Set());
   }
 
@@ -85,6 +89,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
       identifiantsParLigneRef.current = new Map();
       setResultatRapprochement(resultatImport);
       setConfirmesParLigne(new Set());
+      setAvertissementsParLigne(new Map());
       const caches = creerCachesContexteBail();
       const contextes = new Map<string, string>();
       await Promise.all(
@@ -135,7 +140,7 @@ export function ImportCsvFusionneView(): React.JSX.Element {
       identifiantsParLigneRef.current.set(ligneId, identifiantClient);
     }
     try {
-      await ajouterVersement({
+      const ajoute = await ajouterVersement({
         paiementId,
         montant: normaliserMontant(ligne.montant),
         mode: "virement",
@@ -143,6 +148,10 @@ export function ImportCsvFusionneView(): React.JSX.Element {
         referenceRapprochement: ligne.libelle,
         identifiantClient
       });
+      const avertissement = ajoute.avertissement;
+      if (avertissement) {
+        setAvertissementsParLigne((precedent) => new Map(precedent).set(ligneId, avertissement));
+      }
     } catch (erreur) {
       setError(messageErreurApi(erreur, "Impossible d'enregistrer ce versement"));
       return;
@@ -254,6 +263,18 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                   </span>
                   {confirmee && <span className="font-medium text-green-700">Rapproché</span>}
                 </div>
+
+                {/* Décision 12 du 2026-12-14 (défaut D8) : jamais un refus, le
+                    versement est enregistré. */}
+                {confirmee && avertissementsParLigne.get(ligne.id) && (
+                  <p
+                    role="note"
+                    aria-label="Avertissement de saisie"
+                    className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+                  >
+                    {avertissementsParLigne.get(ligne.id)}
+                  </p>
+                )}
 
                 {/* Avertissement 4.3 (décision du 2026-12-03) : jamais un refus,
                     la ligne reste confirmable. */}

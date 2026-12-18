@@ -80,6 +80,7 @@ export * from "./messagerie/resoudre-classification-email";
 export * from "./charges/calculer-bilan-regularisation";
 export * from "./charges/periode-regularisation";
 export * from "./charges/repartir-proportionnellement";
+export * from "./charges/saisie-periode-regularisee";
 export * from "./texte/montant-en-lettres";
 export * from "./garants/calculs-cautionnement";
 export * from "./garants/regles-garanties";

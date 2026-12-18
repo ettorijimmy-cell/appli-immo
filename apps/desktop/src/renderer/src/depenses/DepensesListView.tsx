@@ -25,6 +25,7 @@ export function DepensesListView(): React.JSX.Element {
   const [showForm, setShowForm] = useState(false);
   const [filtreCategorie, setFiltreCategorie] = useState<DepenseCategorie | "toutes">("toutes");
   const [depenseARepartir, setDepenseARepartir] = useState<Depense | null>(null);
+  const [avertissementsRepartition, setAvertissementsRepartition] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     setIsLoading(true);
@@ -154,6 +155,20 @@ export function DepensesListView(): React.JSX.Element {
         </p>
       )}
 
+      {/* Décision 12 du 2026-12-14 (défaut D8) : jamais un refus, la
+          répartition est faite. */}
+      {avertissementsRepartition.length > 0 && (
+        <div
+          role="note"
+          aria-label="Avertissement de saisie"
+          className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900"
+        >
+          {avertissementsRepartition.map((avertissement) => (
+            <p key={avertissement}>{avertissement}</p>
+          ))}
+        </div>
+      )}
+
       {isLoading ? (
         <p className="text-sm text-slate-500">Chargement…</p>
       ) : visibles.length === 0 ? (
@@ -175,7 +190,10 @@ export function DepensesListView(): React.JSX.Element {
                 {peutEtreRepartie(depense) && (
                   <button
                     type="button"
-                    onClick={() => setDepenseARepartir(depense)}
+                    onClick={() => {
+                      setAvertissementsRepartition([]);
+                      setDepenseARepartir(depense);
+                    }}
                     className="rounded-md border border-indigo-300 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
                   >
                     Répartir entre les lots
@@ -191,8 +209,9 @@ export function DepensesListView(): React.JSX.Element {
         <RepartitionModal
           depense={depenseARepartir}
           onClose={() => setDepenseARepartir(null)}
-          onRepartie={() => {
+          onRepartie={(avertissements) => {
             setDepenseARepartir(null);
+            setAvertissementsRepartition(avertissements);
             void refresh();
           }}
         />
@@ -212,7 +231,7 @@ function RepartitionModal({
 }: {
   depense: Depense;
   onClose: () => void;
-  onRepartie: () => void;
+  onRepartie: (avertissements: string[]) => void;
 }): React.JSX.Element {
   const [apercu, setApercu] = useState<ApercuRepartition | null>(null);
   const [isLoadingApercu, setIsLoadingApercu] = useState(true);
@@ -242,8 +261,8 @@ function RepartitionModal({
     setIsConfirming(true);
     setError(null);
     try {
-      await repartirEntreLots(depense.id);
-      onRepartie();
+      const resultat = await repartirEntreLots(depense.id);
+      onRepartie(resultat.avertissements);
     } catch {
       setError("Impossible de répartir cette dépense entre les lots.");
       setIsConfirming(false);

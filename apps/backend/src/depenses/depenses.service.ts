@@ -10,6 +10,7 @@ import {
 import { appartements, bien, depense, mettreAJourAvecAudit, type Database } from "db";
 import { and, eq, gte, isNull, lte, ne } from "drizzle-orm";
 import { dateDuJourParis } from "../common/date-paris";
+import { avertissementPeriodeRegulariseeDuLogement } from "../common/periode-regularisee";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
 import { OrganisationResolutionService } from "../organisation-resolution/organisation-resolution.service";
@@ -154,7 +155,13 @@ export class DepensesService {
     if (!nouvelleDepense) {
       throw new Error("Échec de la création de la dépense");
     }
-    return this.versDto(nouvelleDepense);
+    // Décision 12 du 2026-12-14 (défaut D8) : seule une dépense récupérable
+    // rattachée à un logement entre dans un bilan de régularisation.
+    const avertissement =
+      nouvelleDepense.recuperable && nouvelleDepense.appartementId
+        ? await avertissementPeriodeRegulariseeDuLogement(this.db, nouvelleDepense.appartementId, nouvelleDepense.dateDepense)
+        : null;
+    return { ...this.versDto(nouvelleDepense), avertissement };
   }
 
   // Analyse pure côté écriture : aucune dépense n'est créée ici, seules les
@@ -284,7 +291,7 @@ export class DepensesService {
 
     return this.db.transaction(async (tx) => {
       const depenseSource = await this.chargerDepenseSourceRepartissable(tx, depenseId, user.organisationId, true);
-      const { cle, parts } = await this.calculerRepartition(tx, depenseSource);
+      const { cle, parts, appartementsEligibles } = await this.calculerRepartition(tx, depenseSource);
 
       const dateOperation = dateDuJourParis();
       const enfants = [];
@@ -334,10 +341,25 @@ export class DepensesService {
         throw new Error("Échec de la mise à jour de la dépense source");
       }
 
+      // Décision 12 du 2026-12-14 (défaut D8) : une part récupérable datée
+      // dans une période déjà régularisée de son logement, une ligne par
+      // logement concerné.
+      const avertissements: string[] = [];
+      if (depenseSource.recuperable) {
+        for (const enfant of enfants) {
+          const appartement = appartementsEligibles.find((a) => a.id === enfant.appartementId);
+          const message = await avertissementPeriodeRegulariseeDuLogement(tx, enfant.appartementId!, enfant.dateDepense);
+          if (message) {
+            avertissements.push(`Logement ${appartement?.numero ?? ""} : ${message}`);
+          }
+        }
+      }
+
       return {
         cle,
         source: this.versDto(sourceMiseAJour),
-        enfants: enfants.map((e) => this.versDto(e))
+        enfants: enfants.map((e) => this.versDto(e)),
+        avertissements
       };
     });
   }
