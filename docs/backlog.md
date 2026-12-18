@@ -2443,13 +2443,19 @@ ouvertes sont dans `docs/questions-adil-sortie-et-preavis.md`.
   (`changement-loyer.spec.ts`). Limites : changements de provisions
   antérieurs à 0088 non historisés ; une échéance recalculée dans une
   période déjà régularisée n'est pas signalée (aucun versement, donc aucun
-  effet sur le bilan déjà calculé) ; le préavis n'utilise pas l'historique
-  (mois recalculés aux provisions actuelles, comme pour le loyer) :
-  annuler ou corriger un préavis après une correction des provisions dont
-  la date d'effet suit l'ancienne fin remet les mois redevenus dus aux
-  provisions actuelles, même payés (décision 9), sans avertissement —
-  question posée à Jimmy le 2026-12-18 (avertir comme pour la révision
-  du loyer ?).
+  effet sur le bilan déjà calculé).
+- **Fait** (décision 53 du 2026-12-18) : le réalignement du préavis
+  (corriger, annuler, réparer, rattrapage compris) donne à chaque mois
+  recalculé ou recréé les provisions en vigueur à la date de son échéance
+  (`BailRealignement.correctionsProvisions`, `provisionsEnVigueur`) ; le
+  loyer reste le loyer actuel (décision 49). Une échéance **payée** dont
+  le statut ou le montant change (recul ou annulation, décision 9) donne
+  un avertissement listant les mois (« Échéance déjà payée modifiée par
+  cette action : 05/04/2027 (275,00 € → 550,00 €, payée → partielle)… »),
+  renvoyé dans `avertissement` et affiché sur la fiche du bail, que des
+  provisions aient été corrigées ou non. Tests : core
+  (`realignement-provisions.test.ts`), intégration
+  (`preavis-reparation.integration.spec.ts`, « décision 53 »).
 - **Fait** (lot 5, défaut P1 de l'audit du 2026-12-14, réponse de Jimmy
   du 2026-12-18) : `corriger()` et `annuler()` passent par les contrôles
   de la réparation, avant toute écriture et sous le verrou du bail.

@@ -2749,6 +2749,10 @@ Effets d'une correction, dans une transaction sous le verrou du bail
   mois de fin, charges ou montant différents) ;
 - sans provisions (NULL) vers 0,00 € : refusé comme identique ;
 - échéances générées ensuite par le job : nouvelle valeur du bail ;
+- réalignement du préavis (corriger, annuler, réparer ; décision 53) :
+  chaque mois recalculé ou recréé reçoit les provisions en vigueur à la
+  date de son échéance, et non la valeur actuelle ; avertissement si une
+  échéance payée change de statut ou de montant ;
 - préremplissage de « dont charges » (`GET /paiements/loyer-prevu`) :
   provisions en vigueur à la date de l'échéance (`provisionsEnVigueur` :
   `provisions_avant` de la première correction dont la date d'effet est

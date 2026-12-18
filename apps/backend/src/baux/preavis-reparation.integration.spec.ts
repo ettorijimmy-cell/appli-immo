@@ -1604,4 +1604,125 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       expect(resultat.avertissement).toBeNull();
     });
   });
+
+  // Décision 53 : dans le réalignement (corriger, annuler, réparer),
+  // chaque mois recalculé ou recréé reçoit les provisions en vigueur à la
+  // date de son échéance (historique de « Corriger les provisions ») ;
+  // avertissement si une échéance PAYÉE change de statut ou de montant.
+  // Loyer actuel inchangé (décision 49).
+  describe("décision 53 : provisions en vigueur dans le réalignement", () => {
+    async function payer(bailId: string, mois: string, montant?: string) {
+      const echeance = await echeanceDuMois(bailId, mois);
+      await aLaDateDuVersement(`${mois}-06`, () =>
+        dansMonOrganisation(() =>
+          versementsService.ajouter({
+            paiementId: echeance.id,
+            montant: montant ?? echeance.montant,
+            mode: "virement",
+            dateVersement: `${mois}-06`
+          })
+        )
+      );
+    }
+    const corrigerProvisions = (bailId: string, dateEffet: string, nouvellesProvisions: string) =>
+      dansMonOrganisation(() => bauxService.corrigerProvisions(bailId, { dateEffet, nouvellesProvisions, motif: "Test décision 53" }));
+    const avertissementPayees = (liste: string) =>
+      `par cette action : ${liste}. Vérifiez-les dans Finances : reste dû à réclamer, ou trop-perçu à rembourser.`;
+
+    it("correction des provisions au 01/06, puis recul d'un préavis qui finissait le 15/04 : avril et mai aux anciennes provisions, juin aux nouvelles ; avril payé devenu partiel → avertissement", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "275.00", charges: "25.00" });
+      await payer(bailId, "2027-04");
+      aujourdHui("2027-06-10");
+      await corrigerProvisions(bailId, "2027-06-01", "60.00");
+
+      const resultat = await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-09-30")));
+
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({
+        montant: "550.00",
+        loyerHorsCharges: "500.00",
+        charges: "50.00",
+        statut: "partiel"
+      });
+      expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00", charges: "50.00", statut: "impaye" });
+      expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "560.00", charges: "60.00", statut: "impaye" });
+      expect(resultat.avertissement).toBe(
+        `Échéance déjà payée modifiée ${avertissementPayees("05/04/2027 (275,00 € → 550,00 €, payée → partielle)")}`
+      );
+    });
+
+    it("annulation après une correction des provisions datée après l'échéance du mois de fin : mois de fin remis plein aux anciennes provisions, payé devenu partiel → avertissement", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-06-15")));
+      for (const mois of ["2027-05", "2027-06"]) {
+        aujourdHui(`${mois}-02`);
+        await alertesJobService.genererEcheancesRecurrentes(`${mois}-01`);
+      }
+      const juin = await echeanceDuMois(bailId, "2027-06");
+      expect(juin.montant, "juin au prorata").toBe("275.00");
+      await payer(bailId, "2027-06");
+      aujourdHui("2027-06-10");
+      // Effet le 06/06, après l'échéance de juin (05/06) : juin garde 50,00 €.
+      await corrigerProvisions(bailId, "2027-06-06", "60.00");
+
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+
+      expect(resultat.statut).toBe("actif");
+      expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "550.00", charges: "50.00", statut: "partiel" });
+      expect(resultat.avertissement).toBe(
+        `Échéance déjà payée modifiée ${avertissementPayees("05/06/2027 (275,00 € → 550,00 €, payée → partielle)")}`
+      );
+    });
+
+    it("annulation, correction des provisions au 01/06 (avant l'échéance de juin) : juin remis plein aux nouvelles provisions ; sans échéance payée touchée, aucun avertissement", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-06-15")));
+      for (const mois of ["2027-05", "2027-06"]) {
+        aujourdHui(`${mois}-02`);
+        await alertesJobService.genererEcheancesRecurrentes(`${mois}-01`);
+      }
+      aujourdHui("2027-06-10");
+      await corrigerProvisions(bailId, "2027-06-01", "60.00");
+
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+
+      expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "560.00", charges: "60.00", statut: "impaye" });
+      expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00", charges: "50.00" });
+      expect(resultat.avertissement).toBeNull();
+    });
+
+    it("réparation (clôture sur bail actif) : mois redevenus dus aux provisions en vigueur, avertissement pour le payé", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+      await payer(bailId, "2027-04");
+      await db.update(baux).set({ statut: "actif", dateFin: null }).where(eq(baux.id, bailId));
+      aujourdHui("2027-06-10");
+      await corrigerProvisions(bailId, "2027-06-01", "60.00");
+
+      const resultat = await reparer(bailId, { forme: "preavis_actif_hors_preavis", choix: "clore_preavis" });
+
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "550.00", charges: "50.00", statut: "partiel" });
+      expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00", charges: "50.00" });
+      expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "560.00", charges: "60.00" });
+      expect(resultat.avertissement).toBe(
+        `Échéance déjà payée modifiée ${avertissementPayees("05/04/2027 (275,00 € → 550,00 €, payée → partielle)")}`
+      );
+    });
+
+    it("sans correction des provisions, déclaration et avance de la fin : jamais d'avertissement (une payée n'est pas modifiée)", async () => {
+      aujourdHui("2027-04-02");
+      const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
+      await payer(bailId, "2027-04");
+      const declaration = await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-06-30")));
+      expect(declaration.avertissement).toBeUndefined();
+      const avance = await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-15")));
+      expect(avance.avertissement).toBeNull();
+      expect(await echeanceDuMois(bailId, "2027-04")).toMatchObject({ montant: "550.00", statut: "paye" });
+    });
+  });
 });

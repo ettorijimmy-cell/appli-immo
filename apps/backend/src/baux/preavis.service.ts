@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  avertissementEcheancesPayeesModifiees,
   avertissementRevisionApresActionPreavis,
   centimesVersMontant,
   choixReparationPreavis,
@@ -24,12 +25,14 @@ import {
   type EcheanceConserveePreavis,
   type MiseAJourEcheance,
   type PlanRealignement,
+  type BailRealignement,
   type PreavisARegulariser
 } from "core";
 import {
   appartements,
   bailPreavis,
   baux,
+  correctionProvisions,
   bien,
   mettreAJourAvecAudit,
   paiements,
@@ -93,6 +96,11 @@ function premierMoisTouche(
   return moisTouches[0] ?? null;
 }
 
+function joindreAvertissements(...messages: (string | null)[]): string | null {
+  const presents = messages.filter((message): message is string => message !== null);
+  return presents.length === 0 ? null : presents.join(" ");
+}
+
 function echeancesDeLaPrevision(prevision: { plan: PlanRealignement | null; rattrapage: EcheanceACreer[] }) {
   return [...(prevision.plan?.creations ?? []), ...prevision.rattrapage];
 }
@@ -144,8 +152,10 @@ export interface ResultatActionPreavis {
   /**
    * Lot 5, P1 : correction ou annulation faite alors qu'une révision de
    * loyer est intervenue pendant ou après les mois recalculés ou recréés
-   * (avertissementRevisionApresActionPreavis, packages/core). Absent des
-   * autres actions.
+   * (avertissementRevisionApresActionPreavis, packages/core).
+   * Décision 53 : correction, annulation ou réparation qui modifie une
+   * échéance déjà payée (avertissementEcheancesPayeesModifiees). Les deux
+   * messages sont mis bout à bout. Absent de la déclaration.
    */
   avertissement?: string | null;
 }
@@ -457,6 +467,9 @@ export class PreavisService {
       // (aperçu) : refus si elles ne sont plus les mêmes sous le verrou (le
       // job a pu passer, une échéance être archivée, le mois changer).
       const prevision = await this.prevoirReparation(tx, bailVerrouille, active, dto.choix, dto.declaration?.dateFin ?? null);
+      // Décision 53 : échéances payées modifiées par la réparation, lues
+      // avant toute écriture.
+      const avertissementPayees = await this.avertissementPayees(tx, bailId, prevision.plan);
       const aCreer = echeancesDeLaPrevision(prevision);
       const cle = (liste: readonly { dateEcheance: string; montant: string }[]) =>
         liste.map((e) => `${e.dateEcheance}|${montantEnCentimes(e.montant)}`).join(",");
@@ -497,7 +510,8 @@ export class PreavisService {
         statut: bailApres.statut,
         dateFin: bailApres.dateFin,
         preavis: preavis ? versPreavis(preavis) : null,
-        realignement
+        realignement,
+        avertissement: avertissementPayees
       });
 
       switch (dto.choix) {
@@ -764,10 +778,52 @@ export class PreavisService {
       );
     }
     const premier = premierMoisTouche(plan, [], echeances, recul ? ancienneFin : null);
-    const avertissement =
+    const avertissementRevision =
       premier === null ? null : avertissementRevisionApresActionPreavis(premier, await this.revisionsAControler(tx, bail.id));
+    const avertissementPayees = await this.avertissementPayees(tx, bail.id, plan);
     const realignement = await this.appliquerPlan(tx, bail, plan, utilisateurId, instant);
-    return { realignement, avertissement };
+    return { realignement, avertissement: joindreAvertissements(avertissementRevision, avertissementPayees) };
+  }
+
+  // Bail pour le plan (packages/core), avec l'historique de « Corriger les
+  // provisions » (décision 53 : provisions en vigueur à la date de chaque
+  // mois recalculé ou recréé ; loyer actuel, décision 49). Appelé après
+  // planifier(), qui a déjà refusé un bail sans loyer ou sans jour.
+  private async bailRealignement(tx: Database, bail: LigneBail): Promise<BailRealignement> {
+    const corrections = await tx
+      .select({
+        dateEffet: correctionProvisions.dateEffet,
+        provisionsAvant: correctionProvisions.provisionsAvant,
+        archivedAt: correctionProvisions.archivedAt,
+        id: correctionProvisions.id
+      })
+      .from(correctionProvisions)
+      .where(eq(correctionProvisions.bailId, bail.id));
+    return {
+      loyerMensuel: bail.loyerMensuel!,
+      provisionsCharges: bail.provisionsCharges,
+      dateDebut: bail.dateDebut,
+      jourEcheance: bail.jourEcheance!,
+      correctionsProvisions: corrections.map((c) => ({
+        dateEffet: c.dateEffet,
+        provisionsAvant: c.provisionsAvant,
+        archivee: c.archivedAt !== null,
+        id: c.id
+      }))
+    };
+  }
+
+  // Décision 53 : échéances PAYÉES que le plan modifie (statut ou
+  // montant), lues avant toute écriture du plan. null si aucune.
+  private async avertissementPayees(tx: Database, bailId: string, plan: PlanRealignement | null): Promise<string | null> {
+    if (plan === null || plan.miseAJour.length === 0) {
+      return null;
+    }
+    const echeances = await tx
+      .select({ id: paiements.id, dateEcheance: paiements.dateEcheance, montant: paiements.montant, statut: paiements.statut })
+      .from(paiements)
+      .where(and(eq(paiements.bailId, bailId), eq(paiements.type, "loyer"), isNull(paiements.archivedAt)));
+    return avertissementEcheancesPayeesModifiees(plan, echeances);
   }
 
   // Plan de réalignement, sans écriture. Refus métier (deux échéances le
@@ -825,14 +881,10 @@ export class PreavisService {
       versements: versementsLus.filter((v) => v.paiementId === echeance.id),
       remboursements: remboursementsLus.filter((r) => r.paiementId === echeance.id)
     }));
+    const bailPourPlan = await this.bailRealignement(tx, bail);
     return refusRealignementEn409(() =>
       planRealignementEcheances({
-        bail: {
-          loyerMensuel: bail.loyerMensuel!,
-          provisionsCharges: bail.provisionsCharges,
-          dateDebut: bail.dateDebut,
-          jourEcheance: bail.jourEcheance!
-        },
+        bail: bailPourPlan,
         ancienneFin,
         nouvelleFin,
         echeances: echeancesARealigner,
@@ -999,14 +1051,10 @@ export class PreavisService {
     }
     let rattrapage: EcheanceACreer[] = [];
     if (ancienneFin === null && nouvelleFin !== null) {
+      const bailPourRattrapage = await this.bailRealignement(tx, bail);
       rattrapage = refusRealignementEn409(() =>
         echeancesSauteesACreer({
-          bail: {
-            loyerMensuel: bail.loyerMensuel!,
-            provisionsCharges: bail.provisionsCharges,
-            dateDebut: bail.dateDebut,
-            jourEcheance: bail.jourEcheance!
-          },
+          bail: bailPourRattrapage,
           nouvelleFin,
           echeancesExistantes: echeances,
           dateReference: dateDuJourParis()

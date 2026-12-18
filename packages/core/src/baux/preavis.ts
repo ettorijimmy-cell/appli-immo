@@ -3,6 +3,7 @@ import { calculerMontantRecuTotal, type VersementActif } from "../paiements/calc
 import { calculerStatutPaiement, type StatutPaiement } from "../paiements/calculer-statut-paiement";
 import { centimesVersMontant, montantEnCentimes } from "../paiements/montant";
 import { formaterMontantChiffres } from "../texte/formater-montant";
+import { provisionsEnVigueur, type CorrectionProvisionsHistorique } from "./corrections-provisions";
 import {
   calculerResteARembourser,
   deciderEcheanceApresFin,
@@ -217,9 +218,32 @@ export function echeanceRecurrenteAGenerer(bail: BailGenerationEcheance, dateRef
 
 export interface BailRealignement {
   loyerMensuel: string;
+  /** Provisions actuelles du bail. */
   provisionsCharges: string | null;
   dateDebut: string;
   jourEcheance: number;
+  /**
+   * Décision 53 : historique de « Corriger les provisions ». Chaque mois
+   * recalculé ou recréé reçoit les provisions en vigueur à la date de son
+   * échéance (provisionsEnVigueur), et non les actuelles. Absent : les
+   * actuelles partout.
+   */
+  correctionsProvisions?: readonly CorrectionProvisionsHistorique[];
+}
+
+// Bail vu à la date d'une échéance : provisions en vigueur à cette date
+// (décision 53) ; le loyer reste le loyer actuel (décision 49).
+function bailALaDate(bail: BailRealignement, dateEcheance: string): BailRealignement {
+  if (!bail.correctionsProvisions || bail.correctionsProvisions.length === 0) {
+    return bail;
+  }
+  return { ...bail, provisionsCharges: provisionsEnVigueur(dateEcheance, bail.provisionsCharges, bail.correctionsProvisions) };
+}
+
+// Date d'échéance d'un mois créé par le réalignement : date de début pour
+// le mois d'entrée (comme activer()), sinon le jour d'échéance du bail.
+function dateEcheanceDuMois(bail: BailRealignement, mois: string): string {
+  return mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
 }
 
 /** Échéance de loyer NON archivée du bail, avec ses versements et remboursements. */
@@ -381,8 +405,9 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
 
   // 1. Nouveau mois de fin, puis mois suivants.
   if (nouvelleFin !== null && moisNouvelleFin !== null) {
-    const cible = calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin);
     const echeanceFin = uniqueDuMois(moisNouvelleFin);
+    const bailFin = bailALaDate(bail, echeanceFin?.dateEcheance ?? dateEcheanceDuMois(bail, moisNouvelleFin));
+    const cible = calculerDecompositionEcheanceFin(bailFin.loyerMensuel, bailFin.provisionsCharges, bail.dateDebut, nouvelleFin);
     if (echeanceFin) {
       const recu = calculerMontantRecuTotal(versementsActifsVerifies(echeanceFin.versements));
       const centimesCible = montantEnCentimes(cible.montant);
@@ -447,7 +472,7 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
       if (!echeance) {
         continue;
       }
-      const cible = decompositionAttendueMoisPlein(bail, mois);
+      const cible = decompositionAttendueMoisPlein(bailALaDate(bail, echeance.dateEcheance), mois);
       if (!memeDecomposition(echeance, cible)) {
         refuserSiDejaRemboursee(echeance);
         const recu = calculerMontantRecuTotal(versementsActifsVerifies(echeance.versements));
@@ -456,12 +481,12 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
     }
 
     const echeanceACreer = (mois: string): EcheanceACreer => {
+      const dateEcheance = dateEcheanceDuMois(bail, mois);
+      const bailMois = bailALaDate(bail, dateEcheance);
       const decomposition =
         nouvelleFin !== null && mois === moisNouvelleFin
-          ? calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin)
-          : decompositionAttendueMoisPlein(bail, mois);
-      const dateEcheance =
-        mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
+          ? calculerDecompositionEcheanceFin(bailMois.loyerMensuel, bailMois.provisionsCharges, bail.dateDebut, nouvelleFin)
+          : decompositionAttendueMoisPlein(bailMois, mois);
       return { dateEcheance, ...decomposition };
     };
 
@@ -493,6 +518,40 @@ export function planRealignementEcheances(parametres: ParametresRealignement): P
   }
 
   return plan;
+}
+
+/**
+ * Décision 53 : avertissement quand le réalignement modifie une échéance
+ * PAYÉE (statut ou montant) — en pratique un recul ou une annulation, qui
+ * remet les mois redevenus dus au montant attendu même payés (décision 9),
+ * avec les provisions en vigueur à leur date. null si aucune.
+ */
+export function avertissementEcheancesPayeesModifiees(
+  plan: Pick<PlanRealignement, "miseAJour">,
+  echeances: readonly Pick<EcheanceARealigner, "id" | "dateEcheance" | "montant" | "statut">[]
+): string | null {
+  const parId = new Map(echeances.map((echeance) => [echeance.id, echeance]));
+  const libelleStatut: Record<StatutPaiement, string> = { paye: "payée", partiel: "partielle", impaye: "impayée" };
+  const euros = (montant: string) => `${formaterMontantChiffres(montantEnCentimes(montant))} €`;
+  const modifiees = plan.miseAJour
+    .map((miseAJour) => ({ miseAJour, avant: parId.get(miseAJour.paiementId) }))
+    .filter(
+      (ligne): ligne is { miseAJour: MiseAJourEcheance; avant: Pick<EcheanceARealigner, "id" | "dateEcheance" | "montant" | "statut"> } =>
+        ligne.avant !== undefined &&
+        ligne.avant.statut === "paye" &&
+        (ligne.miseAJour.statut !== "paye" || montantEnCentimes(ligne.miseAJour.montant) !== montantEnCentimes(ligne.avant.montant))
+    )
+    .sort((a, b) => (a.avant.dateEcheance < b.avant.dateEcheance ? -1 : a.avant.dateEcheance > b.avant.dateEcheance ? 1 : 0));
+  if (modifiees.length === 0) {
+    return null;
+  }
+  const liste = modifiees
+    .map(
+      ({ miseAJour, avant }) =>
+        `${formaterDateCourteFr(avant.dateEcheance)} (${euros(avant.montant)} → ${euros(miseAJour.montant)}, ${libelleStatut[avant.statut]} → ${libelleStatut[miseAJour.statut]})`
+    )
+    .join(", ");
+  return `${modifiees.length === 1 ? "Échéance déjà payée modifiée" : "Échéances déjà payées modifiées"} par cette action : ${liste}. Vérifiez-les dans Finances : reste dû à réclamer, ou trop-perçu à rembourser.`;
 }
 
 /** Ligne de bail_preavis du bail, active ou archivée. */
@@ -659,12 +718,12 @@ export function echeancesSauteesACreer(parametres: ParametresEcheancesSautees): 
   }
   refuserSiPlafondEcheancesDepasse(moisACreer.map((mois) => `${mois}-01`));
   return moisACreer.map((mois) => {
+    const dateEcheance = dateEcheanceDuMois(bail, mois);
+    const bailMois = bailALaDate(bail, dateEcheance);
     const decomposition =
       mois === moisFin
-        ? calculerDecompositionEcheanceFin(bail.loyerMensuel, bail.provisionsCharges, bail.dateDebut, nouvelleFin)
-        : decompositionAttendueMoisPlein(bail, mois);
-    const dateEcheance =
-      mois === moisDe(bail.dateDebut) ? bail.dateDebut : calculerDateEcheanceRecurrente(`${mois}-01`, bail.jourEcheance);
+        ? calculerDecompositionEcheanceFin(bailMois.loyerMensuel, bailMois.provisionsCharges, bail.dateDebut, nouvelleFin)
+        : decompositionAttendueMoisPlein(bailMois, mois);
     return { dateEcheance, ...decomposition };
   });
 }
