@@ -84,7 +84,7 @@ test("le cache ne contient que l'appli, jamais une réponse de l'API", async ({ 
   expect(adresses.some((a) => /^\/mobile\/assets\/index-[\w-]+\.js$/.test(a))).toBe(true);
   for (const adresse of adresses) {
     expect(adresse, "seulement des fichiers de l'appli").toMatch(
-      /^\/mobile\/(|assets\/[\w.-]+|manifest\.webmanifest|icone\.svg|apple-touch-icon\.png)$/
+      /^\/mobile\/(|assets\/[\w.-]+|manifest\.webmanifest|icone\.svg|icone-192\.png|apple-touch-icon\.png)$/
     );
   }
 });
@@ -122,4 +122,29 @@ test("icône de l'iPhone : PNG 180 × 180 opaque, liée depuis la page (lot 6, O
     };
   });
   expect(entete).toEqual({ statut: 200, type: "image/png", signature: "PNG", largeur: 180, hauteur: 180, typeCouleur: 2 });
+});
+
+test("icône du manifeste : PNG 192 × 192 servi, même fichier que l'onglet (logo Briky)", async ({ page }) => {
+  await page.goto(ACCUEIL);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/mobile/icone-192.png");
+  const resultat = await page.evaluate(async () => {
+    const manifeste = await (await fetch("/mobile/manifest.webmanifest")).json();
+    const icones = manifeste.icons as { src: string; sizes: string; type: string }[];
+    const reponse = await fetch(new URL(icones[0]?.src ?? "", location.origin + "/mobile/").pathname);
+    const octets = new DataView(await reponse.arrayBuffer());
+    return {
+      icones: icones.map(({ src, sizes, type }) => ({ src, sizes, type })),
+      statut: reponse.status,
+      type: reponse.headers.get("content-type"),
+      largeur: octets.getUint32(16),
+      hauteur: octets.getUint32(20)
+    };
+  });
+  expect(resultat).toEqual({
+    icones: [{ src: "icone-192.png", sizes: "192x192", type: "image/png" }],
+    statut: 200,
+    type: "image/png",
+    largeur: 192,
+    hauteur: 192
+  });
 });

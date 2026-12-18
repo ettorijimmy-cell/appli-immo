@@ -375,10 +375,10 @@ les trois parcours ci-dessus).
 
     **Garde et filtre de journal conservés** (décision 43). En 4.3.0, la
     bibliothèque tient seule (même résultat sans la garde) ; la garde ne fait
-    plus que doubler ses refus. Son retrait possible serait un **chantier
-    séparé** : rejouer les 10 tests de coupure et l'essai de charge sans elle
-    après au moins un déploiement en 4.3.0. Le filtre (`journal-arret.ts`)
-    reste un filet général pour toute exception non rattrapée.
+    plus que doubler ses refus. Le filtre (`journal-arret.ts`) reste un
+    filet général pour toute exception non rattrapée. **Retrait de la
+    garde : clos le 2026-12-18 (décision de Jimmy), la garde est
+    gardée** ; pas de chantier de retrait.
 
     À vérifier au déploiement 2 : la production lit maintenant `PGSSLMODE`
     (si la variable existe, elle compte) ; l'URL de production garde
@@ -533,12 +533,12 @@ les trois parcours ci-dessus).
     Tests : unitaires sur une vraie photo JPEG dont l'EXIF (date, GPS) est
     écrit par libvips, EXIF gros-boutiste, XMP, EXIF illisible ;
     intégration (envoi puis relecture du fichier stocké).
-    Reste à vérifier : **ce qu'envoie un iPhone**. Les photos d'état des
-    lieux de la base de dev sont toutes en JPEG (7) ou PNG (2) ; aucun
-    iPhone n'a été essayé. Un HEIC serait stocké tel quel, position
-    comprise. Essai à faire par le tunnel avec un iPhone, ou à défaut une
-    photo réelle d'Android avec position, pour confirmer sur un vrai
-    appareil.
+    **Clos le 2026-12-18 (décisions de Jimmy)** :
+    - **date de prise de vue des photos iPhone** : effacée par Safari
+      avant l'envoi ; rien à faire ;
+    - **position GPS des PNG, des HEIC et de la seconde image d'un JPEG** :
+      non traitée, et rien à faire. Les téléphones envoient du JPEG, déjà
+      nettoyé.
   - **C3, police Aptos absente de Gotenberg : classé sans correction**
     (décision 24). Sans objet en production : le modèle du bail est en
     Aptos (police du thème), mais le bail est livré en `.docx`, jamais
@@ -1284,7 +1284,9 @@ les trois parcours ci-dessus).
   au chantier RGPD (noté le 2026-11-01).** Seules les images insérées dans les
   documents sont nettoyées. Les fichiers d'origine, chiffrés dans le stockage,
   gardent leur EXIF. Piste : nettoyage à l'upload, à arbitrer avec la perte de
-  l'original.
+  l'original. **Clos le 2026-12-18 (décision 57 de Jimmy)** : réglé par le
+  défaut C2 (lot 3, décision 11), position GPS retirée de chaque photo JPEG
+  à l'envoi.
 
 - **Adresses e-mail conservées dans `etat_des_lieux_envoi` — à traiter au
   chantier RGPD (noté le 2026-11-01).** La preuve de remise garde
@@ -4455,9 +4457,22 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   dépendance ajoutée) ; balise `<link rel="apple-touch-icon">` dans
   `index.html`, fichier mis en cache par le service worker. Test :
   `service-worker.spec.ts` (lien, PNG 180 × 180 sans transparence). Reste
-  le dessin provisoire (maison sur fond indigo) : au logo définitif,
-  remplacer `icone.svg` puis relancer le script. À vérifier par Jimmy sur
-  l'iPhone après le déploiement (« Sur l'écran d'accueil »).
+  le dessin provisoire (maison sur fond indigo) : remplacé le 2026-12-18,
+  ci-dessous. À vérifier par Jimmy sur l'iPhone après le déploiement (« Sur
+  l'écran d'accueil »).
+  **Logo Briky (2026-12-18, décision 57 de Jimmy, aperçus validés)** : les icônes du mobile
+  reprennent le logo du desktop, `apps/desktop/build/icon.ico` (icône de
+  l'installeur et de la fenêtre ; plus grande image 256 × 256, PNG). Le même
+  script lit l'`.ico` et écrit `apple-touch-icon.png` (180 × 180, opaque,
+  fond blanc, logo sur 160 px pour éviter les coins arrondis) et
+  `icone-192.png` (192 × 192, fond transparent), désormais l'icône du
+  manifeste et de l'onglet. Le logo n'existe qu'en raster, donc les icônes
+  sont en PNG, pas en SVG. `icone.svg` (dessin provisoire) ne sert plus ;
+  il est gardé dans le dépôt. Nouveau logo : remplacer `icon.ico`, puis
+  relancer le script. Pas d'icône 512 (source de 256 px, pas de logo plus
+  grand pour l'instant). Couleur de la barre du téléphone (`theme_color`,
+  indigo `#4338ca`) inchangée ; une couleur du logo pourra être choisie
+  plus tard.
 - **Verrou Basic redemandé à chaque ouverture depuis l'icône** (Android et
   iPhone, essais du 2026-12-13) : laissé tel quel ; à revoir si c'est
   gênant sur le terrain.

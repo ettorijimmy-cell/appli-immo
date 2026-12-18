@@ -10,10 +10,11 @@
          est derrière le verrou Basic Auth du backend, un manifeste demandé
          sans identifiants recevrait un 401. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
-    <link rel="icon" href="/icone.svg" type="image/svg+xml" />
-    <!-- Écran d'accueil de l'iPhone : PNG 180 × 180 opaque (iOS ignore
-         l'icône SVG du manifeste). Généré depuis icone.svg par
-         scripts/generer-icone-iphone.mjs. -->
+    <!-- Icônes : logo de l'application desktop Briky
+         (apps/desktop/build/icon.ico), régénérées par
+         scripts/generer-icone-iphone.mjs. Écran d'accueil de l'iPhone :
+         PNG 180 × 180 opaque (iOS ignore les icônes du manifeste). -->
+    <link rel="icon" href="/icone-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#4338ca" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
