@@ -2728,10 +2728,17 @@ heure de Paris, ces dates donnent la veille :
   pendant la session : trop-perçu. Même cause : le solde affiché se
   périme si un versement est annulé ou ajouté ailleurs avant la
   confirmation.
-- **Faux positif du second avertissement** : un loyer payé en deux parts
-  égales (exemple : 400,00 € puis 400,00 € sur 800,00 €) est signalé
-  chaque mois. Piste à trancher : ne pas signaler un versement qui porte
-  déjà une `reference_rapprochement` différente du libellé de la ligne.
+- **Fait** (lot 4, défaut T4, décision 14 du 2026-12-14) : faux positif
+  du second avertissement pour un loyer payé en deux parts égales
+  (exemple : 400,00 € puis 400,00 € sur 800,00 €). Un versement dont la
+  `reference_rapprochement` est une AUTRE ligne du même relevé (même
+  libellé après suppression des espaces de début et de fin, même date,
+  même montant au centime, ligne différente) n'est plus signalé
+  (`vientDUneAutreLigneDuReleve`, `packages/core`). Même exception pour le
+  message « autre échéance du même bail » (T5). Un versement saisi à la
+  main (sans référence) reste signalé ; deux lignes identiques (même
+  libellé, date et montant) restent indiscernables (« déjà rapprochée »
+  sur les deux). Tests : core, intégration.
 - **Fait** (lot 4, défaut T5 de l'audit du 2026-12-14) : versement saisi
   sur une autre échéance du même bail (exemple : septembre saisi par
   erreur sur octobre). La ligne, proposée pour l'échéance restée impayée,

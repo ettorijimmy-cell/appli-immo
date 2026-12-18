@@ -57,6 +57,35 @@ export interface VersementActifCandidat {
   paiementId: string;
   dateVersement: string;
   montant: string;
+  /** reference_rapprochement (libellé de la ligne d'origine), null si saisi à la main. */
+  referenceRapprochement?: string | null;
+}
+
+/**
+ * Décision 14 du 2026-12-14 (défaut T4, loyer payé en deux parts égales) :
+ * le versement vient-il d'une AUTRE ligne de ce même relevé ? Même
+ * correspondance que datesRapprochementAnterieur (référence égale au
+ * libellé après suppression des espaces de début et de fin, même date, même
+ * montant au centime), sur une ligne différente de celle examinée. Un tel
+ * versement est expliqué par cette autre ligne : il n'est plus signalé.
+ */
+function vientDUneAutreLigneDuReleve(
+  versement: { dateVersement: string; montant: string; referenceRapprochement?: string | null },
+  ligne: LigneReleveCsvAvecId,
+  lignes: readonly LigneReleveCsvAvecId[]
+): boolean {
+  if (versement.referenceRapprochement === undefined || versement.referenceRapprochement === null) {
+    return false;
+  }
+  const reference = versement.referenceRapprochement.trim();
+  const centimes = montantEnCentimes(versement.montant);
+  return lignes.some(
+    (autre) =>
+      autre.id !== ligne.id &&
+      autre.libelle.trim() === reference &&
+      autre.date === versement.dateVersement &&
+      montantEnCentimes(autre.montant) === centimes
+  );
 }
 
 /**
@@ -68,7 +97,8 @@ export interface VersementActifCandidat {
  * couvre le versement saisi à la main (sans référence, souvent daté de
  * l'échéance plutôt que du virement), que datesRapprochementAnterieur ne
  * voit pas. Jamais un refus : simple signalement. Rend les clés
- * « ligneId|paiementId ».
+ * « ligneId|paiementId ». Un versement venu d'une autre ligne du même
+ * relevé n'est pas signalé (décision 14, vientDUneAutreLigneDuReleve).
  */
 export function candidatsAvecVersementSimilaire(
   lignes: readonly LigneReleveCsvAvecId[],
@@ -88,7 +118,8 @@ export function candidatsAvecVersementSimilaire(
         (versement) =>
           versement.paiementId === candidat.paiementId &&
           montantEnCentimes(versement.montant) === centimes &&
-          differenceEnJours(versement.dateVersement, ligne.date) <= TOLERANCE_JOURS_RAPPROCHEMENT
+          differenceEnJours(versement.dateVersement, ligne.date) <= TOLERANCE_JOURS_RAPPROCHEMENT &&
+          !vientDUneAutreLigneDuReleve(versement, ligne, lignes)
       );
       if (similaire) {
         resultat.add(`${ligne.id}|${candidat.paiementId}`);
@@ -106,6 +137,8 @@ export interface VersementActifDuBail {
   dateEcheance: string;
   dateVersement: string;
   montant: string;
+  /** reference_rapprochement, null si saisi à la main. */
+  referenceRapprochement?: string | null;
 }
 
 /**
@@ -115,7 +148,8 @@ export interface VersementActifDuBail {
  * chaque couple (ligne du relevé, échéance candidate), un versement ACTIF
  * d'une autre échéance du même bail a-t-il le même montant au centime, daté
  * à TOLERANCE_JOURS_RAPPROCHEMENT jours près de la ligne ? Même fenêtre et
- * même comparaison que candidatsAvecVersementSimilaire. Jamais un refus.
+ * même comparaison que candidatsAvecVersementSimilaire, même exception
+ * (versement venu d'une autre ligne du relevé, décision 14). Jamais un refus.
  * Rend, par clé « ligneId|paiementId », la date d'échéance de l'autre
  * échéance (la plus ancienne s'il y en a plusieurs).
  */
@@ -143,7 +177,8 @@ export function candidatsAvecVersementSurAutreEcheance(
           versement.bailId !== bailId ||
           versement.paiementId === candidat.paiementId ||
           montantEnCentimes(versement.montant) !== centimes ||
-          differenceEnJours(versement.dateVersement, ligne.date) > TOLERANCE_JOURS_RAPPROCHEMENT
+          differenceEnJours(versement.dateVersement, ligne.date) > TOLERANCE_JOURS_RAPPROCHEMENT ||
+          vientDUneAutreLigneDuReleve(versement, ligne, lignes)
         ) {
           continue;
         }

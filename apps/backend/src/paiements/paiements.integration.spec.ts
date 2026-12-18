@@ -574,6 +574,32 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
     ]);
   });
 
+  // Décision 14 du 2026-12-14 (défaut T4) : loyer de 800,00 € payé en deux
+  // virements de 400,00 € au libellé identique. Une fois le premier
+  // rapproché, le second n'est plus signalé (le versement est la première
+  // ligne du relevé) ; la première reste « déjà rapprochée ».
+  it("rapprocherCsv ne signale plus la seconde part d'un loyer payé en deux parts égales", async () => {
+    const contexte = { utilisateurId: userId, organisationId };
+    const paiement = await paiementsService.create({ bailId, type: "loyer", montant: "800.00", dateEcheance: "2026-09-01" });
+    const csv = "Date,Montant,Libelle\n2026-09-04,400.00,VIR DUPONT LOYER\n2026-09-06,400.00,VIR DUPONT LOYER\n";
+    await requestContextService.executerAvecContexte(contexte, () =>
+      versementsService.ajouter({
+        paiementId: paiement.id,
+        montant: "400.00",
+        mode: "virement",
+        dateVersement: "2026-09-04",
+        referenceRapprochement: "VIR DUPONT LOYER"
+      })
+    );
+
+    const resultat = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+    expect(resultat.lignes.map((l) => l.dejaRapprocheeLe)).toEqual([dateDuJourParis(), null]);
+    const candidatSecondePart = resultat.propositions
+      .find((p) => p.ligneCsvId === "ligne-1")
+      ?.candidats.find((c) => c.paiementId === paiement.id);
+    expect(candidatSecondePart).toMatchObject({ versementSimilaireExistant: false, versementAutreEcheance: null });
+  });
+
   // Défaut T5 de l'audit du 2026-12-14 : septembre saisi par erreur sur
   // octobre. La ligne bancaire de septembre est proposée pour l'échéance de
   // septembre restée impayée, et signale le versement d'octobre (même

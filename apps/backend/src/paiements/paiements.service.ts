@@ -412,7 +412,10 @@ export class PaiementsService {
       versementsDesCandidats.map((versement) => ({
         paiementId: versement.paiementId,
         dateVersement: versement.dateVersement,
-        montant: versement.montant
+        montant: versement.montant,
+        // Décision 14 (défaut T4) : un versement venu d'une autre ligne du
+        // relevé n'est pas signalé. Lue ici, jamais renvoyée.
+        referenceRapprochement: versement.referenceRapprochement
       }))
     );
 
@@ -425,7 +428,8 @@ export class PaiementsService {
             bailId: paiements.bailId,
             dateEcheance: paiements.dateEcheance,
             dateVersement: versements.dateVersement,
-            montant: versements.montant
+            montant: versements.montant,
+            referenceRapprochement: versements.referenceRapprochement
           })
           .from(versements)
           .innerJoin(paiements, eq(paiements.id, versements.paiementId))

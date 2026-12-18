@@ -177,3 +177,56 @@ describe("candidatsAvecVersementSurAutreEcheance", () => {
     );
   });
 });
+
+// Décision 14 du 2026-12-14 (défaut T4) : loyer payé en deux parts égales.
+// Un versement dont la référence de rapprochement est une AUTRE ligne du
+// même relevé (même libellé, même date, même montant) n'est plus signalé.
+describe("versement venu d'une autre ligne du relevé (décision 14)", () => {
+  const proposition = (ligneCsvId: string, ...paiementIds: string[]) => ({
+    ligneCsvId,
+    candidats: paiementIds.map((paiementId) => ({ paiementId, criteresCorrespondants: ["montant" as const, "date" as const] }))
+  });
+  // Deux virements de 400,00 € pour une échéance de 800,00 € ; le premier
+  // (ligne-0) est déjà rapproché.
+  const lignes = [ligne("ligne-0", "2026-09-04", "400,00", "VIR DUPONT"), ligne("ligne-1", "2026-09-06", "400,00", "VIR DUPONT")];
+  const premierePart = { paiementId: "p1", dateVersement: "2026-09-04", montant: "400.00", referenceRapprochement: " VIR DUPONT " };
+
+  it("seconde part : plus signalée (le versement est la première ligne du relevé)", () => {
+    expect(candidatsAvecVersementSimilaire(lignes, [proposition("ligne-1", "p1")], [premierePart]).size).toBe(0);
+  });
+
+  it("la première ligne elle-même reste signalée (c'est son propre rapprochement, « déjà rapprochée »)", () => {
+    expect([...candidatsAvecVersementSimilaire(lignes, [proposition("ligne-0", "p1")], [premierePart])]).toEqual(["ligne-0|p1"]);
+  });
+
+  it("versement saisi à la main (sans référence) : toujours signalé", () => {
+    const aLaMain = { ...premierePart, referenceRapprochement: null };
+    expect([...candidatsAvecVersementSimilaire(lignes, [proposition("ligne-1", "p1")], [aLaMain])]).toEqual(["ligne-1|p1"]);
+  });
+
+  it("référence d'une ligne absente de ce relevé, ou autre date, ou autre montant : toujours signalé", () => {
+    const signale = (versement: typeof premierePart) =>
+      candidatsAvecVersementSimilaire(lignes, [proposition("ligne-1", "p1")], [versement]).size;
+    expect(signale({ ...premierePart, referenceRapprochement: "VIR AUTRE RELEVE" })).toBe(1);
+    expect(signale({ ...premierePart, dateVersement: "2026-09-05" })).toBe(1);
+    // 400,00 € reçu, mais la ligne du relevé fait 400,01 € : pas la même.
+    expect(
+      candidatsAvecVersementSimilaire(
+        [ligne("ligne-0", "2026-09-04", "400,01", "VIR DUPONT"), lignes[1]!],
+        [proposition("ligne-1", "p1")],
+        [premierePart]
+      ).size
+    ).toBe(1);
+  });
+
+  it("même exception pour le versement d'une autre échéance du même bail (défaut T5)", () => {
+    const bailParPaiement = new Map([["p-sept", "bail-1"]]);
+    const surOctobre = { ...premierePart, paiementId: "p-oct", bailId: "bail-1", dateEcheance: "2026-10-01" };
+    expect(candidatsAvecVersementSurAutreEcheance(lignes, [proposition("ligne-1", "p-sept")], bailParPaiement, [surOctobre]).size).toBe(0);
+    expect(
+      candidatsAvecVersementSurAutreEcheance(lignes, [proposition("ligne-1", "p-sept")], bailParPaiement, [
+        { ...surOctobre, referenceRapprochement: null }
+      ]).size
+    ).toBe(1);
+  });
+});
