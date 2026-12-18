@@ -2732,9 +2732,16 @@ heure de Paris, ces dates donnent la veille :
   égales (exemple : 400,00 € puis 400,00 € sur 800,00 €) est signalé
   chaque mois. Piste à trancher : ne pas signaler un versement qui porte
   déjà une `reference_rapprochement` différente du libellé de la ligne.
-- **Versement saisi sur une autre échéance du même bail** (exemple :
-  septembre saisi par erreur sur octobre) : la ligne est proposée pour
-  l'échéance restée impayée, sans message.
+- **Fait** (lot 4, défaut T5 de l'audit du 2026-12-14) : versement saisi
+  sur une autre échéance du même bail (exemple : septembre saisi par
+  erreur sur octobre). La ligne, proposée pour l'échéance restée impayée,
+  signale le versement actif d'une autre échéance active du même bail,
+  même montant au centime, daté à 5 jours près de la ligne
+  (`candidatsAvecVersementSurAutreEcheance`, `packages/core`) ; le
+  candidat rend `versementAutreEcheance` (date de cette échéance, la plus
+  ancienne s'il y en a plusieurs). Jamais un refus ; masqué quand la ligne
+  est « déjà rapprochée ». Tests : core, intégration, e2e
+  (`import-csv.spec.ts`).
 - **Autres faux négatifs admis** : libellé modifié par la banque, date de
   valeur au lieu de la date d'opération, versement archivé puis recréé à
   la main, versement saisi à sa date de saisie (plus de 5 jours après le

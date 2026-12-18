@@ -319,6 +319,15 @@ export function ImportCsvFusionneView(): React.JSX.Element {
                                 échéance : vérifiez qu'il ne s'agit pas du même virement avant de confirmer.
                               </span>
                             )}
+                            {/* Défaut T5 (audit du 2026-12-14) : jamais un refus ; masqué,
+                                comme le précédent, quand la ligne est « déjà rapprochée ». */}
+                            {candidat.versementAutreEcheance && !ligne.dejaRapprocheeLe && (
+                              <span className="mt-1 block text-amber-700">
+                                Un versement actif du même montant, daté à quelques jours près, est déjà enregistré sur
+                                l'échéance du {formaterDateCourteFr(candidat.versementAutreEcheance)} de ce bail : vérifiez
+                                qu'il n'a pas été saisi sur la mauvaise échéance avant de confirmer.
+                              </span>
+                            )}
                           </span>
                           <button
                             type="button"

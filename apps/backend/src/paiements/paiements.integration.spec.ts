@@ -445,7 +445,12 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
 
     expect(resultat.propositions).toHaveLength(1);
     expect(resultat.propositions[0]?.candidats).toEqual([
-      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"], versementSimilaireExistant: false }
+      {
+        paiementId: paiement.id,
+        criteresCorrespondants: ["montant", "date", "reference"],
+        versementSimilaireExistant: false,
+        versementAutreEcheance: null
+      }
     ]);
 
     // Aucune écriture : le paiement reste impaye tant que la confirmation
@@ -486,7 +491,12 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
     // montant, à un jour près → second message de 4.3 (décision du
     // 2026-12-04, 09 h 15 : fenêtre du rapprochement, 5 jours).
     expect(resultat.propositions[0]?.candidats).toEqual([
-      { paiementId: paiement.id, criteresCorrespondants: ["montant", "date", "reference"], versementSimilaireExistant: true }
+      {
+        paiementId: paiement.id,
+        criteresCorrespondants: ["montant", "date", "reference"],
+        versementSimilaireExistant: true,
+        versementAutreEcheance: null
+      }
     ]);
   });
 
@@ -562,6 +572,39 @@ describe("Paiements — versements, calcul de statut, rapprochement CSV (intégr
     expect(apresAnnulation.propositions).toEqual([
       { ligneCsvId: "ligne-0", candidats: [expect.objectContaining({ paiementId: paiement.id, versementSimilaireExistant: false })] }
     ]);
+  });
+
+  // Défaut T5 de l'audit du 2026-12-14 : septembre saisi par erreur sur
+  // octobre. La ligne bancaire de septembre est proposée pour l'échéance de
+  // septembre restée impayée, et signale le versement d'octobre (même
+  // montant, à 5 jours près), sans refus.
+  it("rapprocherCsv signale un versement du même montant saisi sur une AUTRE échéance du même bail", async () => {
+    const contexte = { utilisateurId: userId, organisationId };
+    const septembre = await paiementsService.create({ bailId, type: "loyer", montant: "800.00", dateEcheance: "2026-09-01" });
+    const octobre = await paiementsService.create({ bailId, type: "loyer", montant: "800.00", dateEcheance: "2026-10-01" });
+    const versementOctobre = await requestContextService.executerAvecContexte(contexte, () =>
+      versementsService.ajouter({ paiementId: octobre.id, montant: "800.00", mode: "virement", dateVersement: "2026-09-02" })
+    );
+    const csv = "Date,Montant,Libelle\n2026-09-04,800.00,VIR LOYER SEPTEMBRE\n";
+
+    const resultat = await requestContextService.executerAvecContexte(contexte, () => paiementsService.rapprocherCsv({ contenuCsv: csv }));
+    expect(resultat.propositions).toEqual([
+      {
+        ligneCsvId: "ligne-0",
+        candidats: [
+          expect.objectContaining({ paiementId: septembre.id, versementSimilaireExistant: false, versementAutreEcheance: "2026-10-01" })
+        ]
+      }
+    ]);
+
+    // Versement d'octobre annulé : plus de signalement.
+    await requestContextService.executerAvecContexte(contexte, () => versementsService.annuler(versementOctobre.id));
+    const apresAnnulation = await requestContextService.executerAvecContexte(contexte, () =>
+      paiementsService.rapprocherCsv({ contenuCsv: csv })
+    );
+    const candidatsApres = apresAnnulation.propositions.flatMap((p) => p.candidats);
+    expect(candidatsApres.map((c) => c.paiementId)).toContain(septembre.id);
+    expect(candidatsApres.every((c) => c.versementAutreEcheance === null)).toBe(true);
   });
 
   it("rapprocherCsv présente TOUS les candidats en cas d'ambiguïté entre deux baux", async () => {

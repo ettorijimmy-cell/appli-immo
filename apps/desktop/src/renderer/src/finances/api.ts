@@ -132,6 +132,9 @@ export interface CandidatRapprochement {
   // jours près de la ligne, existe déjà sur cette échéance (saisi à la main
   // compris).
   versementSimilaireExistant: boolean;
+  // Défaut T5 (audit du 2026-12-14) : date d'échéance d'une AUTRE échéance
+  // du même bail qui porte déjà un tel versement ; null sinon.
+  versementAutreEcheance: string | null;
 }
 
 export interface PropositionRapprochement {

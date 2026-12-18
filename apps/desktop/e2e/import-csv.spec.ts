@@ -408,3 +408,51 @@ test("import CSV : ligne déjà rapprochée reproposée pour le solde : seul « 
   await expect(carte).toContainText(`Ligne déjà rapprochée le ${dateFr(aujourdhui)}`);
   await expect(carte).not.toContainText("daté à quelques jours près");
 });
+
+// Défaut T5 de l'audit du 2026-12-14 : le loyer d'un mois saisi par erreur
+// sur l'échéance du mois suivant. La ligne bancaire est proposée pour
+// l'échéance restée impayée, avec le signalement du versement de l'autre
+// échéance (même montant, à 5 jours près) ; la confirmation reste possible.
+// Montants propres à ce test (689,23 = 659,23 + 30,00).
+test("import CSV : versement du même montant saisi sur une autre échéance du même bail signalé sur le candidat, sans refus", async ({
+  page,
+  api,
+  suffixe
+}, testInfo) => {
+  const aujourdhui = dateRelative(0);
+  const logement = await creerLogement(api, suffixe);
+  const dateDebut = jourDuMois(-3, 1);
+  const { bail, echeanceEntree } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "659.23",
+    provisionsCharges: "30.00",
+    dateDebut
+  });
+  // Échéance d'entrée (mois plein, même montant) payée : elle n'est pas
+  // candidate, et son versement, ancien, est hors de la fenêtre.
+  await creerVersement(api, echeanceEntree.id, echeanceEntree.montant, dateDebut);
+  const echeanceDue = await creerEcheanceLoyer(api, bail.id, "689.23", plusJours(aujourdhui, -5));
+  const echeanceSuivante = await creerEcheanceLoyer(api, bail.id, "689.23", plusJours(aujourdhui, 25));
+  // Le virement de ce mois, saisi par erreur sur l'échéance suivante.
+  await creerVersement(api, echeanceSuivante.id, "689.23", plusJours(aujourdhui, -4));
+  const dateVirement = plusJours(aujourdhui, -3);
+  const libelle = `VIR MAUVAIS MOIS ${suffixe}`;
+  const fichier = testInfo.outputPath("releve-autre-echeance.csv");
+  writeFileSync(fichier, ["Date;Libellé;Montant", `${dateFr(dateVirement)};${libelle};689,23`].join("\n"), "utf8");
+
+  await ouvrirRevenus(page);
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles(fichier);
+  await page.getByRole("button", { name: "Analyser le relevé" }).click();
+  const carte = carteLigne(sectionRevenus(page), dateVirement, "689,23", libelle);
+  const candidat = carte.getByRole("listitem").filter({ hasText: `n°${logement.numeroAppartement}` });
+  await expect(candidat).toHaveCount(1);
+  await expect(candidat).toContainText(
+    `Un versement actif du même montant, daté à quelques jours près, est déjà enregistré sur l'échéance du ${dateFr(echeanceSuivante.dateEcheance)} de ce bail : vérifiez qu'il n'a pas été saisi sur la mauvaise échéance avant de confirmer.`
+  );
+  await expect(candidat).not.toContainText(MESSAGE_VERSEMENT_SIMILAIRE);
+
+  // Aucun refus.
+  await candidat.getByRole("button", { name: "Confirmer ce rapprochement" }).click();
+  await expect(carte).toContainText("Rapproché");
+  expect(await lire<PaiementApi>(api, `/paiements/${echeanceDue.id}`)).toMatchObject({ statut: "paye" });
+});

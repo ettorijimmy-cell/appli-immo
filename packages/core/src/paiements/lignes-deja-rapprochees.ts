@@ -97,3 +97,63 @@ export function candidatsAvecVersementSimilaire(
   }
   return resultat;
 }
+
+/** Versement actif d'une échéance active d'un bail candidat au rapprochement. */
+export interface VersementActifDuBail {
+  paiementId: string;
+  bailId: string;
+  /** Date d'échéance du paiement qui porte le versement. */
+  dateEcheance: string;
+  dateVersement: string;
+  montant: string;
+}
+
+/**
+ * Défaut T5 de l'audit du 2026-12-14 : versement saisi sur une AUTRE
+ * échéance du même bail (exemple : septembre saisi par erreur sur octobre ;
+ * la ligne du relevé est alors proposée pour septembre, resté impayé). Pour
+ * chaque couple (ligne du relevé, échéance candidate), un versement ACTIF
+ * d'une autre échéance du même bail a-t-il le même montant au centime, daté
+ * à TOLERANCE_JOURS_RAPPROCHEMENT jours près de la ligne ? Même fenêtre et
+ * même comparaison que candidatsAvecVersementSimilaire. Jamais un refus.
+ * Rend, par clé « ligneId|paiementId », la date d'échéance de l'autre
+ * échéance (la plus ancienne s'il y en a plusieurs).
+ */
+export function candidatsAvecVersementSurAutreEcheance(
+  lignes: readonly LigneReleveCsvAvecId[],
+  propositions: readonly PropositionRapprochement[],
+  bailParPaiement: ReadonlyMap<string, string>,
+  versements: readonly VersementActifDuBail[]
+): Map<string, string> {
+  const resultat = new Map<string, string>();
+  const ligneParId = new Map(lignes.map((ligne) => [ligne.id, ligne]));
+  for (const proposition of propositions) {
+    const ligne = ligneParId.get(proposition.ligneCsvId);
+    if (!ligne) {
+      throw new Error(`Proposition de rapprochement sans ligne de relevé correspondante (${proposition.ligneCsvId}).`);
+    }
+    const centimes = montantEnCentimes(ligne.montant);
+    for (const candidat of proposition.candidats) {
+      const bailId = bailParPaiement.get(candidat.paiementId);
+      if (bailId === undefined) {
+        throw new Error(`Échéance candidate sans bail connu (${candidat.paiementId}).`);
+      }
+      for (const versement of versements) {
+        if (
+          versement.bailId !== bailId ||
+          versement.paiementId === candidat.paiementId ||
+          montantEnCentimes(versement.montant) !== centimes ||
+          differenceEnJours(versement.dateVersement, ligne.date) > TOLERANCE_JOURS_RAPPROCHEMENT
+        ) {
+          continue;
+        }
+        const cle = `${ligne.id}|${candidat.paiementId}`;
+        const precedente = resultat.get(cle);
+        if (precedente === undefined || versement.dateEcheance < precedente) {
+          resultat.set(cle, versement.dateEcheance);
+        }
+      }
+    }
+  }
+  return resultat;
+}

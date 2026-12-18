@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { candidatsAvecVersementSimilaire, datesRapprochementAnterieur } from "./lignes-deja-rapprochees";
+import {
+  candidatsAvecVersementSimilaire,
+  candidatsAvecVersementSurAutreEcheance,
+  datesRapprochementAnterieur
+} from "./lignes-deja-rapprochees";
 import { TOLERANCE_JOURS_RAPPROCHEMENT } from "./proposer-rapprochements";
 
 // Avertissement 4.3 (décision de Jimmy du 2026-12-03, 16 h 42) : au
@@ -107,5 +111,69 @@ describe("candidatsAvecVersementSimilaire", () => {
   it("aucune proposition ou aucun versement : rien", () => {
     expect(candidatsAvecVersementSimilaire(lignes, [], [actif("p1", "2026-09-04", "400.00")]).size).toBe(0);
     expect(candidatsAvecVersementSimilaire(lignes, propositions, []).size).toBe(0);
+  });
+});
+
+// Défaut T5 de l'audit du 2026-12-14 : versement saisi sur une autre échéance
+// du même bail (septembre saisi par erreur sur octobre).
+describe("candidatsAvecVersementSurAutreEcheance", () => {
+  const proposition = (ligneCsvId: string, ...paiementIds: string[]) => ({
+    ligneCsvId,
+    candidats: paiementIds.map((paiementId) => ({ paiementId, criteresCorrespondants: ["montant" as const, "date" as const] }))
+  });
+  const du = (paiementId: string, bailId: string, dateEcheance: string, dateVersement: string, montant: string) => ({
+    paiementId,
+    bailId,
+    dateEcheance,
+    dateVersement,
+    montant
+  });
+  // Septembre (p-sept) impayé, candidat ; octobre (p-oct) porte le versement.
+  const lignes = [ligne("ligne-0", "2026-09-04", "800,00", "VIR LOYER")];
+  const propositions = [proposition("ligne-0", "p-sept")];
+  const bailParPaiement = new Map([
+    ["p-sept", "bail-1"],
+    ["p-autre-bail", "bail-2"]
+  ]);
+
+  it("même montant, à 5 jours près, sur une autre échéance du même bail : signalé avec la date de cette échéance", () => {
+    const resultat = candidatsAvecVersementSurAutreEcheance(lignes, propositions, bailParPaiement, [
+      du("p-oct", "bail-1", "2026-10-01", "2026-09-02", "800.00")
+    ]);
+    expect([...resultat]).toEqual([["ligne-0|p-sept", "2026-10-01"]]);
+  });
+
+  it("bornes de la fenêtre : 5 jours → signalé, 6 jours → rien", () => {
+    const signale = (dateVersement: string) =>
+      candidatsAvecVersementSurAutreEcheance(lignes, propositions, bailParPaiement, [
+        du("p-oct", "bail-1", "2026-10-01", dateVersement, "800.00")
+      ]).size;
+    expect(signale("2026-08-30")).toBe(1);
+    expect(signale("2026-09-09")).toBe(1);
+    expect(signale("2026-08-29")).toBe(0);
+    expect(signale("2026-09-10")).toBe(0);
+  });
+
+  it("versement sur l'échéance candidate elle-même (second message existant), sur un autre bail, ou d'un autre montant : rien", () => {
+    const resultat = candidatsAvecVersementSurAutreEcheance(lignes, propositions, bailParPaiement, [
+      du("p-sept", "bail-1", "2026-09-01", "2026-09-04", "800.00"),
+      du("p-x", "bail-2", "2026-10-01", "2026-09-04", "800.00"),
+      du("p-oct", "bail-1", "2026-10-01", "2026-09-04", "800.01")
+    ]);
+    expect(resultat.size).toBe(0);
+  });
+
+  it("plusieurs autres échéances : la plus ancienne", () => {
+    const resultat = candidatsAvecVersementSurAutreEcheance(lignes, propositions, bailParPaiement, [
+      du("p-nov", "bail-1", "2026-11-01", "2026-09-04", "800.00"),
+      du("p-oct", "bail-1", "2026-10-01", "2026-09-04", "800.00")
+    ]);
+    expect(resultat.get("ligne-0|p-sept")).toBe("2026-10-01");
+  });
+
+  it("candidat dont le bail est inconnu : erreur explicite", () => {
+    expect(() => candidatsAvecVersementSurAutreEcheance(lignes, [proposition("ligne-0", "p-inconnu")], bailParPaiement, [])).toThrow(
+      "Échéance candidate sans bail connu (p-inconnu)."
+    );
   });
 });

@@ -3,6 +3,7 @@ import {
   calculerMontantRecuTotal,
   calculerStatutPaiement,
   candidatsAvecVersementSimilaire,
+  candidatsAvecVersementSurAutreEcheance,
   centimesVersMontant,
   datesRapprochementAnterieur,
   detaillerLoyerCharges,
@@ -415,13 +416,37 @@ export class PaiementsService {
       }))
     );
 
+    // Défaut T5 de l'audit du 2026-12-14 : même contrôle sur les AUTRES
+    // échéances actives du même bail (versement saisi sur le mauvais mois).
+    const versementsDesBaux = bailIds.length
+      ? await this.db
+          .select({
+            paiementId: versements.paiementId,
+            bailId: paiements.bailId,
+            dateEcheance: paiements.dateEcheance,
+            dateVersement: versements.dateVersement,
+            montant: versements.montant
+          })
+          .from(versements)
+          .innerJoin(paiements, eq(paiements.id, versements.paiementId))
+          .where(and(inArray(paiements.bailId, bailIds), isNull(paiements.archivedAt), isNull(versements.archivedAt)))
+      : [];
+    const versementsAutresEcheances = candidatsAvecVersementSurAutreEcheance(
+      lignes,
+      propositions,
+      new Map(paiementsCandidats.map((paiement) => [paiement.id, paiement.bailId])),
+      versementsDesBaux
+    );
+
     return {
       lignes: lignes.map((ligne) => ({ ...ligne, dejaRapprocheeLe: dejaRapprochees.get(ligne.id) ?? null })),
       propositions: propositions.map((proposition) => ({
         ...proposition,
         candidats: proposition.candidats.map((candidat) => ({
           ...candidat,
-          versementSimilaireExistant: versementsSimilaires.has(`${proposition.ligneCsvId}|${candidat.paiementId}`)
+          versementSimilaireExistant: versementsSimilaires.has(`${proposition.ligneCsvId}|${candidat.paiementId}`),
+          // Date d'échéance de l'autre échéance qui porte le versement, ou null.
+          versementAutreEcheance: versementsAutresEcheances.get(`${proposition.ligneCsvId}|${candidat.paiementId}`) ?? null
         }))
       })),
       paiements: paiementsCandidats.map((paiement) => this.versDto(paiement))
