@@ -84,7 +84,7 @@ test("le cache ne contient que l'appli, jamais une réponse de l'API", async ({ 
   expect(adresses.some((a) => /^\/mobile\/assets\/index-[\w-]+\.js$/.test(a))).toBe(true);
   for (const adresse of adresses) {
     expect(adresse, "seulement des fichiers de l'appli").toMatch(
-      /^\/mobile\/(|assets\/[\w.-]+|manifest\.webmanifest|icone\.svg)$/
+      /^\/mobile\/(|assets\/[\w.-]+|manifest\.webmanifest|icone\.svg|apple-touch-icon\.png)$/
     );
   }
 });
@@ -102,4 +102,24 @@ test("manifeste lié depuis la page, avec les identifiants (verrou Basic Auth)",
   await expect(lien).toHaveAttribute("crossorigin", "use-credentials");
   const manifeste = await page.evaluate(async () => (await fetch("/mobile/manifest.webmanifest")).json());
   expect(manifeste).toMatchObject({ start_url: "./", scope: "./", display: "standalone" });
+});
+
+test("icône de l'iPhone : PNG 180 × 180 opaque, liée depuis la page (lot 6, O1)", async ({ page }) => {
+  await page.goto(ACCUEIL);
+  const lien = page.locator('link[rel="apple-touch-icon"]');
+  await expect(lien).toHaveAttribute("href", "/mobile/apple-touch-icon.png");
+  const entete = await page.evaluate(async () => {
+    const reponse = await fetch("/mobile/apple-touch-icon.png");
+    const octets = new DataView(await reponse.arrayBuffer());
+    return {
+      statut: reponse.status,
+      type: reponse.headers.get("content-type"),
+      signature: [1, 2, 3].map((i) => String.fromCharCode(octets.getUint8(i))).join(""),
+      largeur: octets.getUint32(16),
+      hauteur: octets.getUint32(20),
+      // Type de couleur PNG (octet 25) : 2 = RVB sans transparence.
+      typeCouleur: octets.getUint8(25)
+    };
+  });
+  expect(entete).toEqual({ statut: 200, type: "image/png", signature: "PNG", largeur: 180, hauteur: 180, typeCouleur: 2 });
 });

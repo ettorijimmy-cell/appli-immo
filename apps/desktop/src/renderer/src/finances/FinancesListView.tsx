@@ -1,5 +1,5 @@
 import { avertissementLoyerPartiel, calculerMontantRecuTotal, formaterDateCourteFr } from "core";
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArchiveToggle } from "../components/ArchiveFilter";
 import { ConfirmationActionModal } from "../components/ConfirmationActionModal";
 import { aujourdHuiParis } from "../lib/date-paris";
@@ -62,7 +62,15 @@ export function FinancesListView({
   // Un paiement peut désormais recevoir plusieurs versements (docs/data-
   // dictionary.md, section "versements & remboursements") : le montant
   // "reçu" affiché ici est une somme, jamais un champ unique.
+  //
+  // Numéro de chargement (lot 6, défaut O2) : seul le dernier chargement
+  // lancé met l'écran à jour. Un chargement plus ancien qui finit après lui
+  // (celui de l'ouverture, rejoué par StrictMode, terminé après celui de la
+  // création d'une échéance) est ignoré : il remettait l'ancienne liste.
+  const dernierChargement = useRef(0);
   const refresh = useCallback(async () => {
+    const numero = ++dernierChargement.current;
+    const estPerime = () => numero !== dernierChargement.current;
     setIsLoading(true);
     try {
       const [bruts, tousLesVersements] = await Promise.all([listPaiements(), listVersements()]);
@@ -85,12 +93,19 @@ export function FinancesListView({
           nbVersementsActifs: (versementsActifsParPaiement.get(paiement.id) ?? []).length
         }))
       );
+      if (estPerime()) {
+        return;
+      }
       setPaiements(enrichis);
       setError(null);
     } catch {
-      setError("Impossible de charger les paiements");
+      if (!estPerime()) {
+        setError("Impossible de charger les paiements");
+      }
     } finally {
-      setIsLoading(false);
+      if (!estPerime()) {
+        setIsLoading(false);
+      }
     }
   }, []);
 

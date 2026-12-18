@@ -13,16 +13,40 @@ build/
 **/.turbo/
 *.tsbuildinfo
 
+# Attention : dans .dockerignore, un motif sans « **/ » ne vise que la
+# RACINE du contexte (« .env » n'excluait pas apps/backend/.env, ni
+# « storage/ » apps/backend/storage/, 2,5 Go de documents chiffrés : tous
+# deux arrivaient dans l'étape pruner, et donc dans le cache de
+# construction local ; turbo prune les écartait ensuite, l'image finale
+# n'en a jamais contenu — vérifié le 2026-12-18, lot 6).
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
 
 *.sqlite
 *.sqlite-journal
+**/*.sqlite
+**/*.sqlite-journal
 
 backups/
 storage/
+# Jamais « **/storage/ » : il exclurait aussi le code apps/backend/src/storage/.
+apps/backend/storage/
 tmp/
+
+# Sorties de tests et builds d'essai, inutiles à l'image (lot 6, R6) :
+# build Electron des essais e2e, rapports Playwright, couverture.
+apps/desktop/build-e2e-electron/
+**/test-results/
+**/playwright-report/
+**/coverage/
+
+# Documentation et outillage du poste : jamais lus par la construction.
+docs/
+.claude/
+.github/
 
 .git/
 .vscode/

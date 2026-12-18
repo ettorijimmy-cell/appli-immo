@@ -2919,6 +2919,31 @@ heure de Paris, ces dates donnent la veille :
   2b. Le code passe bien le même instant (vérifié à la lecture).
 
 **Audit et sécurité**
+- **Fait** (lot 6, défauts O3 et R6 de l'audit du 2026-12-14) : **image
+  Docker du backend plus rapide à construire, contexte assaini**.
+  - `.dockerignore` : un motif sans `**/` ne vise que la racine. Avant,
+    `apps/backend/.env` et `apps/backend/storage/` (2,5 Go de documents
+    chiffrés du poste) entraient dans l'étape `pruner` (vérifié dans
+    l'image de cette étape), donc dans le cache de construction local ;
+    `turbo prune` les écartait ensuite : l'image finale n'en a jamais
+    contenu. Exclus désormais : `**/.env`, `**/.env.*`,
+    `apps/backend/storage/` (jamais `**/storage/`, qui viserait aussi le
+    code `apps/backend/src/storage/`), `apps/desktop/build-e2e-electron/`,
+    `**/test-results/`, `**/playwright-report/`, `**/coverage/`, `docs/`,
+    `.claude/`, `.github/`.
+  - `Dockerfile` : turbo 2.10.6 (version du lockfile) installé une fois
+    avant `COPY . .`, au lieu de `pnpm dlx turbo@^2.3.0` à chaque
+    construction (qui prenait la dernière 2.x, 2.11.17 le 2026-12-18).
+  - Mesure (construction sans cache, même poste) : 143 s avant (dont
+    66,6 s pour `COPY . .`), 84 s après (`COPY . .` < 1 s).
+  - Cache BuildKit du magasin pnpm essayé puis retiré : aucun paquet
+    réutilisé d'une construction à l'autre (« reused 0 »), gain non
+    prouvé.
+  - Contenu de l'image comparé fichier par fichier (sha256 des 17 305
+    fichiers de `/app`) : identique, sauf deux horodatages écrits par
+    pnpm à l'installation (`node_modules/.modules.yaml`, `prunedAt` ;
+    `.pnpm-workspace-state-v1.json`). 4 modèles Word, appli mobile et
+    `dist/` présents ; 545 Mo avant comme après.
 - **Historique** — `updated_by` à la création : 59 insertions sur 64 dans
   apps/backend ne l'écrivent pas (relevé heuristique du 2026-12-03, à
   relire ligne par ligne avant tout traitement). Priorité proposée :
@@ -2970,13 +2995,17 @@ heure de Paris, ces dates donnent la veille :
   qui sont à l'ancien ordre (option (b), non retenue).
 
 **Tests d'interface**
-- **`encaissement.spec.ts` sous surveillance** : un échec vu une fois le
-  2026-12-03 (`--grep`, deux tests en parallèle), où la nouvelle échéance
-  manquait dans Finances. Hypothèse non prouvée : course dans
-  `FinancesListView.refresh`. Noter chaque échec, en local et en CI. En
-  cas de récidive, corriger à part en ignorant les réponses périmées.
-  Instabilité rappelée par Jimmy le 2026-12-13 : à traiter dans un
-  commit dédié.
+- **Fait** (lot 6, défaut O2 de l'audit du 2026-12-14) :
+  **`encaissement.spec.ts` instable** (la nouvelle échéance manquait
+  parfois dans Finances). Cause prouvée : `FinancesListView.refresh`
+  n'ignorait pas une réponse périmée ; le chargement de l'ouverture
+  (rejoué par StrictMode en dev), fini après celui de la création,
+  remettait l'ancienne liste. Correction : numéro de chargement, seul le
+  dernier lancé met l'écran à jour (même méthode que `0b2968d` pour le
+  formulaire « Nouveau paiement »). Test : `finances-reponse-perimee.spec.ts`
+  retient la liste de l'ouverture (réponse lue au backend avant la
+  création, rendue après) ; il échoue sans la correction. Rejoué 20 fois
+  avec `encaissement.spec.ts` (40 sur 40).
 - **Parcours à compléter** :
   - parcours 8 : préavis incohérent à `date_fin` vide (rattrapage des
     mois sautés) et choix « date du bail » ;
@@ -4313,9 +4342,8 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   `sw.js`, `manifest.webmanifest` et `index.html` en `no-cache` (noms
   fixes), le reste en cache long. Manifeste lié avec
   `crossorigin="use-credentials"` (verrou Basic Auth). Icône provisoire
-  en SVG : **pas d'icône PNG pour l'écran d'accueil de l'iPhone**
-  (apple-touch-icon), à fournir (pas de fichier binaire possible depuis
-  l'outil d'édition). Tests navigateur sur l'appli construite (`vite
+  en SVG ; icône PNG de l'iPhone (apple-touch-icon) ajoutée le
+  2026-12-18 (lot 6, O1, voir plus bas). Tests navigateur sur l'appli construite (`vite
   preview`, `dist-e2e`) en Chromium et en WebKit, et tests du brouillon
   rejoués sous WebKit (projet `harnais-webkit`, CI : Chromium et WebKit
   installés, clé de cache propre au mobile). WebKit a révélé trois
@@ -4420,9 +4448,16 @@ téléphone seulement ; service worker et manifeste dans ce chantier.
   adresse à chaque lancement) : effacement des données par iOS après
   plusieurs jours sans ouvrir l'appli, et mise à jour de l'appli installée
   au prochain déploiement.
-- **Icône PNG 180×180 pour l'iPhone** (`apple-touch-icon`) : à fournir par
-  Jimmy (fichier binaire, impossible depuis l'outil d'édition) ; l'icône
-  reste aujourd'hui le SVG provisoire.
+- **Fait** (lot 6, défaut O1 de l'audit du 2026-12-14) : **icône PNG
+  180×180 pour l'iPhone** (`apple-touch-icon`), opaque (iOS arrondit
+  lui-même les coins), générée depuis `icone.svg` par
+  `node scripts/generer-icone-iphone.mjs` (Chromium de Playwright, aucune
+  dépendance ajoutée) ; balise `<link rel="apple-touch-icon">` dans
+  `index.html`, fichier mis en cache par le service worker. Test :
+  `service-worker.spec.ts` (lien, PNG 180 × 180 sans transparence). Reste
+  le dessin provisoire (maison sur fond indigo) : au logo définitif,
+  remplacer `icone.svg` puis relancer le script. À vérifier par Jimmy sur
+  l'iPhone après le déploiement (« Sur l'écran d'accueil »).
 - **Verrou Basic redemandé à chaque ouverture depuis l'icône** (Android et
   iPhone, essais du 2026-12-13) : laissé tel quel ; à revoir si c'est
   gênant sur le terrain.

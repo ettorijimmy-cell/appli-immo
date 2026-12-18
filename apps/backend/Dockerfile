@@ -39,8 +39,14 @@ RUN corepack enable
 FROM base AS pruner
 WORKDIR /app
 RUN corepack prepare pnpm@11.17.0 --activate
+# turbo installé une seule fois, AVANT la copie du code : couche gardée en
+# cache d'une construction à l'autre (lot 6, O3). Avant : `pnpm dlx
+# turbo@^2.3.0`, téléchargé à chaque construction puisque COPY . . change
+# à chaque commit. Même version que le lockfile (pnpm-lock.yaml) : à
+# monter en même temps que lui.
+RUN npm install --global turbo@2.10.6
 COPY . .
-RUN pnpm dlx turbo@^2.3.0 prune backend mobile-web --docker
+RUN turbo prune backend mobile-web --docker
 
 # --- Étape installer -------------------------------------------------------
 FROM base AS installer
