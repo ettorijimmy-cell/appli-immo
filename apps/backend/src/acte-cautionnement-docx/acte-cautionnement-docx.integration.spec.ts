@@ -342,14 +342,15 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
       // se termine par les signatures.
       expect(texte).not.toContain("article 8-1, VI");
       expect(texte).toContain("Fait à ………………………………………, le ……………………………………….");
-      // Signatures de la caution : « Nom : » puis la ligne « Signature
-      // précédée… », sans la ligne « Mention prévue à l'article 2297 ».
+      // Signatures de la caution : « Nom : » puis une simple ligne
+      // « Signature : », comme le bailleur et le locataire (point 6 du
+      // 2026-12-19 : « Lu et approuvé, bon pour caution solidaire » n'est
+      // pas exigé par l'art. 2297 du Code civil), sans la ligne « Mention
+      // prévue à l'article 2297 ».
       expect(texte).not.toContain("personnellement apposée et validée");
-      expect(texte.split("\n").slice(-3)).toEqual([
-        "LA CAUTION",
-        "Nom :",
-        "Signature précédée de la mention « Lu et approuvé, bon pour caution solidaire »."
-      ]);
+      expect(texte).not.toContain("Lu et approuvé");
+      expect(texte).not.toContain("bon pour caution");
+      expect(texte.split("\n").slice(-3)).toEqual(["LA CAUTION", "Nom :", "Signature :"]);
     });
 
     it("lieu de naissance du locataire renseigné : imprimé, plus aucune mention à compléter", async () => {

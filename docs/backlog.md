@@ -3249,6 +3249,14 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   (art. 23). Tests : texte des deux modèles
   (`textes-legaux-2026-12-19.spec.ts`), rendu vide et meublé
   (`bail-document-docx.integration.spec.ts`).
+- **Point 6, acte de cautionnement : fait.** « Signature précédée de la
+  mention « Lu et approuvé, bon pour caution solidaire ». » devient
+  « Signature : » (mention non exigée par l'art. 2297), comme le bailleur et
+  le locataire ; bloc de signature inchangé (après les articles 9 et 10).
+  Mention manuscrite de l'article 8 inchangée (comparaison mot à mot avec
+  l'art. 2297 : tmp/reponse.md du 2026-12-19). Tests : texte du modèle
+  (`modele-acte-textes-legaux.spec.ts`), rendu
+  (`acte-cautionnement-docx.integration.spec.ts`).
 
 ---
 
