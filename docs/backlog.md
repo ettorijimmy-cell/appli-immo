@@ -3233,6 +3233,25 @@ Questions à l'ADIL : docs/questions-adil-sortie-et-preavis.md, section E
 
 ---
 
+## Textes légaux, réponses aux questions ADIL (2026-12-19)
+
+Décisions de Jimmy du 2026-12-19 (tmp/decisions-reponses-ia.md), textes
+copiés depuis Légifrance (tmp/textes-legaux-art22-23.md : loi n° 89-462,
+art. 7-1, 8-1, 15, 17-1, 21, 22, 22-1, 23, 25-3, 25-6, 25-10 ; Code civil,
+art. 2297, 2302, 2303). Les modèles Word ne changent que par
+`scripts/modifier-modeles-word.mjs` (extrait exact, une seule occurrence,
+texte avant / après affiché), modèle réel et fixture ensemble.
+
+- **Point 25, bail meublé : fait.** « provisions ou forfait mensuelles »
+  devient « provisions mensuelles … Ces provisions font l’objet d’une
+  régularisation annuelle. » (art. 23 ; art. 25-10 1°). Phrase commune au
+  vide et au meublé (un seul modèle) ; Briky ne gère que des provisions
+  (art. 23). Tests : texte des deux modèles
+  (`textes-legaux-2026-12-19.spec.ts`), rendu vide et meublé
+  (`bail-document-docx.integration.spec.ts`).
+
+---
+
 ## Déploiement de l'étape 4
 
 Checklist de déploiement du chantier PDF étape 4/4b (génération et

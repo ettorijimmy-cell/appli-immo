@@ -600,6 +600,22 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(texteDuDocx(bufferMeuble)).toContain("inventaire du mobilier");
   });
 
+  // Point 25 (décision 2 du 2026-12-19) : provisions sur charges seulement,
+  // régularisation annuelle (art. 23, art. 25-10 1°) ; jamais « forfait ».
+  it("charges : provisions mensuelles avec régularisation annuelle, jamais « ou forfait » (vide et meublé)", async () => {
+    for (const typeBail of ["vide", "meuble"] as const) {
+      const { bail } = await creerDossierComplet({ typeBail, avecIrl: typeBail === "vide" });
+      const { buffer } = await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+        bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+      );
+      const texte = texteDuDocx(buffer);
+      expect(texte).toContain(
+        "Le paiement de ces charges donnera lieu au paiement de provisions mensuelles justifiées par les résultats constatés par l’année précédente ou par l’état prévisionnel des dépenses pour l’année en cours. Ces provisions font l’objet d’une régularisation annuelle."
+      );
+      expect(texte).not.toContain("forfait");
+    }
+  });
+
   // Option A (décision du 2026-11-07) : l'adresse du garant est imprimée si
   // elle est saisie, jamais exigée par le contrôle de complétude.
   it("génère normalement un bail dont le garant n'a pas d'adresse, sans signaler de champ manquant", async () => {
