@@ -7,7 +7,9 @@ import {
   erreurHttpAttendue,
   jourDuMois,
   lire,
+  modifier,
   ouvrirAppartement,
+  plusMois,
   type BailApi,
   type Logement
 } from "./donnees";
@@ -110,15 +112,24 @@ test("bail actif ancien au-delà du plafond : signalé sur la fiche, dépôt et 
 });
 
 // Point 39 (décision 2 du 2026-12-19) : plafond comparé au loyer hors
-// charges à la signature, avant toute révision ou correction.
-test("loyer baissé après la signature (1 000 → 800) : un dépôt de 1 000 € n'est plus signalé", async ({ page, api, suffixe }) => {
+// charges à la signature. Décision 13 : une correction (erreur de saisie)
+// faite avant toute indexation remplace le loyer à la signature ; après une
+// indexation, une correction ne le change plus.
+test("loyer indexé puis corrigé à la baisse (1 000 → 1 020 → 800) : un dépôt de 1 000 € n'est pas signalé", async ({ page, api, suffixe }) => {
   const logement = await creerLogement(api, suffixe);
+  const dateDebut = plusMois(jourDuMois(0, 1), -14);
   const { bail } = await creerBailActif(api, logement.appartement.id, {
     loyerMensuel: "1000.00",
     depotGarantie: "1000.00",
-    dateDebut: jourDuMois(-1, 1)
+    dateDebut
   });
-  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "800.00", motif: "Loyer baissé après la signature" });
+  await modifier<BailApi>(api, `/baux/${bail.id}`, { trimestreReferenceRevision: 2 });
+  await creer(api, `/baux/${bail.id}/revisions-hors-briky`, {
+    dateEffet: plusMois(dateDebut, 12),
+    nouveauLoyer: "1020.00",
+    motif: "Révision e2e"
+  });
+  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "800.00", motif: "Loyer corrigé après la révision" });
   expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ loyerMensuel: "800.00", loyerSignature: "1000.00", depotGarantie: "1000.00" });
 
   await ouvrirBailActuel(page, logement);
@@ -126,17 +137,17 @@ test("loyer baissé après la signature (1 000 → 800) : un dépôt de 1 000 �
   await expect(page.getByRole("alert").filter({ hasText: "Dépôt supérieur au plafond légal" })).toHaveCount(0);
 });
 
-test("loyer relevé après la signature (800 → 1 000) : un dépôt de 1 000 € reste signalé (plafond de 800 €)", async ({ page, api, suffixe }) => {
+test("erreur de saisie corrigée avant toute indexation (1 000 → 800) : un dépôt de 1 000 € est signalé (plafond de 800 €)", async ({ page, api, suffixe }) => {
   const logement = await creerLogement(api, suffixe);
   const { bail } = await creerBailActif(api, logement.appartement.id, {
-    loyerMensuel: "800.00",
-    depotGarantie: "800.00",
+    loyerMensuel: "1000.00",
+    depotGarantie: "1000.00",
     dateDebut: jourDuMois(-1, 1)
   });
-  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "1000.00", motif: "Loyer relevé après la signature" });
-  await forcerDepotBailEnBase(bail.id, "1000.00");
+  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "800.00", motif: "Loyer saisi à 1 000 au lieu de 800" });
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ loyerMensuel: "800.00", loyerSignature: "800.00" });
 
   await ouvrirBailActuel(page, logement);
-  await expect(valeurAffichee(page, "Loyer")).toContainText("1000");
+  await expect(valeurAffichee(page, "Loyer")).toContainText("800");
   await expect(page.getByRole("alert").filter({ hasText: "Dépôt supérieur au plafond légal" })).toContainText(REFUS_VIDE);
 });

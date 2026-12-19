@@ -15,7 +15,8 @@ import { calculerLibelleDepotGarantie } from "./calculer-libelle-depot-garantie"
 //
 // La base est le loyer passé en argument : le loyer hors charges À LA
 // SIGNATURE (point 39, décision 2 de Jimmy du 2026-12-19 : « loyer initial,
-// avant toute révision ou correction »), voir loyerALaSignature ci-dessous.
+// avant toute révision ou correction » ; décision 13 : une correction faite
+// avant toute indexation le remplace), voir loyerALaSignature ci-dessous.
 // Un brouillon n'a jamais de révision : son loyer actuel est celui de la
 // signature.
 
@@ -78,14 +79,19 @@ export function verifierPlafondDepotGarantie(entree: {
 export interface RevisionPourLoyerSignature {
   id: string;
   createdAt: Date | string;
+  // revision_loyer.nature : « correction » = « Corriger le loyer » (erreur
+  // de saisie), « indexation » = révision (tâche ou hors Briky).
+  nature: "indexation" | "correction";
   loyerAvant: string;
+  loyerApres: string;
   archivedAt: Date | string | null;
 }
 
 // Loyer hors charges à la signature (point 39, décision 2 du 2026-12-19) :
 // hors brouillon, baux.loyer_mensuel ne change que par une révision ou
 // « Corriger le loyer », toujours tracées dans revision_loyer (décision 4
-// du lot B), avec le loyer d'avant (loyer_avant). Le loyer initial est
+// du lot B), avec le loyer d'avant (loyer_avant). Sous réserve de la
+// décision 13 (corrections en tête d'historique, plus bas), le loyer initial est
 // donc le « loyer avant » de la PREMIÈRE ligne enregistrée, indexation ou
 // correction ; sans aucune ligne, le loyer actuel. Ordre d'enregistrement,
 // pas date d'effet : une révision hors Briky saisie après coup peut avoir
@@ -96,13 +102,29 @@ export interface RevisionPourLoyerSignature {
 // du 2026-12-19) : son « loyer avant » a été lu dans le bail à l'insertion,
 // la toute première ligne porte donc toujours le loyer initial. Aucun code
 // n'archive de ligne aujourd'hui.
+//
+// Décision 13 du 2026-12-19 : une CORRECTION (erreur de saisie) enregistrée
+// avant toute indexation remplace le loyer à la signature : c'est le « loyer
+// après » de la dernière des corrections qui ouvrent l'historique. Dès la
+// première indexation, plus aucune correction ultérieure ne le change.
 export function loyerALaSignature(
   loyerActuel: string | null,
   revisions: readonly RevisionPourLoyerSignature[]
 ): string | null {
   const instant = (valeur: Date | string): number => new Date(valeur).getTime();
-  const premiere = revisions
+  const ordonnees = revisions
     .slice()
-    .sort((a, b) => a.id.localeCompare(b.id) || instant(a.createdAt) - instant(b.createdAt))[0];
-  return premiere ? premiere.loyerAvant : loyerActuel;
+    .sort((a, b) => a.id.localeCompare(b.id) || instant(a.createdAt) - instant(b.createdAt));
+  const premiere = ordonnees[0];
+  if (!premiere) {
+    return loyerActuel;
+  }
+  let loyer = premiere.loyerAvant;
+  for (const revision of ordonnees) {
+    if (revision.nature !== "correction") {
+      break;
+    }
+    loyer = revision.loyerApres;
+  }
+  return loyer;
 }

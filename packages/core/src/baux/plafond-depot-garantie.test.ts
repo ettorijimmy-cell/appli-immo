@@ -97,13 +97,29 @@ describe("verifierPlafondDepotGarantie", () => {
 });
 
 // Point 39 (décision 2 du 2026-12-19) : plafond sur le loyer hors charges à
-// la signature, avant toute révision ou correction.
+// la signature, avant toute révision ; décision 13 : une correction faite
+// avant toute indexation remplace ce loyer.
 describe("loyerALaSignature", () => {
+  // Indexation par défaut : les cas ci-dessous portent sur l'ordre.
   const ligne = (id: string, createdAt: string, loyerAvant: string, archivedAt: string | null = null) => ({
     id,
     createdAt,
+    nature: "indexation" as const,
     loyerAvant,
+    loyerApres: "0.01",
     archivedAt
+  });
+  const correction = (id: string, loyerAvant: string, loyerApres: string) => ({
+    id,
+    createdAt: "2026-01-10T10:00:00Z",
+    nature: "correction" as const,
+    loyerAvant,
+    loyerApres,
+    archivedAt: null
+  });
+  const indexation = (id: string, loyerAvant: string, loyerApres: string) => ({
+    ...correction(id, loyerAvant, loyerApres),
+    nature: "indexation" as const
   });
 
   it("aucune révision : le loyer actuel (brouillon, bail jamais révisé)", () => {
@@ -111,7 +127,7 @@ describe("loyerALaSignature", () => {
     expect(loyerALaSignature(null, [])).toBeNull();
   });
 
-  it("le « loyer avant » de la première ligne enregistrée, indexation ou correction, quel que soit l'ordre reçu", () => {
+  it("le « loyer avant » de la première ligne enregistrée (indexation), quel que soit l'ordre reçu", () => {
     const revisions = [
       ligne("0193-c", "2026-03-01T10:00:00Z", "850.00"),
       ligne("0193-a", "2025-06-01T10:00:00Z", "1000.00"),
@@ -134,7 +150,38 @@ describe("loyerALaSignature", () => {
     ).toBe("1000.00");
   });
 
-  it("loyer baissé après la signature (1 000 → 800) : dépôt de 1 000 € d'un bail vide toujours sous le plafond", () => {
+  // Décision 13 du 2026-12-19.
+  it("correction seule (erreur de saisie 1 000 → 800) : le loyer corrigé devient le loyer à la signature", () => {
+    expect(loyerALaSignature("800.00", [correction("a", "1000.00", "800.00")])).toBe("800.00");
+  });
+
+  it("correction puis indexation : la valeur corrigée reste le loyer à la signature", () => {
+    expect(
+      loyerALaSignature("820.00", [indexation("b", "800.00", "820.00"), correction("a", "1000.00", "800.00")])
+    ).toBe("800.00");
+  });
+
+  it("indexation puis correction : la correction ne change plus le loyer à la signature", () => {
+    expect(
+      loyerALaSignature("1010.00", [indexation("a", "1000.00", "1020.00"), correction("b", "1020.00", "1010.00")])
+    ).toBe("1000.00");
+  });
+
+  it("deux corrections avant toute indexation : la dernière ; une correction après l'indexation ne compte pas", () => {
+    expect(
+      loyerALaSignature("850.00", [correction("a", "1000.00", "800.00"), correction("b", "800.00", "850.00")])
+    ).toBe("850.00");
+    expect(
+      loyerALaSignature("900.00", [
+        correction("a", "1000.00", "800.00"),
+        correction("b", "800.00", "850.00"),
+        indexation("c", "850.00", "870.00"),
+        correction("d", "870.00", "900.00")
+      ])
+    ).toBe("850.00");
+  });
+
+  it("loyer baissé après la signature par une indexation (1 000 → 800) : dépôt de 1 000 € d'un bail vide toujours sous le plafond", () => {
     const loyerSignature = loyerALaSignature("800.00", [ligne("a", "2026-01-10T10:00:00Z", "1000.00")]);
     expect(verifierPlafondDepotGarantie({ typeBail: "vide", loyerMensuel: loyerSignature, depotGarantie: "1000.00" })).toBeNull();
     expect(verifierPlafondDepotGarantie({ typeBail: "vide", loyerMensuel: "800.00", depotGarantie: "1000.00" })).not.toBeNull();

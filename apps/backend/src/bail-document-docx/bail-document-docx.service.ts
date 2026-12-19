@@ -445,14 +445,17 @@ export class BailDocumentDocxService {
     // Plafond légal du dépôt (lot A du 2026-12-11 ; loi n° 89-462, art. 22,
     // al. 1 et art. 25-6) : le document imprime le libellé « un mois » /
     // « deux mois » à côté du montant ; jamais un montant au-delà. Base : le
-    // loyer hors charges à la signature, avant toute révision ou correction
-    // (point 39, décision 2 du 2026-12-19 ; packages/core,
-    // loyerALaSignature) : un loyer baissé ensuite ne bloque plus.
+    // loyer hors charges à la signature (point 39, décision 2 du 2026-12-19 ;
+    // décision 13 : une correction faite avant toute indexation le remplace ;
+    // packages/core, loyerALaSignature) : un loyer baissé après une
+    // indexation ne bloque plus.
     const revisionsDuBail = await this.db
       .select({
         id: revisionLoyer.id,
         createdAt: revisionLoyer.createdAt,
+        nature: revisionLoyer.nature,
         loyerAvant: revisionLoyer.loyerAvant,
+        loyerApres: revisionLoyer.loyerApres,
         archivedAt: revisionLoyer.archivedAt
       })
       .from(revisionLoyer)

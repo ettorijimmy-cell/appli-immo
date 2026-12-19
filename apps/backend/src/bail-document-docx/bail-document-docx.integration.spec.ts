@@ -930,36 +930,54 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
   });
 
   // Point 39 (décision 2 du 2026-12-19) : plafond comparé au loyer hors
-  // charges à la signature, avant toute révision ou correction.
-  it("loyer baissé après la signature (650 → 600) : dépôt de 650 € toujours accepté, génération possible", async () => {
-    const { bail } = await creerDossierComplet();
+  // charges à la signature. Décision 13 : une correction (erreur de saisie)
+  // faite avant toute indexation remplace le loyer à la signature ; après
+  // une indexation, une correction ne le change plus.
+  async function genererBail(bailId: string) {
+    return requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bailDocumentDocxService.genererDocumentBailDocx(bailId, {})
+    );
+  }
+
+  async function corrigerLeLoyer(bailId: string, nouveauLoyer: string) {
+    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bauxService.corrigerLoyer(bailId, { nouveauLoyer, motif: "Test : erreur de saisie du loyer" })
+    );
+  }
+
+  it("indexation puis correction à la baisse (650 → 670 → 600) : plafond sur 650 €, dépôt de 650 € accepté", async () => {
+    const { bail } = await creerDossierComplet({ dateDebut: "2025-07-01" });
+    await bauxService.update(bail.id, { trimestreReferenceRevision: 2 });
     await bauxService.activer(bail.id);
     await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
-      bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "600.00", motif: "Test : loyer baissé après la signature" })
+      bauxService.enregistrerRevisionHorsBriky(bail.id, { dateEffet: "2026-07-01", nouveauLoyer: "670.00", motif: "Test : révision" })
     );
+    await corrigerLeLoyer(bail.id, "600.00");
     const [apres] = await db.select().from(baux).where(eq(baux.id, bail.id));
     expect(apres?.loyerMensuel).toBe("600.00");
     expect((await bauxService.findById(bail.id)).loyerSignature).toBe("650.00");
 
-    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
-      bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
-    );
+    await genererBail(bail.id);
   });
 
-  it("loyer relevé après la signature (650 → 700) : un dépôt de 700 € reste au-delà du plafond (650 €)", async () => {
+  it("correction avant toute indexation (erreur de saisie 650 → 600) : le loyer corrigé est le loyer à la signature, dépôt de 650 € refusé", async () => {
     const { bail } = await creerDossierComplet();
     await bauxService.activer(bail.id);
-    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
-      bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "700.00", motif: "Test : loyer relevé après la signature" })
-    );
-    // Dépôt au-delà, saisi avant le contrôle : écrit en base sur l'id exact.
+    await corrigerLeLoyer(bail.id, "600.00");
+    expect((await bauxService.findById(bail.id)).loyerSignature).toBe("600.00");
+
+    await expect(genererBail(bail.id)).rejects.toThrow("soit 600,00 € au plus");
+  });
+
+  it("correction avant toute indexation (650 → 700) : un dépôt de 700 € est accepté (plafond 700 €)", async () => {
+    const { bail } = await creerDossierComplet();
+    await bauxService.activer(bail.id);
+    await corrigerLeLoyer(bail.id, "700.00");
+    // Dépôt porté à 700 € : écrit en base sur l'id exact (verrouillé hors
+    // brouillon, état inatteignable par l'API).
     await db.update(baux).set({ depotGarantie: "700.00" }).where(eq(baux.id, bail.id));
 
-    await expect(
-      requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
-        bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
-      )
-    ).rejects.toThrow("soit 650,00 € au plus");
+    await genererBail(bail.id);
   });
 
   it("bail meublé : un dépôt de deux mois de loyer se génère (art. 25-6)", async () => {

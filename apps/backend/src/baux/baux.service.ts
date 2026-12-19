@@ -1532,7 +1532,9 @@ export class BauxService {
               id: revisionLoyer.id,
               bailId: revisionLoyer.bailId,
               createdAt: revisionLoyer.createdAt,
+              nature: revisionLoyer.nature,
               loyerAvant: revisionLoyer.loyerAvant,
+              loyerApres: revisionLoyer.loyerApres,
               archivedAt: revisionLoyer.archivedAt
             })
             .from(revisionLoyer)

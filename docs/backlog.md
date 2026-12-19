@@ -3325,6 +3325,15 @@ Suite (décisions 7 à 16 du 2026-12-19) :
   (`texteDateFinProposee`) : « Date de fin proposée : JJ/MM/AAAA (réception +
   durée), à confirmer. » Tests : desktop (texte), e2e (le parcours du
   préavis compare le texte affiché).
+- **Décision 13, loyer à la signature et corrections : fait.** Dans
+  `loyerALaSignature`, les corrections (erreur de saisie) qui ouvrent
+  l'historique de `revision_loyer`, avant toute indexation, remplacent le
+  loyer à la signature (« loyer après » de la dernière) ; dès la première
+  indexation, plus aucune correction ne le change. Le backend lit aussi
+  `nature` et `loyer_apres`. Tests : core (correction seule, correction puis
+  indexation, indexation puis correction, deux corrections), intégration
+  (génération du bail Word), e2e (signal de la fiche). Décisions 9, 11,
+  12, 14, 15 et 16 : rien à faire (voir tmp/decisions-reponses-ia.md).
 
 ---
 
