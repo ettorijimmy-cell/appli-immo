@@ -490,3 +490,45 @@ test("annulation du préavis après une révision de loyer : faite, avertissemen
   await expect(avertissement).toContainText("vérifiez-les dans Finances");
   expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", dateFin: null });
 });
+
+// Décision 7 du 2026-12-19 (art. 15 I) : un motif de préavis réduit ne
+// donne 1 mois que s'il est justifié à l'envoi du congé ; case « Justificatif
+// joint au congé », aide à la saisie seulement (rien n'est enregistré).
+test("préavis reçu, bail vide : motif réduit sans justificatif → 3 mois proposés, avec justificatif → 1 mois", async ({
+  page,
+  api,
+  suffixe
+}) => {
+  const logement = await creerLogement(api, suffixe);
+  await bailAvecEcheanceDuMois(api, logement);
+  await ouvrirAppartement(page, logement);
+  await page.getByRole("button", { name: "Bail actuel", exact: true }).click();
+  const section = sectionPreavis(page);
+
+  await section.getByRole("button", { name: "Préavis reçu" }).click();
+  const duree = section.getByLabel("Durée du préavis (mois, proposée, modifiable)");
+  const justificatif = section.getByLabel(/Justificatif joint au congé/);
+  await expect(duree).toHaveValue("3");
+  await expect(justificatif).toHaveCount(0);
+
+  await section.getByLabel("Motif de préavis réduit à un mois (si le locataire le précise et le justifie)").selectOption("mutation");
+  await expect(justificatif).not.toBeChecked();
+  await expect(duree).toHaveValue("3");
+
+  await justificatif.check();
+  await expect(duree).toHaveValue("1");
+  await justificatif.uncheck();
+  await expect(duree).toHaveValue("3");
+
+  // Toujours modifiable à la main.
+  await justificatif.check();
+  await duree.fill("2");
+  await expect(duree).toHaveValue("2");
+
+  // Sans motif, plus de case ; congé du bailleur : 6 mois.
+  await section.getByLabel("Motif de préavis réduit à un mois (si le locataire le précise et le justifie)").selectOption("");
+  await expect(justificatif).toHaveCount(0);
+  await expect(duree).toHaveValue("3");
+  await section.getByRole("radio", { name: "Congé du bailleur" }).check();
+  await expect(duree).toHaveValue("6");
+});

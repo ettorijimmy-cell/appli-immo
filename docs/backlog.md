@@ -3313,6 +3313,13 @@ Suite (décisions 7 à 16 du 2026-12-19) :
   reproduite nulle part ailleurs (ni service, ni desktop). L'article sur
   la solidarité (« les différentes cautions éventuelles ») n'est pas la
   mention : inchangé. Tests : texte du modèle, rendu (dont centimes).
+- **Décision 7 (Q31), justificatif du motif de préavis réduit : fait.** Dans
+  « Préavis reçu », case « Justificatif joint au congé » sous le motif
+  (bail vide, congé du locataire) : motif et case cochée → 1 mois proposé ;
+  motif sans case → 3 mois (art. 15 I : « A défaut, le délai de préavis
+  applicable à ce congé est de trois mois »). Meublé inchangé. Aide à la
+  saisie seulement : rien en base, durée toujours modifiable
+  (`dureePreavisProposee`, 4e paramètre). Tests : core, e2e.
 
 ---
 

@@ -54,15 +54,20 @@ export type MotifPreavisReduit = (typeof MOTIFS_PREAVIS_REDUIT)[number];
 
 /**
  * Durée PROPOSÉE (en mois), toujours modifiable par Jimmy (décision 1) :
- * vide — locataire 3 mois, ou 1 mois avec un motif de préavis réduit ;
- * bailleur 6 mois. Meublé — locataire 1 mois ; bailleur 3 mois. Un motif
- * n'a de sens que pour un congé du locataire sur un bail vide : erreur
- * sinon.
+ * vide — locataire 3 mois, ou 1 mois avec un motif de préavis réduit
+ * JUSTIFIÉ au moment de l'envoi du congé (art. 15 I : « Le locataire
+ * précise le motif invoqué et le justifie au moment de l'envoi de la
+ * lettre de congé. A défaut, le délai de préavis applicable à ce congé est
+ * de trois mois. » ; décision 7 du 2026-12-19 : case « Justificatif joint au
+ * congé », aide à la saisie, rien en base) ; bailleur 6 mois. Meublé —
+ * locataire 1 mois ; bailleur 3 mois. Un motif n'a de sens que pour un congé
+ * du locataire sur un bail vide : erreur sinon.
  */
 export function dureePreavisProposee(
   typeBail: TypeBail,
   auteur: AuteurPreavis,
-  motifReduit: MotifPreavisReduit | null = null
+  motifReduit: MotifPreavisReduit | null = null,
+  justificatifJoint = false
 ): number {
   if (motifReduit !== null && !(typeBail === "vide" && auteur === "locataire")) {
     throw new Error("Un motif de préavis réduit ne vaut que pour un congé du locataire sur un bail vide.");
@@ -71,7 +76,7 @@ export function dureePreavisProposee(
     if (auteur === "bailleur") {
       return 6;
     }
-    return motifReduit === null ? 3 : 1;
+    return motifReduit !== null && justificatifJoint ? 1 : 3;
   }
   return auteur === "bailleur" ? 3 : 1;
 }

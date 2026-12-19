@@ -546,6 +546,10 @@ export function FormulairePreavis({
   const [dateReception, setDateReception] = useState(initial?.dateReception ?? "");
   const [modeRemise, setModeRemise] = useState<ModeRemisePreavis | "">(initial?.modeRemise ?? "");
   const [motifReduit, setMotifReduit] = useState<MotifPreavisReduit | "">(initial?.motifReduit ?? "");
+  // Décision 7 du 2026-12-19 (art. 15 I) : justificatif joint au congé.
+  // Aide à la saisie seulement (rien en base) : décochée à l'ouverture, la
+  // durée enregistrée d'une correction reste celle du préavis.
+  const [justificatifJoint, setJustificatifJoint] = useState(false);
   const [dureeMois, setDureeMois] = useState(initial?.dureeMois ?? dureePreavisProposee(typeBail, "locataire"));
   const [dateFin, setDateFin] = useState(initial?.dateFin ?? dateFinInitiale ?? "");
   const [dateFinConfirmee, setDateFinConfirmee] = useState(false);
@@ -568,11 +572,16 @@ export function FormulairePreavis({
     // pendant la vie du formulaire).
   }, [dateProposee]);
 
-  function changerAuteurOuMotif(nouvelAuteur: AuteurPreavis, nouveauMotif: MotifPreavisReduit | ""): void {
+  function changerAuteurOuMotif(
+    nouvelAuteur: AuteurPreavis,
+    nouveauMotif: MotifPreavisReduit | "",
+    nouveauJustificatif: boolean = justificatifJoint
+  ): void {
     setAuteur(nouvelAuteur);
     setMotifReduit(nouveauMotif);
+    setJustificatifJoint(nouveauJustificatif);
     const motifRetenu = typeBail === "vide" && nouvelAuteur === "locataire" && nouveauMotif !== "" ? nouveauMotif : null;
-    setDureeMois(dureePreavisProposee(typeBail, nouvelAuteur, motifRetenu));
+    setDureeMois(dureePreavisProposee(typeBail, nouvelAuteur, motifRetenu, nouveauJustificatif));
   }
 
   const peutValider = estDateIsoValide(dateReception) && dureeValide && estDateIsoValide(dateFin) && dateFinConfirmee;
@@ -653,6 +662,19 @@ export function FormulairePreavis({
               </option>
             ))}
           </select>
+        </label>
+      )}
+      {motifPossible && motifReduit !== "" && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={justificatifJoint}
+            onChange={(event) => changerAuteurOuMotif(auteur, motifReduit, event.target.checked)}
+          />
+          <span className="text-slate-700">
+            Justificatif joint au congé{" "}
+            <span className="text-slate-500">(sans justificatif à l'envoi, le préavis reste de 3 mois, art. 15 I)</span>
+          </span>
         </label>
       )}
 

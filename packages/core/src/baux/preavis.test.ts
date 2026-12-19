@@ -46,11 +46,24 @@ const MARS = echeance("mars", "2027-03-05", "550.00", "500.00", "50.00");
 const AVRIL_PRORATA = echeance("avr", "2027-04-05", "275.00", "250.00", "25.00");
 
 describe("dureePreavisProposee", () => {
-  it("vide : locataire 3 mois, ou 1 mois avec un motif ; bailleur 6 mois", () => {
+  it("vide : locataire 3 mois, ou 1 mois avec un motif justifié ; bailleur 6 mois", () => {
     expect(dureePreavisProposee("vide", "locataire")).toBe(3);
-    expect(dureePreavisProposee("vide", "locataire", "zone_tendue")).toBe(1);
-    expect(dureePreavisProposee("vide", "locataire", "sante")).toBe(1);
+    expect(dureePreavisProposee("vide", "locataire", "zone_tendue", true)).toBe(1);
+    expect(dureePreavisProposee("vide", "locataire", "sante", true)).toBe(1);
     expect(dureePreavisProposee("vide", "bailleur")).toBe(6);
+  });
+
+  // Décision 7 du 2026-12-19 (art. 15 I : motif « justifié au moment de
+  // l'envoi de la lettre de congé », à défaut trois mois).
+  it("vide, motif sans justificatif joint au congé : 3 mois ; justificatif sans motif : 3 mois", () => {
+    expect(dureePreavisProposee("vide", "locataire", "zone_tendue")).toBe(3);
+    expect(dureePreavisProposee("vide", "locataire", "mutation", false)).toBe(3);
+    expect(dureePreavisProposee("vide", "locataire", null, true)).toBe(3);
+  });
+
+  it("meublé : la case ne change rien (1 mois locataire, 3 mois bailleur)", () => {
+    expect(dureePreavisProposee("meuble", "locataire", null, true)).toBe(1);
+    expect(dureePreavisProposee("meuble", "bailleur", null, true)).toBe(3);
   });
 
   it("meublé : locataire 1 mois ; bailleur 3 mois", () => {
