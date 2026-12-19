@@ -375,6 +375,11 @@ export class BailDocumentDocxService {
     // 2026-11-08). Les règles d'acceptation portent, elles, sur tous les
     // garants (validerCompletudeGenerationBail, contexte garanties).
     const cautionsPersonnePhysique = garantsDuBail.filter((g) => g.typeGarantie === "personne_physique");
+    // Point 9 (décision 2 du 2026-12-19) : sans caution, une garantie
+    // Visale est imprimée dans la rubrique des garants (« Garantie Visale –
+    // n° … ») au lieu de « Néant ». Visale est toujours le seul garant du
+    // bail (règles d'acceptation), son numéro est exigé par la complétude.
+    const garantVisale = garantsDuBail.find((g) => g.typeGarantie === "garantie_visale") ?? null;
 
     const { derniereValeurIrl, irlIndisponible } = await this.chargerIrl();
 
@@ -638,6 +643,7 @@ export class BailDocumentDocxService {
         calculerMontantEcheanceLoyer(bail.loyerMensuel ?? "0", bail.provisionsCharges)
       ),
       "dépôt de garantie": montantImprime(bail.depotGarantie),
+      "numéro contrat Visale": garantVisale?.numeroContratVisale ?? VIDE,
 
       "nombre de pièce": appartement.nombrePiecesPrincipales?.toString() ?? VIDE,
       // Pas un montant, mais même séparateur décimal que le reste du bail.
@@ -720,6 +726,7 @@ export class BailDocumentDocxService {
       // vides plutôt que masquées, un vrai gap constaté sur le bail
       // Ilan Devos (aucun garant).
       aGarant: cautionsPersonnePhysique.length > 0,
+      garantieVisale: garantVisale !== null,
       // Accord de l'introduction (« la personne désignée… en qualité de
       // caution » / « les personnes désignées… en qualité de cautions »),
       // du paragraphe d'engagement, imprimé une seule fois après la liste
@@ -790,6 +797,7 @@ export class BailDocumentDocxService {
       eauChaudeIndividuelle: boolean;
       eauChaudeCollective: boolean;
       aGarant: boolean;
+      garantieVisale: boolean;
       plusieursCautions: boolean;
       representantSci: boolean;
       meuble: boolean;

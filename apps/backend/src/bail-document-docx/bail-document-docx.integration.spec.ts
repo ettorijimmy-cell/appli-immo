@@ -1687,19 +1687,29 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       return colocataire;
     }
 
-    it("Visale seul : « Néant », aucune caution, aucune ligne d'annexe, rien de Visale imprimé", async () => {
+    // Point 9 (décision 2 du 2026-12-19) : « Garantie Visale – n° … » au
+    // lieu de « Néant » ; toujours aucune caution ni ligne d'annexe.
+    it("Visale seul : « Garantie Visale – n° … » dans la rubrique des garants, aucune caution, aucune ligne d'annexe", async () => {
       const { bail } = await creerDossierComplet({ avecGarant: false });
       const visale = await ajouterVisale(bail.id, "V123456789");
       await joindreContratVisale(visale.id);
 
       const texte = texteDuDocx((await generer(bail.id)).buffer);
 
-      expect(sectionGarants(texte)).toContain("Néant");
+      expect(sectionGarants(texte)).toContain("Garantie Visale – n° V123456789");
+      expect(sectionGarants(texte)).not.toContain("Néant");
       expect(sectionGarants(texte)).not.toContain("garantie par");
+      expect(texte.split("V123456789").length - 1).toBe(1);
       expect(texte).not.toContain("caution solidaire du locataire");
       expect(texte).not.toContain("Acte de caution solidaire");
       expect(texte).not.toContain("Action Logement");
-      expect(texte).not.toContain("V123456789");
+    });
+
+    it("sans aucun garant : « Néant », rien de Visale imprimé", async () => {
+      const { bail } = await creerDossierComplet({ avecGarant: false });
+      const texte = texteDuDocx((await generer(bail.id)).buffer);
+      expect(sectionGarants(texte)).toContain("Néant");
+      expect(texte).not.toContain("Visale");
     });
 
     it("Visale sans numéro de contrat : génération bloquée", async () => {
@@ -1720,7 +1730,7 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
       expect(await champsManquantsDe(bail.id)).toEqual([MESSAGE_CONTRAT_VISALE_MANQUANT]);
 
       await joindreContratVisale(visale.id);
-      expect(sectionGarants(texteDuDocx((await generer(bail.id)).buffer))).toContain("Néant");
+      expect(sectionGarants(texteDuDocx((await generer(bail.id)).buffer))).toContain("Garantie Visale – n° V0001");
     });
 
     it("Visale sans numéro ni contrat : les deux manques listés en un seul appel", async () => {

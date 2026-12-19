@@ -3257,6 +3257,12 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   l'art. 2297 : tmp/reponse.md du 2026-12-19). Tests : texte du modèle
   (`modele-acte-textes-legaux.spec.ts`), rendu
   (`acte-cautionnement-docx.integration.spec.ts`).
+- **Point 9, Visale dans le bail : fait.** Sans caution, la rubrique des
+  garants imprime « Garantie Visale – n° {numéro} » au lieu de « Néant »
+  (nouvelles balises `garantieVisale`, `numéro contrat Visale`) ; sans aucun
+  garant, toujours « Néant ». Toujours aucune ligne d'annexe ni acte de
+  caution pour Visale. Tests : texte des deux modèles, rendu (Visale seul,
+  aucun garant, contrat Visale joint).
 
 ---
 

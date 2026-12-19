@@ -29,4 +29,11 @@ describe.each([
       "Le paiement de ces charges donnera lieu au paiement de provisions mensuelles justifiées par les résultats constatés par l’année précédente ou par l’état prévisionnel des dépenses pour l’année en cours. Ces provisions font l’objet d’une régularisation annuelle."
     );
   });
+
+  it("point 9 : sans caution, « Garantie Visale – n° … » si Visale, sinon « Néant »", () => {
+    expect(texte).toContain(
+      "{^aGarant}{#garantieVisale}Garantie Visale – n° {numéro contrat Visale}{/garantieVisale}{^garantieVisale}Néant{/garantieVisale}{/aGarant}"
+    );
+    expect(texte.split("Néant").length - 1).toBe(1);
+  });
 });
