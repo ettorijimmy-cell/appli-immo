@@ -26,6 +26,7 @@ import {
   irlEstPerime,
   libelleMoisDepuisDate,
   libelleSciMentionRgpd,
+  loyerALaSignature,
   montantEnCentimes,
   ordonnerGarantsDuBail,
   ordonnerLocatairesDuBail,
@@ -49,6 +50,7 @@ import {
   indicesIrl,
   locataires,
   paiements,
+  revisionLoyer,
   scis,
   versements,
   type Database
@@ -442,11 +444,22 @@ export class BailDocumentDocxService {
 
     // Plafond légal du dépôt (lot A du 2026-12-11 ; loi n° 89-462, art. 22,
     // al. 1 et art. 25-6) : le document imprime le libellé « un mois » /
-    // « deux mois » à côté du montant ; jamais un montant au-delà. Loyer et
-    // dépôt contrôlés sont ceux imprimés dans le document.
+    // « deux mois » à côté du montant ; jamais un montant au-delà. Base : le
+    // loyer hors charges à la signature, avant toute révision ou correction
+    // (point 39, décision 2 du 2026-12-19 ; packages/core,
+    // loyerALaSignature) : un loyer baissé ensuite ne bloque plus.
+    const revisionsDuBail = await this.db
+      .select({
+        id: revisionLoyer.id,
+        createdAt: revisionLoyer.createdAt,
+        loyerAvant: revisionLoyer.loyerAvant,
+        archivedAt: revisionLoyer.archivedAt
+      })
+      .from(revisionLoyer)
+      .where(eq(revisionLoyer.bailId, bail.id));
     const refusPlafondDepot = verifierPlafondDepotGarantie({
       typeBail: bail.typeBail,
-      loyerMensuel: bail.loyerMensuel,
+      loyerMensuel: loyerALaSignature(bail.loyerMensuel, revisionsDuBail),
       depotGarantie: bail.depotGarantie
     });
     if (refusPlafondDepot !== null) {

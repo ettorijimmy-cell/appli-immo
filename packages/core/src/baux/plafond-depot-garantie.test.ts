@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plafondDepotGarantie, verifierPlafondDepotGarantie } from "./plafond-depot-garantie";
+import { loyerALaSignature, plafondDepotGarantie, verifierPlafondDepotGarantie } from "./plafond-depot-garantie";
 
 // Loi n° 89-462 (texte intégral dans tmp/textes-legaux-art22-23.md) :
 // art. 22, al. 1 : « il ne peut être supérieur à un mois de loyer en
@@ -93,5 +93,50 @@ describe("verifierPlafondDepotGarantie", () => {
 
   it("montant illisible : erreur, jamais un accord silencieux", () => {
     expect(() => verifierPlafondDepotGarantie({ typeBail: "vide", loyerMensuel: "abc", depotGarantie: "100.00" })).toThrow();
+  });
+});
+
+// Point 39 (décision 2 du 2026-12-19) : plafond sur le loyer hors charges à
+// la signature, avant toute révision ou correction.
+describe("loyerALaSignature", () => {
+  const ligne = (id: string, createdAt: string, loyerAvant: string, archivedAt: string | null = null) => ({
+    id,
+    createdAt,
+    loyerAvant,
+    archivedAt
+  });
+
+  it("aucune révision : le loyer actuel (brouillon, bail jamais révisé)", () => {
+    expect(loyerALaSignature("800.00", [])).toBe("800.00");
+    expect(loyerALaSignature(null, [])).toBeNull();
+  });
+
+  it("le « loyer avant » de la première ligne enregistrée, indexation ou correction, quel que soit l'ordre reçu", () => {
+    const revisions = [
+      ligne("0193-c", "2026-03-01T10:00:00Z", "850.00"),
+      ligne("0193-a", "2025-06-01T10:00:00Z", "1000.00"),
+      ligne("0193-b", "2025-09-01T10:00:00Z", "800.00")
+    ];
+    expect(loyerALaSignature("870.00", revisions)).toBe("1000.00");
+  });
+
+  it("ordre de l'id (UUID v7, généré à l'insertion) avant created_at (début de transaction) ; une ligne archivée compte", () => {
+    // Deux changements simultanés : la transaction partie en premier
+    // (created_at plus ancien) a attendu le verrou et inséré en second.
+    expect(
+      loyerALaSignature("700.00", [ligne("b", "2025-06-01T10:00:00Z", "750.00"), ligne("a", "2025-06-01T10:00:01Z", "900.00")])
+    ).toBe("900.00");
+    expect(
+      loyerALaSignature("1000.00", [
+        ligne("a", "2025-01-01T10:00:00Z", "1000.00", "2025-02-01T10:00:00Z"),
+        ligne("b", "2025-06-01T10:00:00Z", "1050.00")
+      ])
+    ).toBe("1000.00");
+  });
+
+  it("loyer baissé après la signature (1 000 → 800) : dépôt de 1 000 € d'un bail vide toujours sous le plafond", () => {
+    const loyerSignature = loyerALaSignature("800.00", [ligne("a", "2026-01-10T10:00:00Z", "1000.00")]);
+    expect(verifierPlafondDepotGarantie({ typeBail: "vide", loyerMensuel: loyerSignature, depotGarantie: "1000.00" })).toBeNull();
+    expect(verifierPlafondDepotGarantie({ typeBail: "vide", loyerMensuel: "800.00", depotGarantie: "1000.00" })).not.toBeNull();
   });
 });

@@ -47,6 +47,7 @@ import {
   refusDateFinResiliation,
   refusDateFinResiliationApresPreavis,
   revisionInterditeParDpe,
+  loyerALaSignature,
   verifierPlafondDepotGarantie,
   type DecisionEcheanceApresFin
 } from "core";
@@ -215,7 +216,7 @@ export class BauxService {
       if (!bail) {
         throw new Error("Échec de la création du bail");
       }
-      return this.versDto(bail);
+      return this.versDtoAvecSignature(tx, bail);
     });
   }
 
@@ -236,12 +237,12 @@ export class BauxService {
         .innerJoin(appartements, eq(appartements.id, baux.appartementId))
         .innerJoin(bien, eq(bien.id, appartements.bienId))
         .where(and(...conditions));
-      return rows.map((row) => this.versDto(row.bail));
+      return this.versDtos(this.db, rows.map((row) => row.bail));
     }
     const lignes = appartementId
       ? await this.db.select().from(baux).where(eq(baux.appartementId, appartementId))
       : await this.db.select().from(baux);
-    return lignes.map((bail) => this.versDto(bail));
+    return this.versDtos(this.db, lignes);
   }
 
   // Contrôle d'appartenance (Sous-commit 5c, chantier scoping
@@ -268,7 +269,7 @@ export class BauxService {
         throw new NotFoundException("Bail introuvable");
       }
     }
-    return this.versDto(bail);
+    return this.versDtoAvecSignature(this.db, bail);
   }
 
   async update(id: string, dto: UpdateBailDto) {
@@ -417,7 +418,7 @@ export class BauxService {
       if (!bail) {
         throw new NotFoundException("Bail introuvable");
       }
-      return this.versDto(bail as BailRow);
+      return this.versDtoAvecSignature(tx, bail as BailRow);
     });
   }
 
@@ -504,7 +505,7 @@ export class BauxService {
       );
 
       return {
-        bail: this.versDto(bailCorrige as BailRow),
+        bail: await this.versDtoAvecSignature(tx, bailCorrige as BailRow),
         ...(await this.echeancesARevoir(tx, bail, derniereIndexation?.dateEffet ?? null, nouveauLoyer, "corrige")),
         messageCourrier,
         avertissementCourrier
@@ -660,7 +661,7 @@ export class BauxService {
         );
       }
       return {
-        bail: this.versDto(bailCorrige as BailRow),
+        bail: await this.versDtoAvecSignature(tx, bailCorrige as BailRow),
         echeancesRecalculees: plan.recalculs,
         echeancesARevoir: plan.aRevoir,
         messageEcheances: messageCorrectionProvisions(plan, nouvellesProvisions)
@@ -913,7 +914,7 @@ export class BauxService {
       }
 
       return {
-        bail: this.versDto(bailRevise as BailRow),
+        bail: await this.versDtoAvecSignature(tx, bailRevise as BailRow),
         ...(await this.echeancesARevoir(tx, bail, dto.dateEffet, nouveauLoyer, "revise")),
         messageTacheAnnulee: tachesAAnnuler.length > 0 ? messageTacheRevisionAnnulee(dateConvenue) : null
       };
@@ -1143,7 +1144,7 @@ export class BauxService {
         charges: decompositionEntree.charges
       });
 
-      return this.versDto(bailActive as BailRow);
+      return this.versDtoAvecSignature(tx, bailActive as BailRow);
     });
   }
 
@@ -1414,7 +1415,7 @@ export class BauxService {
       const tropPercuTotal = calculerTropPercuTotalResiliation(tropPercuMoisFin, decisionsApresFin);
       const resteARembourserTotal = centimesVersMontant(centimesResteARembourser);
 
-      const bailResilieDto = this.versDto(bailResilie as BailRow);
+      const bailResilieDto = await this.versDtoAvecSignature(tx, bailResilie as BailRow);
       return {
         id: bailResilieDto.id,
         createdAt: bailResilieDto.createdAt,
@@ -1488,7 +1489,7 @@ export class BauxService {
       exigerNonArchiveePourArchiver(actuel);
       throw new ConflictException(messageBailNonArchivable(actuel.statut));
     }
-    return this.versDto(bailArchive as BailRow);
+    return this.versDtoAvecSignature(this.db, bailArchive as BailRow);
   }
 
   // Contrôle d'appartenance (Priorité 2, Catégorie C, chantier scoping
@@ -1517,7 +1518,42 @@ export class BauxService {
     }
   }
 
-  private versDto(bail: BailRow) {
+  // Loyer hors charges à la signature de chaque bail (point 39, décision 2
+  // du 2026-12-19) : base du plafond légal du dépôt, pour le signal de la
+  // fiche (desktop). Calculé par packages/core (loyerALaSignature) depuis
+  // revision_loyer ; une seule requête pour une liste.
+  private async versDtos(executeur: Pick<Database, "select">, lignes: readonly BailRow[]) {
+    const ids = lignes.map((bail) => bail.id);
+    const revisions =
+      ids.length === 0
+        ? []
+        : await executeur
+            .select({
+              id: revisionLoyer.id,
+              bailId: revisionLoyer.bailId,
+              createdAt: revisionLoyer.createdAt,
+              loyerAvant: revisionLoyer.loyerAvant,
+              archivedAt: revisionLoyer.archivedAt
+            })
+            .from(revisionLoyer)
+            .where(inArray(revisionLoyer.bailId, ids));
+    return lignes.map((bail) =>
+      this.versDto(
+        bail,
+        loyerALaSignature(
+          bail.loyerMensuel,
+          revisions.filter((revision) => revision.bailId === bail.id)
+        )
+      )
+    );
+  }
+
+  private async versDtoAvecSignature(executeur: Pick<Database, "select">, bail: BailRow) {
+    const [dto] = await this.versDtos(executeur, [bail]);
+    return dto!;
+  }
+
+  private versDto(bail: BailRow, loyerSignature: string | null) {
     return {
       id: bail.id,
       createdAt: bail.createdAt,
@@ -1529,6 +1565,7 @@ export class BauxService {
       typeBail: bail.typeBail,
       statut: bail.statut,
       loyerMensuel: bail.loyerMensuel,
+      loyerSignature,
       depotGarantie: bail.depotGarantie,
       provisionsCharges: bail.provisionsCharges,
       jourEcheance: bail.jourEcheance,

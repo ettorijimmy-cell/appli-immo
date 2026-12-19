@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { forcerDepotBailEnBase } from "./base-e2e";
 import {
+  creer,
   creerBailActif,
   creerLogement,
   erreurHttpAttendue,
@@ -106,4 +107,36 @@ test("bail actif ancien au-delà du plafond : signalé sur la fiche, dépôt et 
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(valeurAffichee(page, "Jour d'échéance")).toHaveText("12");
   expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "actif", jourEcheance: 12, depotGarantie: "1000.00", typeBail: "vide" });
+});
+
+// Point 39 (décision 2 du 2026-12-19) : plafond comparé au loyer hors
+// charges à la signature, avant toute révision ou correction.
+test("loyer baissé après la signature (1 000 → 800) : un dépôt de 1 000 € n'est plus signalé", async ({ page, api, suffixe }) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "1000.00",
+    depotGarantie: "1000.00",
+    dateDebut: jourDuMois(-1, 1)
+  });
+  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "800.00", motif: "Loyer baissé après la signature" });
+  expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ loyerMensuel: "800.00", loyerSignature: "1000.00", depotGarantie: "1000.00" });
+
+  await ouvrirBailActuel(page, logement);
+  await expect(valeurAffichee(page, "Loyer")).toContainText("800");
+  await expect(page.getByRole("alert").filter({ hasText: "Dépôt supérieur au plafond légal" })).toHaveCount(0);
+});
+
+test("loyer relevé après la signature (800 → 1 000) : un dépôt de 1 000 € reste signalé (plafond de 800 €)", async ({ page, api, suffixe }) => {
+  const logement = await creerLogement(api, suffixe);
+  const { bail } = await creerBailActif(api, logement.appartement.id, {
+    loyerMensuel: "800.00",
+    depotGarantie: "800.00",
+    dateDebut: jourDuMois(-1, 1)
+  });
+  await creer(api, `/baux/${bail.id}/corriger-loyer`, { nouveauLoyer: "1000.00", motif: "Loyer relevé après la signature" });
+  await forcerDepotBailEnBase(bail.id, "1000.00");
+
+  await ouvrirBailActuel(page, logement);
+  await expect(valeurAffichee(page, "Loyer")).toContainText("1000");
+  await expect(page.getByRole("alert").filter({ hasText: "Dépôt supérieur au plafond légal" })).toContainText(REFUS_VIDE);
 });

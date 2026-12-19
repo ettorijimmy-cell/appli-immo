@@ -929,6 +929,39 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(entrees).toHaveLength(0);
   });
 
+  // Point 39 (décision 2 du 2026-12-19) : plafond comparé au loyer hors
+  // charges à la signature, avant toute révision ou correction.
+  it("loyer baissé après la signature (650 → 600) : dépôt de 650 € toujours accepté, génération possible", async () => {
+    const { bail } = await creerDossierComplet();
+    await bauxService.activer(bail.id);
+    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "600.00", motif: "Test : loyer baissé après la signature" })
+    );
+    const [apres] = await db.select().from(baux).where(eq(baux.id, bail.id));
+    expect(apres?.loyerMensuel).toBe("600.00");
+    expect((await bauxService.findById(bail.id)).loyerSignature).toBe("650.00");
+
+    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+    );
+  });
+
+  it("loyer relevé après la signature (650 → 700) : un dépôt de 700 € reste au-delà du plafond (650 €)", async () => {
+    const { bail } = await creerDossierComplet();
+    await bauxService.activer(bail.id);
+    await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+      bauxService.corrigerLoyer(bail.id, { nouveauLoyer: "700.00", motif: "Test : loyer relevé après la signature" })
+    );
+    // Dépôt au-delà, saisi avant le contrôle : écrit en base sur l'id exact.
+    await db.update(baux).set({ depotGarantie: "700.00" }).where(eq(baux.id, bail.id));
+
+    await expect(
+      requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+        bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+      )
+    ).rejects.toThrow("soit 650,00 € au plus");
+  });
+
   it("bail meublé : un dépôt de deux mois de loyer se génère (art. 25-6)", async () => {
     const { bail } = await creerDossierComplet({ typeBail: "meuble" });
     await bauxService.update(bail.id, { depotGarantie: "1300.00" });

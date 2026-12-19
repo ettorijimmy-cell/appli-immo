@@ -3272,6 +3272,19 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   de dev au 2026-12-19 : 4 garants sur 6 en ont une (sort des valeurs :
   question à Jimmy). Tests : core (complétudes), formulaire desktop, texte
   des modèles, rendu (valeur en base jamais imprimée).
+- **Point 39, plafond du dépôt sur le loyer à la signature : fait.** Base du
+  plafond légal (art. 22, al. 1 ; art. 25-6) : le loyer hors charges à la
+  signature, avant toute révision ou correction (`loyerALaSignature`,
+  packages/core) = « loyer avant » de la première ligne de
+  `revision_loyer` (ordre d'enregistrement), sinon le loyer actuel. Hors
+  brouillon, le loyer ne change que par ces lignes (décision 4 du lot B).
+  Appliqué à la génération du bail Word et au signal « Dépôt supérieur au
+  plafond légal » de la fiche (nouveau champ `loyerSignature` des baux
+  renvoyés par l'API). Création, modification et activation : inchangées,
+  elles ne portent que sur un brouillon, jamais révisé (loyer actuel = loyer
+  à la signature) ; hors brouillon, le dépôt est verrouillé. Tests : core,
+  intégration (loyer baissé : génération possible ; relevé : toujours
+  refusé), e2e (signal de la fiche).
 
 ---
 

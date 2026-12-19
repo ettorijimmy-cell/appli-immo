@@ -1962,9 +1962,10 @@ function NewRemboursementDepotForm({
 
 // Bail existant (saisi avant le contrôle) au-delà du plafond légal : jamais
 // bloqué ni réécrit (décision 2 du lot A, 2026-12-11), seulement signalé.
-// Comparé au loyer actuel du bail, le même que le bail Word imprimerait.
+// Comparé au loyer hors charges à la signature, avant toute révision ou
+// correction (point 39, décision 2 du 2026-12-19), calculé par le serveur.
 function AvertissementPlafondDepotFiche({ bail }: { bail: Bail }): React.JSX.Element | null {
-  const alerte = alertePlafondDepot(bail.typeBail, bail.loyerMensuel, bail.depotGarantie);
+  const alerte = alertePlafondDepot(bail.typeBail, bail.loyerSignature, bail.depotGarantie);
   if (alerte === null) {
     return null;
   }

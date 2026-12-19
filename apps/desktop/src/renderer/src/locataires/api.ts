@@ -80,6 +80,9 @@ export interface Bail {
   typeBail: BailTypeBail;
   statut: BailStatut;
   loyerMensuel: string | null;
+  // Loyer hors charges à la signature, avant toute révision ou correction
+  // (point 39 du 2026-12-19) : base du plafond légal du dépôt.
+  loyerSignature: string | null;
   depotGarantie: string | null;
   provisionsCharges: string | null;
   jourEcheance: number | null;

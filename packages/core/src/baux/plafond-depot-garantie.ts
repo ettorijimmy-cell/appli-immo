@@ -13,11 +13,11 @@ import { calculerLibelleDepotGarantie } from "./calculer-libelle-depot-garantie"
 // loyer en principal = baux.loyer_mensuel, hors provisions pour charges ;
 // égalité acceptée ; calcul en centimes entiers, jamais en flottant.
 //
-// La base est le loyer passé en argument (le loyer du bail tel qu'il est
-// saisi ou imprimé). Le loyer à retenir après une révision reste une
-// question posée à l'ADIL (docs/questions-adil-sortie-et-preavis.md,
-// section E) : les appelants ne contrôlent qu'un brouillon, l'activation et
-// le document de bail, où loyer et dépôt sont ceux du contrat.
+// La base est le loyer passé en argument : le loyer hors charges À LA
+// SIGNATURE (point 39, décision 2 de Jimmy du 2026-12-19 : « loyer initial,
+// avant toute révision ou correction »), voir loyerALaSignature ci-dessous.
+// Un brouillon n'a jamais de révision : son loyer actuel est celui de la
+// signature.
 
 export type TypeBailPlafondDepot = "vide" | "meuble";
 
@@ -73,4 +73,36 @@ export function verifierPlafondDepotGarantie(entree: {
   }
   const libelleType = entree.typeBail === "vide" ? "vide" : "meublé";
   return `Le dépôt de garantie (${formaterMontantChiffres(depotCentimes)} €) dépasse le plafond légal pour un bail ${libelleType} : ${plafond.libelleMois} de loyer en principal, soit ${formaterMontantChiffres(plafond.plafondCentimes)} € au plus (loi n° 89-462, ${plafond.article}).`;
+}
+
+export interface RevisionPourLoyerSignature {
+  id: string;
+  createdAt: Date | string;
+  loyerAvant: string;
+  archivedAt: Date | string | null;
+}
+
+// Loyer hors charges à la signature (point 39, décision 2 du 2026-12-19) :
+// hors brouillon, baux.loyer_mensuel ne change que par une révision ou
+// « Corriger le loyer », toujours tracées dans revision_loyer (décision 4
+// du lot B), avec le loyer d'avant (loyer_avant). Le loyer initial est
+// donc le « loyer avant » de la PREMIÈRE ligne enregistrée, indexation ou
+// correction ; sans aucune ligne, le loyer actuel. Ordre d'enregistrement,
+// pas date d'effet : une révision hors Briky saisie après coup peut avoir
+// une date d'effet antérieure, mais son « loyer avant » est le loyer
+// d'alors. Tri par id d'abord (UUID v7 généré à l'insertion, après le
+// verrou du bail ; created_at est l'heure du début de la transaction),
+// puis created_at. Une ligne archivée compte aussi (relecture financière
+// du 2026-12-19) : son « loyer avant » a été lu dans le bail à l'insertion,
+// la toute première ligne porte donc toujours le loyer initial. Aucun code
+// n'archive de ligne aujourd'hui.
+export function loyerALaSignature(
+  loyerActuel: string | null,
+  revisions: readonly RevisionPourLoyerSignature[]
+): string | null {
+  const instant = (valeur: Date | string): number => new Date(valeur).getTime();
+  const premiere = revisions
+    .slice()
+    .sort((a, b) => a.id.localeCompare(b.id) || instant(a.createdAt) - instant(b.createdAt))[0];
+  return premiere ? premiere.loyerAvant : loyerActuel;
 }

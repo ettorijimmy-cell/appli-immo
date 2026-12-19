@@ -280,6 +280,8 @@ plafond n'est ni bloqué ni réécrit : sa fiche le signale.
     actuel. « Loyer en principal » désigne-t-il bien le loyer hors charges
     à la signature ? Après une révision à la baisse, un dépôt qui était
     conforme à la signature dépasse-t-il le plafond ?
+    **Tranchée par Jimmy le 2026-12-19 (décision 2, point 39)** : loyer
+    hors charges à la signature, avant toute révision ou correction.
 
 30. **Dépôt déjà au-delà du plafond sur un bail en cours.**
     Le bailleur doit-il rembourser l'excédent tout de suite, à la sortie,
