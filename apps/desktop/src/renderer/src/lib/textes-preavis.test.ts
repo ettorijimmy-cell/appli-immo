@@ -25,11 +25,10 @@ const AUCUN_REALIGNEMENT: RealignementPreavis = {
 };
 
 describe("date de fin proposée", () => {
-  it("présentée comme proposée, à confirmer, avec la lecture « la veille »", () => {
-    expect(texteDateFinProposee("2027-04-15")).toBe(
-      "Date de fin proposée : 15/04/2027 (réception + durée), à confirmer — selon l'interprétation, le préavis peut s'achever la veille, le 14/04/2027."
-    );
-    expect(texteDateFinProposee("2027-03-01")).toContain("la veille, le 28/02/2027.");
+  // Décision 8 du 2026-12-19 : plus de lecture « la veille ».
+  it("présentée comme proposée, à confirmer, sans la lecture « la veille »", () => {
+    expect(texteDateFinProposee("2027-04-15")).toBe("Date de fin proposée : 15/04/2027 (réception + durée), à confirmer.");
+    expect(texteDateFinProposee("2027-03-01")).not.toContain("veille");
   });
 });
 

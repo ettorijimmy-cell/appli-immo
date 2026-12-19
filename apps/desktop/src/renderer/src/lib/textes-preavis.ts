@@ -1,5 +1,4 @@
 import {
-  ajouterJours,
   formaterDateCourteFr,
   formaterMontantChiffres,
   libelleMoisDepuisDate,
@@ -63,10 +62,10 @@ export function libelleDureePreavis(dureeMois: number): string {
   return dureeMois === 1 ? "1 mois" : `${dureeMois} mois`;
 }
 
-// La date proposée n'est jamais présentée comme certaine (décision 1 :
-// dernier jour exact du préavis non tranché, question ADIL).
+// La date proposée reste à confirmer (décision 1). Lecture « la veille »
+// retirée (décision 8 du 2026-12-19, Q26 close : réception + durée).
 export function texteDateFinProposee(dateProposee: string): string {
-  return `Date de fin proposée : ${formaterDateCourteFr(dateProposee)} (réception + durée), à confirmer — selon l'interprétation, le préavis peut s'achever la veille, le ${formaterDateCourteFr(ajouterJours(dateProposee, -1))}.`;
+  return `Date de fin proposée : ${formaterDateCourteFr(dateProposee)} (réception + durée), à confirmer.`;
 }
 
 // Rappel sous le formulaire (loi n° 89-462, art. 15 pour le vide, art. 25-8

@@ -3320,6 +3320,11 @@ Suite (décisions 7 à 16 du 2026-12-19) :
   applicable à ce congé est de trois mois »). Meublé inchangé. Aide à la
   saisie seulement : rien en base, durée toujours modifiable
   (`dureePreavisProposee`, 4e paramètre). Tests : core, e2e.
+- **Décision 8 (Q26), date de fin proposée : fait.** Phrase « selon
+  l'interprétation, le préavis peut s'achever la veille » retirée
+  (`texteDateFinProposee`) : « Date de fin proposée : JJ/MM/AAAA (réception +
+  durée), à confirmer. » Tests : desktop (texte), e2e (le parcours du
+  préavis compare le texte affiché).
 
 ---
 
