@@ -3285,6 +3285,19 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   à la signature) ; hors brouillon, le dépôt est verrouillé. Tests : core,
   intégration (loyer baissé : génération possible ; relevé : toujours
   refusé), e2e (signal de la fiche).
+- **Point 32, annulation du préavis avec l'accord de l'autre partie : fait.**
+  « Annuler le préavis » ouvre d'abord un formulaire : case obligatoire
+  « Accord de l'autre partie obtenu » et date de l'accord (pas avant la
+  réception du congé, pas après aujourd'hui), puis la confirmation. Les
+  deux sont gardées sur la ligne archivée (migration additive 0089,
+  `accord_annulation_autre_partie`, `date_accord_annulation`, CHECK) et dans
+  le journal d'audit, affichées dans l'historique du préavis. Refusée (400)
+  sans elles : un ancien desktop ne peut plus annuler. La clôture par
+  « Réparer le préavis » (préavis incohérent) n'est pas une annulation de
+  congé : inchangée. Migration testée sur la base jetable seulement, à
+  appliquer avant le backend au déploiement. Tests : DTO, intégration
+  (accord gardé ; refus : case, date invalide, future, avant la réception ;
+  CHECK), e2e (formulaire, refus de l'API, historique).
 
 ---
 

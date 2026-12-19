@@ -146,11 +146,14 @@ export function texteCorrectionPreavis({
 export function texteAnnulationPreavis({
   numeroAppartement,
   dateFinPreavis,
-  dateFinBailAvant
+  dateFinBailAvant,
+  dateAccord
 }: {
   numeroAppartement: string;
   dateFinPreavis: string;
   dateFinBailAvant: string | null;
+  // Point 32 (décision 2 du 2026-12-19).
+  dateAccord: string;
 }): TexteConfirmation {
   return {
     titre: "Annuler le préavis ?",
@@ -161,7 +164,8 @@ export function texteAnnulationPreavis({
         : "Le bail redeviendra actif, sans date de fin.",
       "Les loyers seront de nouveau générés chaque mois en entier.",
       PHRASE_RECALAGE_RECUL,
-      "Le préavis annulé reste dans l'historique."
+      `Accord de l'autre partie obtenu le ${formaterDateCourteFr(dateAccord)}.`,
+      "Le préavis annulé reste dans l'historique, avec cet accord."
     ].join(" "),
     libelleConfirmer: "Annuler le préavis",
     libelleEnCours: "Annulation…",

@@ -167,6 +167,45 @@ describe("Migration 0079 — bail_preavis (intégration Postgres réelle)", () =
         dansUnSavepoint((tx) => tx.insert(bailPreavis).values(valeursPreavis({ motifFin: "annule" })))
       ).rejects.toThrow(/bail_preavis_archivage_coherent/);
     });
+
+    // Migration 0089 (point 32, décision 2 du 2026-12-19).
+    it("accord d'annulation : avec sa date, seulement sur une annulation, toujours « obtenu » ; posé à l'archivage, puis figé", async () => {
+      const archivee = { archivedAt: new Date(), motifFin: "annule" as const };
+      await expect(
+        dansUnSavepoint((tx) =>
+          tx.insert(bailPreavis).values(valeursPreavis({ ...archivee, accordAnnulationAutrePartie: true }))
+        )
+      ).rejects.toThrow(/bail_preavis_accord_annulation/);
+      await expect(
+        dansUnSavepoint((tx) =>
+          tx.insert(bailPreavis).values(valeursPreavis({ ...archivee, accordAnnulationAutrePartie: false, dateAccordAnnulation: "2027-02-03" }))
+        )
+      ).rejects.toThrow(/bail_preavis_accord_annulation/);
+      await expect(
+        dansUnSavepoint((tx) =>
+          tx
+            .insert(bailPreavis)
+            .values(
+              valeursPreavis({ archivedAt: new Date(), motifFin: "corrige", accordAnnulationAutrePartie: true, dateAccordAnnulation: "2027-02-03" })
+            )
+        )
+      ).rejects.toThrow(/bail_preavis_accord_annulation/);
+
+      // Ligne existante sans accord (antérieure à 0089) : toujours valide.
+      const ancienne = await preavisEnBase(archivee);
+      expect(ancienne.accordAnnulationAutrePartie).toBeNull();
+
+      const active = await preavisEnBase();
+      await db
+        .update(bailPreavis)
+        .set({ ...archivee, accordAnnulationAutrePartie: true, dateAccordAnnulation: "2027-02-03" })
+        .where(eq(bailPreavis.id, active.id));
+      await expect(
+        dansUnSavepoint((tx) =>
+          tx.update(bailPreavis).set({ dateAccordAnnulation: "2027-02-04" }).where(eq(bailPreavis.id, active.id))
+        )
+      ).rejects.toThrow(/Modification interdite/);
+    });
   });
 
   describe("triggers", () => {

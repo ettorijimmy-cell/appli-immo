@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   libelleChoixReparationPreavis,
   textePreavisARegulariser,
@@ -37,6 +37,15 @@ import { dateRelative, expect, test } from "./fixtures";
 interface PaiementDecompose extends PaiementApi {
   loyerHorsCharges: string | null;
   charges: string | null;
+}
+
+// Point 32 (décision 2 du 2026-12-19) : accord de l'autre partie, daté du
+// jour, avant la confirmation de l'annulation.
+async function accorderAnnulation(section: Locator): Promise<void> {
+  const formulaire = section.getByRole("form", { name: "Accord pour annuler le préavis" });
+  await formulaire.getByLabel("Accord de l'autre partie obtenu").check();
+  await formulaire.getByLabel("Date de l'accord").fill(dateRelative(0));
+  await formulaire.getByRole("button", { name: "Continuer" }).click();
 }
 
 interface PreavisApi {
@@ -212,18 +221,34 @@ test("préavis reçu (durée et date de fin proposées), corrigé puis annulé, 
   expect(apresCorrection.historique).toEqual([expect.objectContaining({ dateFin: fin, motifFin: "corrige" })]);
   expect(await echeancesDu(api, bail.id)).toEqual(apresDeclaration);
 
-  // Annulation : « Annuler » de la confirmation ne change rien, puis le bail
-  // redevient actif, sans date de fin.
+  // Annulation (point 32, décision 2 du 2026-12-19) : accord de l'autre
+  // partie obligatoire, case cochée et date ; sans elles, « Continuer » reste
+  // inactif et le serveur refuse. « Annuler » de la confirmation ne change
+  // rien, puis le bail redevient actif, sans date de fin.
   await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  const formulaireAccord = section.getByRole("form", { name: "Accord pour annuler le préavis" });
+  await expect(formulaireAccord).toContainText("Un congé délivré ne s'annule qu'avec l'accord de l'autre partie (le bailleur, le congé venant du locataire).");
+  const continuerAnnulation = formulaireAccord.getByRole("button", { name: "Continuer" });
+  await expect(continuerAnnulation).toBeDisabled();
+  await formulaireAccord.getByLabel("Date de l'accord").fill(aujourdhui);
+  await expect(continuerAnnulation).toBeDisabled();
+  await formulaireAccord.getByLabel("Date de l'accord").fill("");
+  await formulaireAccord.getByLabel("Accord de l'autre partie obtenu").check();
+  await expect(continuerAnnulation).toBeDisabled();
+  const refusSansAccord = await api.patch(`/baux/${bail.id}/preavis/annuler`, { data: {} });
+  expect(refusSansAccord.status()).toBe(400);
+  await formulaireAccord.getByLabel("Date de l'accord").fill(aujourdhui);
+  await continuerAnnulation.click();
   const confirmationAnnulation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
   await expect(confirmationAnnulation).toContainText(
-    texteAnnulationPreavis({ numeroAppartement: logement.numeroAppartement, dateFinPreavis: fin, dateFinBailAvant: null }).explication
+    texteAnnulationPreavis({ numeroAppartement: logement.numeroAppartement, dateFinPreavis: fin, dateFinBailAvant: null, dateAccord: aujourdhui })
+      .explication
   );
   await confirmationAnnulation.getByRole("button", { name: "Annuler", exact: true }).click();
   await expect(confirmationAnnulation).toBeHidden();
   expect(await lire<BailApi>(api, `/baux/${bail.id}`)).toMatchObject({ statut: "preavis", dateFin: fin });
 
-  await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  await continuerAnnulation.click();
   await confirmationAnnulation.getByRole("button", { name: "Annuler le préavis" }).click();
   await expect(confirmationAnnulation).toBeHidden();
   await expect(statutAffiche(page)).toHaveText("Actif");
@@ -232,6 +257,12 @@ test("préavis reçu (durée et date de fin proposées), corrigé puis annulé, 
   const apresAnnulation = await lire<PreavisApi>(api, `/baux/${bail.id}/preavis`);
   expect(apresAnnulation.actif).toBeNull();
   expect(apresAnnulation.historique.map((ligne) => ligne.motifFin).sort()).toEqual(["annule", "corrige"]);
+  expect(apresAnnulation.historique).toContainEqual(
+    expect.objectContaining({ motifFin: "annule", accordAnnulationAutrePartie: true, dateAccordAnnulation: aujourdhui })
+  );
+  await expect(section.getByRole("listitem").filter({ hasText: "annulé" })).toHaveText(
+    `Congé du locataire, reçu le ${dateFr(aujourdhui)}, fin au ${dateFr(fin)} — annulé, accord de l'autre partie obtenu le ${dateFr(aujourdhui)}`
+  );
   // Mois de fin déjà plein : rien à remonter ; aucun mois manquant jusqu'à
   // ce mois-ci. Le mois suivant, redevenu dû, est recréé tout de suite
   // (correctif du défaut B : le job ne le générerait jamais, l'échéance
@@ -308,6 +339,7 @@ test("préavis finissant aujourd'hui : mois de fin au prorata au centime, remis 
 
   // Annulation : le mois de fin redevient dû en entier.
   await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  await accorderAnnulation(section);
   const confirmationAnnulation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
   await confirmationAnnulation.getByRole("button", { name: "Annuler le préavis" }).click();
   await expect(confirmationAnnulation).toBeHidden();
@@ -449,6 +481,7 @@ test("annulation du préavis après une révision de loyer : faite, avertissemen
   const avertissement = section.getByRole("note", { name: "Avertissement du préavis" });
   await expect(avertissement).toHaveCount(0);
   await section.getByRole("button", { name: "Annuler le préavis" }).click();
+  await accorderAnnulation(section);
   const confirmation = page.getByRole("dialog", { name: "Annuler le préavis ?" });
   await confirmation.getByRole("button", { name: "Annuler le préavis" }).click();
   await expect(confirmation).toBeHidden();

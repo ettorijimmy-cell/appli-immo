@@ -88,12 +88,24 @@ describe("confirmations", () => {
   });
 
   it("annulation : bail actif, date de fin d'origine rétablie ou retirée, mois remis pleins", () => {
-    const avecDate = texteAnnulationPreavis({ numeroAppartement: "1", dateFinPreavis: "2027-04-15", dateFinBailAvant: "2029-09-30" });
+    const avecDate = texteAnnulationPreavis({
+      numeroAppartement: "1",
+      dateFinPreavis: "2027-04-15",
+      dateFinBailAvant: "2029-09-30",
+      dateAccord: "2027-02-03"
+    });
     expect(avecDate.titre).toBe("Annuler le préavis ?");
     expect(avecDate.objet).toBe("Logement n° 1, préavis jusqu'au 15/04/2027");
     expect(avecDate.explication).toMatch(/^Le bail redeviendra actif, avec sa date de fin d'origine \(30\/09\/2029\)\. Les loyers seront de nouveau générés chaque mois en entier\./);
-    expect(avecDate.explication).toMatch(/Le préavis annulé reste dans l'historique\.$/);
-    const sansDate = texteAnnulationPreavis({ numeroAppartement: "1", dateFinPreavis: "2027-04-15", dateFinBailAvant: null });
+    expect(avecDate.explication).toMatch(
+      /Accord de l'autre partie obtenu le 03\/02\/2027\. Le préavis annulé reste dans l'historique, avec cet accord\.$/
+    );
+    const sansDate = texteAnnulationPreavis({
+      numeroAppartement: "1",
+      dateFinPreavis: "2027-04-15",
+      dateFinBailAvant: null,
+      dateAccord: "2027-02-03"
+    });
     expect(sansDate.explication).toMatch(/^Le bail redeviendra actif, sans date de fin\./);
   });
 

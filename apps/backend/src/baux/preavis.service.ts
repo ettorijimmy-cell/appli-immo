@@ -8,6 +8,7 @@ import {
   dateFinPreavisProposee,
   datesArchiveesDuPreavisEnCours,
   echeancesSauteesACreer,
+  estDateIsoValide,
   formaterDateCourteFr,
   formeDuChoixReparation,
   MESSAGE_SITUATION_PREAVIS_CHANGEE,
@@ -46,6 +47,7 @@ import { AuditService } from "../audit/audit.service";
 import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { DATABASE_CONNECTION } from "../database/database.module";
+import { MESSAGE_ACCORD_ANNULATION_OBLIGATOIRE, type AnnulerPreavisDto } from "./dto/annuler-preavis.dto";
 import type { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
 import type { ApercuReparationPreavisDto, ReparerPreavisDto } from "./dto/reparer-preavis.dto";
 
@@ -121,6 +123,8 @@ export interface Preavis {
   dateFin: string;
   dateFinBailAvant: string | null;
   motifFin: LignePreavis["motifFin"];
+  accordAnnulationAutrePartie: boolean | null;
+  dateAccordAnnulation: string | null;
   declareeLe: Date;
   declareePar: string;
   archivedAt: Date | null;
@@ -202,6 +206,8 @@ function versPreavis(ligne: LignePreavis): Preavis {
     dateFin: ligne.dateFin,
     dateFinBailAvant: ligne.dateFinBailAvant,
     motifFin: ligne.motifFin,
+    accordAnnulationAutrePartie: ligne.accordAnnulationAutrePartie,
+    dateAccordAnnulation: ligne.dateAccordAnnulation,
     declareeLe: ligne.declareeLe,
     declareePar: ligne.declareePar,
     archivedAt: ligne.archivedAt
@@ -339,9 +345,22 @@ export class PreavisService {
     });
   }
 
-  async annuler(bailId: string): Promise<ResultatActionPreavis> {
+  // Point 32 (décision 2 du 2026-12-19) : accord de l'autre partie
+  // obligatoire (case cochée et date), gardé sur la ligne archivée. Le DTO
+  // ne contrôle que le format ; revérifié ici pour un appel interne. Date :
+  // pas dans le futur (Paris), pas avant la réception du congé.
+  async annuler(bailId: string, accord: AnnulerPreavisDto): Promise<ResultatActionPreavis> {
     await this.resoudreBailAvecAppartenance(bailId);
     const utilisateurId = this.utilisateurObligatoire();
+    if (accord.accordAutrePartie !== true) {
+      throw new BadRequestException(MESSAGE_ACCORD_ANNULATION_OBLIGATOIRE);
+    }
+    if (!estDateIsoValide(accord.dateAccord)) {
+      throw new BadRequestException("La date de l'accord de l'autre partie est invalide.");
+    }
+    if (accord.dateAccord > dateDuJourParis()) {
+      throw new BadRequestException("La date de l'accord de l'autre partie ne peut pas être dans le futur.");
+    }
 
     return this.dansTransaction(async (tx) => {
       const bailVerrouille = await this.verrouillerBail(tx, bailId);
@@ -351,6 +370,11 @@ export class PreavisService {
       if (dateDuJourParis() > active.dateFin) {
         throw new ConflictException(
           "Le préavis est terminé : il ne peut plus être annulé. Résiliez le bail à la date de fin du préavis ou avant."
+        );
+      }
+      if (accord.dateAccord < active.dateReception) {
+        throw new BadRequestException(
+          `La date de l'accord de l'autre partie ne peut pas précéder la réception du congé (${formaterDateCourteFr(active.dateReception)}).`
         );
       }
 
@@ -366,7 +390,12 @@ export class PreavisService {
         tx,
         bailPreavis,
         active.id,
-        { archivedAt: new Date(), motifFin: "annule" },
+        {
+          archivedAt: new Date(),
+          motifFin: "annule",
+          accordAnnulationAutrePartie: true,
+          dateAccordAnnulation: accord.dateAccord
+        },
         utilisateurId
       );
       const bailApres = await this.ecrireBail(
@@ -381,7 +410,13 @@ export class PreavisService {
           entiteId: active.id,
           utilisateurId,
           donneesAvant: { id: active.id, dateFin: active.dateFin },
-          donneesApres: { action: "annulation", bailId, dateFinBailRetablie: active.dateFinBailAvant }
+          donneesApres: {
+            action: "annulation",
+            bailId,
+            dateFinBailRetablie: active.dateFinBailAvant,
+            accordAutrePartie: true,
+            dateAccord: accord.dateAccord
+          }
         },
         tx
       );

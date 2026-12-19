@@ -26,6 +26,7 @@ import { BienModule } from "../bien/bien.module";
 import { BienService } from "../bien/bien.service";
 import { CandidatsModule } from "../candidats/candidats.module";
 import { CommonModule } from "../common/common.module";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { EncryptionModule } from "../crypto/encryption.module";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
@@ -47,6 +48,10 @@ import { BauxModule } from "./baux.module";
 import { BauxService } from "./baux.service";
 import type { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
 import { PreavisService } from "./preavis.service";
+
+// Point 32 (décision 2 du 2026-12-19) : annulation avec l'accord de l'autre
+// partie, daté du jour (même horloge, simulée, que le service).
+const accordAnnulation = () => ({ accordAutrePartie: true as const, dateAccord: dateDuJourParis() });
 
 // Préavis d'un bail (résiliation, conception 2 « vrai préavis », commit 3a,
 // décisions de Jimmy du 2026-11-15). Bail de l'audit : 550 € = 500 + 50,
@@ -488,7 +493,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       expect((await lireBail(bailId)).dateFin).toBe("2027-04-15");
       aujourdHui("2027-04-15");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat).toMatchObject({ statut: "actif", dateFin: "2029-09-30" });
       expect(resultat.preavis).toMatchObject({ motifFin: "annule", dateFinBailAvant: "2029-09-30" });
@@ -499,20 +504,64 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await verifierCoherence(bailId);
     });
 
+    // Point 32 (décision 2 du 2026-12-19) : accord de l'autre partie
+    // obligatoire, gardé sur la ligne archivée ; refusé sans lui.
+    it("accord de l'autre partie et sa date gardés dans l'historique du préavis et le journal d'audit", async () => {
+      aujourdHui("2027-02-10");
+      const bailId = await bailAvecEcheances(["2027-02"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+
+      const resultat = await dansMonOrganisation(() =>
+        preavisService.annuler(bailId, { accordAutrePartie: true, dateAccord: "2027-02-03" })
+      );
+
+      expect(resultat.preavis).toMatchObject({
+        motifFin: "annule",
+        accordAnnulationAutrePartie: true,
+        dateAccordAnnulation: "2027-02-03"
+      });
+      const consulte = await dansMonOrganisation(() => preavisService.consulter(bailId));
+      expect(consulte.historique).toEqual([
+        expect.objectContaining({ motifFin: "annule", accordAnnulationAutrePartie: true, dateAccordAnnulation: "2027-02-03" })
+      ]);
+      await verifierCoherence(bailId);
+    });
+
+    it.each([
+      ["case non cochée", { accordAutrePartie: false, dateAccord: "2027-02-03" }, /exige l'accord de l'autre partie/],
+      ["date invalide", { accordAutrePartie: true, dateAccord: "2027-02-30" }, /date de l'accord de l'autre partie est invalide/],
+      ["date dans le futur", { accordAutrePartie: true, dateAccord: "2027-02-11" }, /ne peut pas être dans le futur/],
+      ["date avant la réception du congé", { accordAutrePartie: true, dateAccord: "2027-01-14" }, /ne peut pas précéder la réception du congé \(15\/01\/2027\)/]
+    ])("refusée (400) : %s ; le préavis reste en cours", async (_cas, accord, message) => {
+      aujourdHui("2027-02-10");
+      const bailId = await bailAvecEcheances(["2027-02"]);
+      await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
+
+      const appel = dansMonOrganisation(() => preavisService.annuler(bailId, accord as never));
+      await expect(appel).rejects.toThrow(BadRequestException);
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accord as never))).rejects.toThrow(message);
+
+      expect((await lireBail(bailId)).statut).toBe("preavis");
+      const consulte = await dansMonOrganisation(() => preavisService.consulter(bailId));
+      expect(consulte.actif).not.toBeNull();
+      expect(consulte.historique).toEqual([]);
+      await verifierCoherence(bailId);
+    });
+
     it("après la date de fin du préavis : 409, rien ne change", async () => {
       aujourdHui("2027-04-02");
       const bailId = await bailAvecEcheances(["2027-02", "2027-03", "2027-04"]);
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
       aujourdHui("2027-04-16");
 
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(/Le préavis est terminé/);
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(/Le préavis est terminé/);
       expect((await lireBail(bailId)).statut).toBe("preavis");
       await verifierCoherence(bailId);
     });
 
     it("sans préavis en cours : 409", async () => {
       const bailId = await bailAvecEcheances(["2027-02"]);
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(/pas de préavis en cours/);
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(/pas de préavis en cours/);
     });
   });
 
@@ -528,7 +577,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await expect(
         dansUneAutreOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-03-31")))
       ).rejects.toThrow(NotFoundException);
-      await expect(dansUneAutreOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(NotFoundException);
+      await expect(dansUneAutreOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(NotFoundException);
       await expect(dansMonOrganisation(() => preavisService.consulter(randomUUID()))).rejects.toThrow(NotFoundException);
 
       expect((await lireBail(bailId)).dateFin).toBe("2027-04-15");
@@ -557,7 +606,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       const { bailId, archivees } = await declarerAvecMaiAVenir();
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.statut).toBe("actif");
       const mai = await echeanceDuMois(bailId, "2027-05");
@@ -621,7 +670,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       expect(declaration.realignement.echeancesConservees.map((c) => c.paiementId)).toEqual([mai.id]);
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.realignement.echeancesCreees).toEqual([]);
       expect((await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-05"))).toHaveLength(1);
@@ -642,7 +691,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-30")));
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.realignement.echeancesCreees.map((e) => e.dateEcheance)).toEqual(["2027-05-05"]);
       expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00", statut: "impaye" });
@@ -657,7 +706,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-30", { modeRemise: "main_propre" })));
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([["2027-05-05", "550.00"]]);
     });
@@ -672,7 +721,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       expect(avance.realignement.echeancesArchivees).toHaveLength(2);
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([
         ["2027-05-05", "550.00"],
@@ -699,7 +748,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
         .where(and(eq(bailPreavis.bailId, bailId), isNull(bailPreavis.archivedAt)));
       expect(mai.archivedAt).not.toBeNull();
       expect(mai.archivedAt!.getTime()).toBe(ligne!.declareeLe.getTime());
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
       expect(resultat.realignement.echeancesCreees.map((e) => e.dateEcheance)).toEqual(["2027-05-05"]);
     });
 
@@ -724,7 +773,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       aujourdHui("2027-04-10");
       const avant = await echeancesLoyer(bailId);
 
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(
         "Un trop-perçu de l'échéance du 05/04/2027 a déjà été remboursé"
       );
 
@@ -792,7 +841,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       const corrigee = await dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-30")));
       expect(corrigee.preavis?.dateFinBailAvant).toBe("2029-09-30");
 
-      const annulee = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const annulee = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(annulee).toMatchObject({ statut: "actif", dateFin: "2029-09-30" });
       const audit = await db.select().from(journalAudit).where(eq(journalAudit.entiteType, "bail_preavis"));
@@ -833,7 +882,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await alertesJobService.genererEcheancesRecurrentes("2027-05-10");
       expect((await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-05"))).toHaveLength(1);
 
-      await dansMonOrganisation(() => preavisService.annuler(bailId));
+      await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
       await alertesJobService.genererEcheancesRecurrentes("2027-05-11");
       expect((await echeancesLoyer(bailId)).filter((e) => e.dateEcheance.startsWith("2027-05"))).toHaveLength(1);
       expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00" });
@@ -847,7 +896,7 @@ describe("Préavis : déclarer, corriger, annuler (intégration Postgres réelle
       await expect(dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(
         /ne correspond pas à celle du préavis \(15\/04\/2027\) : réparez le préavis/
       );
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(
         /ne correspond pas à celle du préavis \(15\/04\/2027\) : réparez le préavis/
       );
     });

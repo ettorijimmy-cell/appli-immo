@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post } from "@nestjs/common";
+import { AnnulerPreavisDto } from "./dto/annuler-preavis.dto";
 import { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
 import { ApercuReparationPreavisDto, ReparerPreavisDto } from "./dto/reparer-preavis.dto";
 import { PreavisService } from "./preavis.service";
@@ -25,8 +26,8 @@ export class PreavisController {
   }
 
   @Patch(":id/preavis/annuler")
-  annuler(@Param("id") id: string) {
-    return this.preavisService.annuler(id);
+  annuler(@Param("id") id: string, @Body() dto: AnnulerPreavisDto) {
+    return this.preavisService.annuler(id, dto);
   }
 
   // Réparation d'un préavis incohérent (commit 9 des petites suites).

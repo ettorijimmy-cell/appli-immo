@@ -1,0 +1,3 @@
+ALTER TABLE "bail_preavis" ADD COLUMN "accord_annulation_autre_partie" boolean;--> statement-breakpoint
+ALTER TABLE "bail_preavis" ADD COLUMN "date_accord_annulation" date;--> statement-breakpoint
+ALTER TABLE "bail_preavis" ADD CONSTRAINT "bail_preavis_accord_annulation" CHECK (("bail_preavis"."accord_annulation_autre_partie" IS NULL AND "bail_preavis"."date_accord_annulation" IS NULL) OR ("bail_preavis"."motif_fin" = 'annule' AND "bail_preavis"."accord_annulation_autre_partie" = true AND "bail_preavis"."date_accord_annulation" IS NOT NULL));

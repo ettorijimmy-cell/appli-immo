@@ -403,6 +403,10 @@ export interface Preavis {
   dateFin: string;
   dateFinBailAvant: string | null;
   motifFin: "corrige" | "annule" | "resilie" | null;
+  // Annulation (point 32 du 2026-12-19) : accord de l'autre partie et sa
+  // date ; null pour les autres motifs et les annulations antérieures.
+  accordAnnulationAutrePartie: boolean | null;
+  dateAccordAnnulation: string | null;
   declareeLe: string;
   declareePar: string;
   archivedAt: string | null;
@@ -465,8 +469,17 @@ export function corrigerPreavis(bailId: string, input: DeclarationPreavisInput):
   });
 }
 
-export function annulerPreavis(bailId: string): Promise<ResultatActionPreavis> {
-  return authenticatedFetch<ResultatActionPreavis>(`/baux/${bailId}/preavis/annuler`, { method: "PATCH" });
+// Point 32 (décision 2 du 2026-12-19) : accord de l'autre partie obligatoire.
+export interface AnnulationPreavisInput {
+  accordAutrePartie: true;
+  dateAccord: string;
+}
+
+export function annulerPreavis(bailId: string, input: AnnulationPreavisInput): Promise<ResultatActionPreavis> {
+  return authenticatedFetch<ResultatActionPreavis>(`/baux/${bailId}/preavis/annuler`, {
+    method: "PATCH",
+    body: JSON.stringify(input)
+  });
 }
 
 // Sortie du locataire : remise des clés et restitution du dépôt de garantie

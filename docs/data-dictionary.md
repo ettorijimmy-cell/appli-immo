@@ -568,6 +568,8 @@ redéploiement PowerSync.
 | date_fin | date, CHECK ≥ `date_reception` | Date de fin **confirmée ou corrigée par Jimmy** ; recopiée dans `baux.date_fin` |
 | date_fin_bail_avant | date, nullable | Valeur de `baux.date_fin` avant la déclaration, rétablie à l'annulation |
 | motif_fin | enum `preavis_motif_fin`, nullable | `corrige` \| `annule` \| `resilie` — pourquoi la ligne n'est plus active. CHECK `bail_preavis_archivage_coherent` : posé si et seulement si `archived_at` l'est |
+| accord_annulation_autre_partie | boolean, nullable | Migration 0089 (point 32, décision 2 de Jimmy du 2026-12-19) : « accord de l'autre partie obtenu », case obligatoire de « Annuler le préavis » (`PATCH /baux/:id/preavis/annuler`, corps `{ accordAutrePartie: true, dateAccord }`, 400 sinon), posée à l'archivage `annule`. NULL : autres motifs, annulations antérieures à 0089, clôture par la réparation d'un préavis incohérent |
+| date_accord_annulation | date, nullable | Migration 0089 : date de cet accord ; pas avant `date_reception`, pas après aujourd'hui (Paris), 400 sinon. CHECK `bail_preavis_accord_annulation` : les deux colonnes NULL, ou `motif_fin = 'annule'`, accord `true` et date renseignée. Figées ensuite comme le reste de la ligne (trigger de 0079 : une ligne archivée ne change plus) |
 | declaree_le | timestamptz | Posé par le serveur |
 | declaree_par | uuid, FK `utilisateurs` | Auteur de la déclaration |
 | archived_at | timestamptz, nullable | Posé à la correction, à l'annulation ou à la résiliation (avec `motif_fin`) |

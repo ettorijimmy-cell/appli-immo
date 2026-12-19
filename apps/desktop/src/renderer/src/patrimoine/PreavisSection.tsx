@@ -34,6 +34,7 @@ import {
   corrigerPreavis,
   declarerPreavis,
   reparerPreavis,
+  type AnnulationPreavisInput,
   type AuteurPreavis,
   type Bail,
   type DeclarationPreavisInput,
@@ -48,7 +49,7 @@ import {
 type ActionEnAttente =
   | { type: "declaration"; input: DeclarationPreavisInput }
   | { type: "correction"; input: DeclarationPreavisInput }
-  | { type: "annulation" }
+  | { type: "annulation"; input: AnnulationPreavisInput }
   | { type: "reparation"; input: ReparationPreavisInput };
 
 type PreavisIncoherent = Extract<PreavisARegulariser, { motif: "preavis_incoherent" }>;
@@ -75,7 +76,7 @@ export function PreavisSection({
   preavis: PreavisDuBail | null;
   onChanged: () => void;
 }): React.JSX.Element | null {
-  const [formulaire, setFormulaire] = useState<"aucun" | "declaration" | "correction" | "reparation">("aucun");
+  const [formulaire, setFormulaire] = useState<"aucun" | "declaration" | "correction" | "annulation" | "reparation">("aucun");
   const [enAttente, setEnAttente] = useState<ActionEnAttente | null>(null);
   // `avertissement` : lot 5, P1 (révision de loyer intervenue pendant les
   // mois recalculés ou recréés par une correction ou une annulation).
@@ -129,7 +130,7 @@ export function PreavisSection({
           ? await corrigerPreavis(bail.id, action.input)
           : action.type === "reparation"
             ? await reparerPreavis(bail.id, action.input)
-            : await annulerPreavis(bail.id);
+            : await annulerPreavis(bail.id, action.input);
     setResultat({ texte: texteResultatPreavis(reponse.realignement), avertissement: reponse.avertissement ?? null });
     return reponse;
   }
@@ -152,7 +153,8 @@ export function PreavisSection({
       return texteAnnulationPreavis({
         numeroAppartement,
         dateFinPreavis: actif.dateFin,
-        dateFinBailAvant: actif.dateFinBailAvant
+        dateFinBailAvant: actif.dateFinBailAvant,
+        dateAccord: enAttente.input.dateAccord
       });
     }
     return null;
@@ -260,6 +262,12 @@ export function PreavisSection({
               onValider={(input) => setEnAttente({ type: "correction", input })}
               onAbandon={() => setFormulaire("aucun")}
             />
+          ) : formulaire === "annulation" ? (
+            <FormulaireAccordAnnulation
+              preavis={actif}
+              onValider={(input) => setEnAttente({ type: "annulation", input })}
+              onAbandon={() => setFormulaire("aucun")}
+            />
           ) : (
             <div className="flex gap-3">
               <button
@@ -276,7 +284,7 @@ export function PreavisSection({
                 type="button"
                 onClick={() => {
                   setResultat(null);
-                  setEnAttente({ type: "annulation" });
+                  setFormulaire("annulation");
                 }}
                 className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
@@ -295,6 +303,7 @@ export function PreavisSection({
               <li key={ligne.id}>
                 {LIBELLES_AUTEUR_PREAVIS[ligne.auteur]}, reçu le {formaterDateCourteFr(ligne.dateReception)}, fin au{" "}
                 {formaterDateCourteFr(ligne.dateFin)} — {libelleMotifFin(ligne.motifFin)}
+                {ligne.dateAccordAnnulation && `, accord de l'autre partie obtenu le ${formaterDateCourteFr(ligne.dateAccordAnnulation)}`}
               </li>
             ))}
           </ul>
@@ -397,6 +406,68 @@ function ChoixDateReparation({
         </button>
       </div>
     </fieldset>
+  );
+}
+
+// Annulation d'un préavis (point 32, décision 2 de Jimmy du 2026-12-19) :
+// un congé délivré ne s'annule qu'avec l'accord de l'autre partie. Case
+// obligatoire et date de l'accord (pas avant la réception du congé, pas
+// après aujourd'hui) ; le serveur reste l'arbitre. Puis la confirmation.
+function FormulaireAccordAnnulation({
+  preavis,
+  onValider,
+  onAbandon
+}: {
+  preavis: Preavis;
+  onValider: (input: AnnulationPreavisInput) => void;
+  onAbandon: () => void;
+}): React.JSX.Element {
+  const [accord, setAccord] = useState(false);
+  const [dateAccord, setDateAccord] = useState("");
+  const autrePartie = preavis.auteur === "locataire" ? "le bailleur" : "le locataire";
+  const pret = accord && estDateIsoValide(dateAccord);
+
+  function valider(event: FormEvent): void {
+    event.preventDefault();
+    if (pret) {
+      onValider({ accordAutrePartie: true, dateAccord });
+    }
+  }
+
+  return (
+    <form onSubmit={valider} aria-label="Accord pour annuler le préavis" className="space-y-2 rounded-md border border-slate-200 p-3 text-sm">
+      <p className="text-slate-600">
+        Un congé délivré ne s'annule qu'avec l'accord de l'autre partie ({autrePartie}, le congé venant{" "}
+        {preavis.auteur === "locataire" ? "du locataire" : "du bailleur"}).
+      </p>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={accord} onChange={(event) => setAccord(event.target.checked)} />
+        Accord de l'autre partie obtenu
+      </label>
+      <label className="block space-y-1">
+        <span className="text-slate-700">Date de l'accord</span>
+        <input
+          type="date"
+          value={dateAccord}
+          min={preavis.dateReception}
+          max={aujourdHuiParis()}
+          onChange={(event) => setDateAccord(event.target.value)}
+          className="block rounded-md border border-slate-300 px-3 py-2"
+        />
+      </label>
+      <div className="flex gap-3">
+        <button
+          type="submit"
+          disabled={!pret}
+          className="rounded-md bg-slate-900 px-3 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          Continuer
+        </button>
+        <button type="button" onClick={onAbandon} className="text-slate-500 hover:text-slate-700">
+          Abandonner
+        </button>
+      </div>
+    </form>
   );
 }
 

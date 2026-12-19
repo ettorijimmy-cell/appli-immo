@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, pgEnum, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgEnum, pgTable, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { baux } from "./baux";
 import { auditColumns } from "./columns.helpers";
 import { organisations } from "./organisations";
@@ -78,6 +78,14 @@ export const bailPreavis = pgTable(
     // baux.date_fin avant la déclaration, rétablie à l'annulation.
     dateFinBailAvant: date("date_fin_bail_avant"),
     motifFin: preavisMotifFinEnum("motif_fin"),
+    // Annulation (point 32, décision 2 de Jimmy du 2026-12-19) : un congé
+    // délivré ne s'annule qu'avec l'accord de l'autre partie. Case « accord
+    // de l'autre partie obtenu » (toujours vraie quand renseignée) et date
+    // de l'accord, posées à l'archivage « annule » par l'action « Annuler le
+    // préavis » (migration 0089). NULL : lignes antérieures, autres motifs
+    // de fin, clôture par la réparation d'un préavis incohérent.
+    accordAnnulationAutrePartie: boolean("accord_annulation_autre_partie"),
+    dateAccordAnnulation: date("date_accord_annulation"),
     declareeLe: timestamp("declaree_le", { withTimezone: true }).notNull(),
     declareePar: uuid("declaree_par")
       .notNull()
@@ -99,6 +107,12 @@ export const bailPreavis = pgTable(
     check(
       "bail_preavis_archivage_coherent",
       sql`(${table.archivedAt} IS NULL) = (${table.motifFin} IS NULL)`
+    ),
+    // Accord et date ensemble, seulement sur une annulation, et l'accord
+    // toujours « obtenu ».
+    check(
+      "bail_preavis_accord_annulation",
+      sql`(${table.accordAnnulationAutrePartie} IS NULL AND ${table.dateAccordAnnulation} IS NULL) OR (${table.motifFin} = 'annule' AND ${table.accordAnnulationAutrePartie} = true AND ${table.dateAccordAnnulation} IS NOT NULL)`
     )
   ]
 );

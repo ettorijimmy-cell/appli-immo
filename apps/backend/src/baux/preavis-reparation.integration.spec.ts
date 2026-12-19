@@ -27,6 +27,7 @@ import { BienModule } from "../bien/bien.module";
 import { BienService } from "../bien/bien.service";
 import { CandidatsModule } from "../candidats/candidats.module";
 import { CommonModule } from "../common/common.module";
+import { dateDuJourParis } from "../common/date-paris";
 import { RequestContextService } from "../common/request-context";
 import { EncryptionModule } from "../crypto/encryption.module";
 import { DATABASE_CONNECTION, DatabaseModule } from "../database/database.module";
@@ -49,6 +50,10 @@ import { BauxService } from "./baux.service";
 import type { DeclarerPreavisDto } from "./dto/declarer-preavis.dto";
 import type { ReparerPreavisDto } from "./dto/reparer-preavis.dto";
 import { PreavisService } from "./preavis.service";
+
+// Point 32 (décision 2 du 2026-12-19) : annulation avec l'accord de l'autre
+// partie, daté du jour (même horloge, simulée, que le service).
+const accordAnnulation = () => ({ accordAutrePartie: true as const, dateAccord: dateDuJourParis() });
 
 // Réparation des préavis incohérents (commit 9 des petites suites,
 // décisions de Jimmy du 2026-11-29) : POST /baux/:id/preavis/reparer.
@@ -392,7 +397,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       const bailId = await bailAvecEcheances(["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"]);
       await dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-15")));
       aujourdHui("2027-01-25");
-      await dansMonOrganisation(() => preavisService.annuler(bailId));
+      await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
       aujourdHui("2027-03-01");
       const mai = await echeanceDuMois(bailId, "2027-05");
       await db.update(paiements).set({ archivedAt: new Date() }).where(eq(paiements.id, mai.id));
@@ -538,7 +543,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       const mai = await echeanceDuMois(bailId, "2027-05");
       aujourdHui("2027-04-25");
 
-      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(annulation.realignement.echeancesCreees).toEqual([]);
       expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ id: mai.id, montant: "550.00" });
@@ -554,7 +559,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       expect(reparation.realignement.echeancesArchivees).toHaveLength(2);
       aujourdHui("2027-04-20");
 
-      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const annulation = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(annulation.realignement.echeancesCreees.map((e) => [e.dateEcheance, e.montant])).toEqual([
         ["2027-05-05", "550.00"],
@@ -1432,7 +1437,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         "Le bail est en préavis, mais aucun préavis n'est enregistré : réparez le préavis depuis la fiche du bail (« Réparer le préavis »).";
 
       await expect(dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(attendu);
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(attendu);
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(attendu);
       await expect(dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(attendu);
     });
 
@@ -1444,7 +1449,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         "La date de fin du bail (30/04/2027) ne correspond pas à celle du préavis (15/04/2027) : réparez le préavis depuis la fiche du bail (« Réparer le préavis »).";
 
       await expect(dansMonOrganisation(() => preavisService.corriger(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(attendu);
-      await expect(dansMonOrganisation(() => preavisService.annuler(bailId))).rejects.toThrow(attendu);
+      await expect(dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()))).rejects.toThrow(attendu);
       await expect(dansMonOrganisation(() => preavisService.declarer(bailId, congeLocataire("2027-04-20")))).rejects.toThrow(attendu);
       await expect(dansMonOrganisation(() => bauxService.resilier(bailId, { dateFin: "2027-03-15" }))).rejects.toThrow(
         "Le préavis de ce bail est incohérent (date de fin du bail différente de celle du préavis, ou préavis introuvable) : réparez le préavis depuis la fiche du bail (« Réparer le préavis ») avant de résilier."
@@ -1458,7 +1463,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
         "Ce bail est déjà en préavis : corrigez le préavis existant ou annulez-le."
       );
       const actif = await bailAvecEcheances(["2027-02"]);
-      await expect(dansMonOrganisation(() => preavisService.annuler(actif))).rejects.toThrow("Ce bail n'a pas de préavis en cours.");
+      await expect(dansMonOrganisation(() => preavisService.annuler(actif, accordAnnulation()))).rejects.toThrow("Ce bail n'a pas de préavis en cours.");
     });
   });
 
@@ -1518,7 +1523,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       await revise(bailId, "2027-04-05");
       aujourdHui("2027-04-10");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.avertissement).toBe(avertissementRevision("05/04/2027", "d'avril 2027"));
       expect(resultat.statut).toBe("actif");
@@ -1535,7 +1540,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       const autre = await bailEnPreavisAuQuinzeAvril();
       await revise(autre, "2027-04-05", "correction");
       aujourdHui("2027-04-10");
-      expect((await dansMonOrganisation(() => preavisService.annuler(autre))).avertissement).toBeNull();
+      expect((await dansMonOrganisation(() => preavisService.annuler(autre, accordAnnulation()))).avertissement).toBeNull();
     });
 
     it("corriger en rapprochant la fin (30/06 → 15/04) après une révision du 01/05 : avertissement à partir d'avril, avril au prorata du loyer actuel, mai archivé", async () => {
@@ -1599,7 +1604,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       );
       aujourdHui("2027-04-20");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
       expect(resultat.statut).toBe("actif");
       expect(resultat.avertissement).toBeNull();
     });
@@ -1668,7 +1673,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       // Effet le 06/06, après l'échéance de juin (05/06) : juin garde 50,00 €.
       await corrigerProvisions(bailId, "2027-06-06", "60.00");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(resultat.statut).toBe("actif");
       expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "550.00", charges: "50.00", statut: "partiel" });
@@ -1688,7 +1693,7 @@ describe("Préavis : réparation des formes incohérentes (intégration Postgres
       aujourdHui("2027-06-10");
       await corrigerProvisions(bailId, "2027-06-01", "60.00");
 
-      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId));
+      const resultat = await dansMonOrganisation(() => preavisService.annuler(bailId, accordAnnulation()));
 
       expect(await echeanceDuMois(bailId, "2027-06")).toMatchObject({ montant: "560.00", charges: "60.00", statut: "impaye" });
       expect(await echeanceDuMois(bailId, "2027-05")).toMatchObject({ montant: "550.00", charges: "50.00" });
