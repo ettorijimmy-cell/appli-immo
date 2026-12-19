@@ -225,13 +225,6 @@ function ChampsGarantFormulaire({
           onChange={(event) => modifier({ lieuNaissance: event.target.value })}
           className={CLASSE_CHAMP}
         />
-        <input
-          id={id("nationalite")}
-          placeholder="Nationalité"
-          value={champs.nationalite}
-          onChange={(event) => modifier({ nationalite: event.target.value })}
-          className={CLASSE_CHAMP}
-        />
       </div>
     </div>
   );

@@ -133,9 +133,17 @@ describe("formulaires garant", () => {
       ville: null,
       dateNaissance: "1970-01-02",
       lieuNaissance: null,
-      nationalite: null,
       locataireId: "loc-1"
     });
+  });
+
+  // Point 10 (décision 2 du 2026-12-19) : nationalité plus saisie ni
+  // envoyée ; une valeur déjà en base n'est jamais effacée par le formulaire.
+  it("nationalité jamais envoyée, ni à la création ni à la modification", () => {
+    expect(modificationGarant(champsGarantDepuis(garant))).not.toHaveProperty("nationalite");
+    expect(creationGarant("bail-1", { ...champsGarantVides(), nom: "N", prenom: "P", nationalite: "française" })).not.toHaveProperty(
+      "nationalite"
+    );
   });
 
   it("modification : « Non précisé » est envoyé en null pour effacer le lien", () => {

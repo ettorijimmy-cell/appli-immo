@@ -132,7 +132,6 @@ export class ActeCautionnementDocxService {
         prenom: garant.prenom,
         dateNaissance: garant.dateNaissance,
         lieuNaissance: garant.lieuNaissance,
-        nationalite: garant.nationalite,
         adresse: garant.adresse,
         codePostal: garant.codePostal,
         ville: garant.ville

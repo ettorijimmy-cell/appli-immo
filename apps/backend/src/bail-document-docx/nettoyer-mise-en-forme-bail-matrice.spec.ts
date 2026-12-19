@@ -111,7 +111,6 @@ const CAUTIONS = [
     "téléphone caution": "0622222222",
     "date de naissance caution": "1985-01-01",
     "ville de naissance caution ": "Brive",
-    "nationalité caution": "française",
     "adresse mail caution": "jean@example.com"
   },
   {
@@ -124,7 +123,6 @@ const CAUTIONS = [
     "téléphone caution": "0633333333",
     "date de naissance caution": "1970-02-02",
     "ville de naissance caution ": "Lyon",
-    "nationalité caution": "française",
     "adresse mail caution": "paule@example.com"
   }
 ];

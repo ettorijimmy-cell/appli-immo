@@ -3263,6 +3263,15 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   garant, toujours « Néant ». Toujours aucune ligne d'annexe ni acte de
   caution pour Visale. Tests : texte des deux modèles, rendu (Visale seul,
   aucun garant, contrat Visale joint).
+- **Point 10, nationalité de la caution : fait.** Plus de champ
+  « Nationalité » dans le formulaire du garant (desktop ; rien sur le
+  téléphone), plus exigée par la complétude du bail ni de l'acte, plus
+  imprimée dans le bail (libellé et balise retirés des deux modèles). Aucune
+  donnée effacée : la colonne `garants.nationalite` reste, le formulaire ne
+  renvoie plus la valeur (inchangée en base), l'API l'accepte toujours. Base
+  de dev au 2026-12-19 : 4 garants sur 6 en ont une (sort des valeurs :
+  question à Jimmy). Tests : core (complétudes), formulaire desktop, texte
+  des modèles, rendu (valeur en base jamais imprimée).
 
 ---
 

@@ -420,7 +420,6 @@ export class BailDocumentDocxService {
       garants: garantsDuBail.map((g) => ({
         dateNaissance: g.dateNaissance,
         lieuNaissance: g.lieuNaissance,
-        nationalite: g.nationalite,
         typeGarantie: g.typeGarantie,
         numeroContratVisale: g.numeroContratVisale
       })),
@@ -578,7 +577,6 @@ export class BailDocumentDocxService {
       "téléphone caution": caution.telephone ?? VIDE,
       "date de naissance caution": dateImprimee(caution.dateNaissance),
       "ville de naissance caution ": caution.lieuNaissance ?? VIDE,
-      "nationalité caution": caution.nationalite ?? VIDE,
       "adresse mail caution": caution.email ?? VIDE
     }));
 

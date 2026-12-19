@@ -830,7 +830,9 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     expect(texte.split("Acte de caution solidaire. Nom de la caution :").length - 1).toBe(3);
   });
 
-  it("bloque si un garant rattaché a des champs manquants (date/lieu de naissance, nationalité)", async () => {
+  // Nationalité plus demandée ni imprimée (point 10, décision 2 du
+  // 2026-12-19).
+  it("bloque si un garant rattaché a des champs manquants (date/lieu de naissance), jamais la nationalité", async () => {
     const { bail } = await creerDossierComplet({ avecGarant: false });
     await garantsService.create({
       bailId: bail.id,
@@ -853,7 +855,21 @@ describe("Génération docx du bail (intégration Postgres réelle)", () => {
     const reponse = (erreur as BadRequestException).getResponse() as { champsManquants: string[] };
     expect(reponse.champsManquants).toContain("Garant — date de naissance");
     expect(reponse.champsManquants).toContain("Garant — lieu de naissance");
-    expect(reponse.champsManquants).toContain("Garant — nationalité");
+    expect(reponse.champsManquants).not.toContain("Garant — nationalité");
+  });
+
+  it("caution avec une nationalité déjà en base : jamais imprimée (point 10)", async () => {
+    const { bail } = await creerDossierComplet();
+    const texte = texteDuDocx(
+      (
+        await requestContextService.executerAvecContexte({ utilisateurId: userId }, () =>
+          bailDocumentDocxService.genererDocumentBailDocx(bail.id, {})
+        )
+      ).buffer
+    );
+    expect(texte).toContain("Acte de caution solidaire");
+    expect(texte).not.toContain("Nationalité");
+    expect(texte).not.toContain("Française");
   });
 
   it("consigne un accès dans journal_audit à chaque génération réussie", async () => {

@@ -35,7 +35,6 @@ const DONNEES_COMPLETES: DonneesCompletudeGenerationBail = {
 const CAUTION = {
   dateNaissance: "1980-01-01",
   lieuNaissance: "Lyon",
-  nationalite: "Française",
   typeGarantie: "personne_physique",
   numeroContratVisale: null
 } as const;
@@ -218,17 +217,17 @@ describe("validerCompletudeGenerationBail", () => {
 // Chantier garants (2026-11-08) : champs exigés selon le type de garant, et
 // règles d'acceptation (verifierGarantiesBail) intégrées au contrôle.
 describe("validerCompletudeGenerationBail — garants selon leur type", () => {
-  const cautionIncomplete = { ...CAUTION, dateNaissance: null, lieuNaissance: null, nationalite: null };
+  const cautionIncomplete = { ...CAUTION, dateNaissance: null, lieuNaissance: null };
 
-  it("caution personne physique : naissance, lieu et nationalité exigés", () => {
+  // Nationalité plus demandée (point 10, décision 2 du 2026-12-19).
+  it("caution personne physique : naissance et lieu exigés, jamais la nationalité", () => {
     expect(validerCompletudeGenerationBail({ ...DONNEES_COMPLETES, garants: [cautionIncomplete] })).toEqual([
       "Garant — date de naissance",
-      "Garant — lieu de naissance",
-      "Garant — nationalité"
+      "Garant — lieu de naissance"
     ]);
   });
 
-  it("Visale : naissance et nationalité jamais exigées, numéro de contrat exigé", () => {
+  it("Visale : naissance jamais exigée, numéro de contrat exigé", () => {
     expect(
       validerCompletudeGenerationBail({
         ...DONNEES_COMPLETES,

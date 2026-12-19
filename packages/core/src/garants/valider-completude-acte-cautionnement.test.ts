@@ -12,7 +12,6 @@ const COMPLET: DonneesCompletudeActeCautionnement = {
     prenom: "Claire",
     dateNaissance: "1965-03-20",
     lieuNaissance: "Lyon",
-    nationalite: "Française",
     adresse: "8 rue de la Caution",
     codePostal: "69002",
     ville: "Lyon"
@@ -58,7 +57,6 @@ describe("validerCompletudeActeCautionnement", () => {
         prenom: " ",
         dateNaissance: null,
         lieuNaissance: null,
-        nationalite: null,
         adresse: null,
         codePostal: null,
         ville: null
@@ -68,7 +66,6 @@ describe("validerCompletudeActeCautionnement", () => {
       "Caution — prénom",
       "Caution — date de naissance",
       "Caution — lieu de naissance",
-      "Caution — nationalité",
       "Caution — adresse",
       "Caution — code postal",
       "Caution — ville"

@@ -36,4 +36,10 @@ describe.each([
     );
     expect(texte.split("Néant").length - 1).toBe(1);
   });
+
+  it("point 10 : nationalité de la caution plus imprimée (ni libellé ni balise)", () => {
+    expect(texte).not.toContain("Nationalité");
+    expect(texte).not.toContain("nationalité caution");
+    expect(texte).toContain("à : {ville de naissance caution }");
+  });
 });

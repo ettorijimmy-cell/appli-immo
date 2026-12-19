@@ -60,7 +60,7 @@ const VALEURS_TEST = {
     modeEauChaude: "individuel" as const
   },
   locataire: { adresse: "3 rue de Test", codePostal: "75001", ville: "Paris" },
-  garant: { dateNaissance: "1980-01-01", lieuNaissance: "Paris", nationalite: "Française" }
+  garant: { dateNaissance: "1980-01-01", lieuNaissance: "Paris" }
 };
 
 async function diagnostiquerBail(
@@ -129,7 +129,6 @@ async function diagnostiquerBail(
     garants: garantsDuBail.map((g) => ({
       dateNaissance: g.dateNaissance,
       lieuNaissance: g.lieuNaissance,
-      nationalite: g.nationalite,
       typeGarantie: g.typeGarantie,
       numeroContratVisale: g.numeroContratVisale
     })),
@@ -271,7 +270,6 @@ async function main(): Promise<void> {
             const garantAMettreAJour: Partial<typeof garants.$inferInsert> = {};
             if (garant.dateNaissance === null) garantAMettreAJour.dateNaissance = VALEURS_TEST.garant.dateNaissance;
             if (garant.lieuNaissance === null) garantAMettreAJour.lieuNaissance = VALEURS_TEST.garant.lieuNaissance;
-            if (garant.nationalite === null) garantAMettreAJour.nationalite = VALEURS_TEST.garant.nationalite;
             if (Object.keys(garantAMettreAJour).length > 0) {
               await db
                 .update(garants)

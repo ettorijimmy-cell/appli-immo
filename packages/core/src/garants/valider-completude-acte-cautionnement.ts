@@ -22,7 +22,6 @@ export interface DonneesCompletudeActeCautionnement {
     prenom: string | null;
     dateNaissance: string | null;
     lieuNaissance: string | null;
-    nationalite: string | null;
     adresse: string | null;
     codePostal: string | null;
     ville: string | null;
@@ -66,7 +65,6 @@ export function validerCompletudeActeCautionnement(donnees: DonneesCompletudeAct
     ["prenom", "prénom"],
     ["dateNaissance", "date de naissance"],
     ["lieuNaissance", "lieu de naissance"],
-    ["nationalite", "nationalité"],
     ["adresse", "adresse"],
     ["codePostal", "code postal"],
     ["ville", "ville"]

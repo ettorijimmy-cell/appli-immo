@@ -50,6 +50,9 @@ export interface ChampsGarant {
   ville: string;
   dateNaissance: string;
   lieuNaissance: string;
+  // Plus saisie ni envoyée (point 10, décision 2 du 2026-12-19) : une
+  // valeur déjà en base reste telle quelle. Gardée ici pour la
+  // confirmation du passage en Visale, qui la vide côté serveur.
   nationalite: string;
   // Locataire du bail dont le garant se porte caution ("" = non précisé).
   locataireId: string;
@@ -130,7 +133,6 @@ export function creationGarant(bailId: string, champs: ChampsGarant): CreateGara
     ...(champs.ville && { ville: champs.ville }),
     ...(champs.dateNaissance && { dateNaissance: champs.dateNaissance }),
     ...(champs.lieuNaissance && { lieuNaissance: champs.lieuNaissance }),
-    ...(champs.nationalite && { nationalite: champs.nationalite }),
     ...(champs.locataireId && { locataireId: champs.locataireId })
   };
 }
@@ -157,7 +159,6 @@ export function modificationGarant(champs: ChampsGarant): UpdateGarantInput {
     ville: valeurOuNull(champs.ville),
     dateNaissance: valeurOuNull(champs.dateNaissance),
     lieuNaissance: valeurOuNull(champs.lieuNaissance),
-    nationalite: valeurOuNull(champs.nationalite),
     locataireId: valeurOuNull(champs.locataireId)
   };
   if (champs.typeGarantie === "autre") {

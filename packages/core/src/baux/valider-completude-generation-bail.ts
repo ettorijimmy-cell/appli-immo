@@ -13,8 +13,8 @@
  * `appartements.equipement_cuisine`/`dependances_annexes`,
  * `appartements.nombre_pieces_principales`/`mode_chauffage`/
  * `mode_eau_chaude`, l'adresse de chaque locataire du bail, et l'identité
- * de chaque garant éventuellement rattaché (date/lieu de naissance,
- * nationalité).
+ * de chaque garant éventuellement rattaché (date/lieu de naissance ; la
+ * nationalité n'est plus demandée, point 10 du 2026-12-19).
  *
  * Un bail SANS garant reste valide — "Aucun garant" est un état légitime,
  * jamais traité comme une donnée manquante. `garants` est un tableau
@@ -76,7 +76,6 @@ export interface DonneesCompletudeLocataire {
 export interface DonneesCompletudeGarant {
   dateNaissance: string | null;
   lieuNaissance: string | null;
-  nationalite: string | null;
   // Chantier garants (2026-11-08) : champs exigés selon le type de garant.
   // Obligatoires depuis le défaut C7 de l'audit du 2026-12-14 : le backend
   // les fournit toujours, un oubli devient une erreur de compilation.
@@ -194,7 +193,7 @@ export function validerCompletudeGenerationBail(donnees: DonneesCompletudeGenera
   donnees.garants.forEach((garant, index) => {
     const label = donnees.garants.length > 1 ? `Garant ${index + 1}` : "Garant";
     // Garantie Visale : seul le numéro de contrat est exigé, jamais
-    // l'identité d'une personne (naissance, nationalité). Type « autre » :
+    // l'identité d'une personne (naissance). Type « autre » :
     // refusé par verifierGarantiesBail, aucun champ à exiger ici.
     if (garant.typeGarantie === "garantie_visale") {
       if (!garant.numeroContratVisale || garant.numeroContratVisale.trim() === "") {
@@ -210,9 +209,6 @@ export function validerCompletudeGenerationBail(donnees: DonneesCompletudeGenera
     }
     if (garant.lieuNaissance === null) {
       manquants.push(`${label} — lieu de naissance`);
-    }
-    if (garant.nationalite === null) {
-      manquants.push(`${label} — nationalité`);
     }
   });
 
