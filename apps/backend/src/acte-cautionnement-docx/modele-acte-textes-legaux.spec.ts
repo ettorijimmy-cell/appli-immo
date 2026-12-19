@@ -23,4 +23,16 @@ describe("acte de cautionnement — textes légaux du 2026-12-19", () => {
     expect(texte.join("\n")).not.toContain("Lu et approuvé");
     expect(texte.slice(-3)).toEqual(["LA CAUTION", "Nom :", "Signature :"]);
   });
+
+  it("décision 10 : mention de l'article 8 au plus près de l'art. 2297, montant en lettres puis en chiffres, sans parenthèses", () => {
+    const texte = paragraphes();
+    expect(texte).toContain("La Caution recopie elle-même, en entier, dans le cadre ci-dessous, le modèle de mention ci-dessous.");
+    expect(texte).toContain(
+      "« En me portant caution solidaire de {locataireNom}, je m'engage, en qualité de caution, à payer au Bailleur ce que lui doit le Locataire au titre du contrat de location désigné dans le présent acte, en cas de défaillance de celui-ci, dans la limite d'un montant en principal et accessoires de {plafondLettres}, soit {plafondChiffres} €."
+    );
+    expect(texte).toContain(
+      "Je reconnais ne pouvoir exiger du Bailleur qu'il poursuive d'abord le Locataire ou qu'il divise ses poursuites entre les cautions. »"
+    );
+    expect(texte.join("\n")).not.toContain("ci-dessus");
+  });
 });

@@ -307,9 +307,12 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
       expect(texte).toContain("L’indice INSEE au jour des présentes est 148,37.");
       expect(texte).not.toContain("est révisable conformément");
 
-      // Plafond : 36 × 680 €, dans l'article 5 et dans le modèle de mention.
+      // Plafond : 36 × 680 €, dans l'article 5 (chiffres puis lettres) et
+      // dans le modèle de mention (lettres puis chiffres, décision 10).
       const plafond = `24${NBSP}480,00 € (vingt-quatre-mille-quatre-cent-quatre-vingts euros)`;
-      expect(texte.split(plafond).length - 1).toBe(2);
+      expect(texte.split(plafond).length - 1).toBe(1);
+      const plafondMention = `vingt-quatre-mille-quatre-cent-quatre-vingts euros, soit 24${NBSP}480,00 €`;
+      expect(texte.split(plafondMention).length - 1).toBe(1);
 
       // Expiration : fin du bail initial + 2 renouvellements, dernier jour inclus.
       expect(texte).toContain("expirant le 30/06/2035.");
@@ -328,10 +331,11 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
       expect(article8.split("\n")).toEqual([
         "ARTICLE 8 – MENTION OBLIGATOIRE DE LA CAUTION",
         "Cette mention doit être personnellement apposée par la Caution personne physique, conformément à l'article 2297 du Code civil.",
-        "La Caution recopie elle-même, en entier, dans le cadre ci-dessous, le modèle de mention ci-dessus.",
+        "La Caution recopie elle-même, en entier, dans le cadre ci-dessous, le modèle de mention ci-dessous.",
         "Modèle à recopier :",
-        `« En me portant caution solidaire de Ilan Devos, je m'engage à payer au Bailleur, en cas de défaillance du Locataire, les sommes dues au titre du contrat de location désigné dans le présent acte, dans la limite du montant maximal de ${plafond}, comprenant le principal et les accessoires.`,
-        "Je reconnais que, compte tenu de la nature solidaire de mon engagement, je ne peux pas exiger du Bailleur qu'il poursuive d'abord le Locataire ni qu'il divise ses poursuites entre les différentes cautions éventuelles. »",
+        // Décision 10 (2026-12-19) : au plus près des mots de l'art. 2297.
+        `« En me portant caution solidaire de Ilan Devos, je m'engage, en qualité de caution, à payer au Bailleur ce que lui doit le Locataire au titre du contrat de location désigné dans le présent acte, en cas de défaillance de celui-ci, dans la limite d'un montant en principal et accessoires de ${plafondMention}.`,
+        "Je reconnais ne pouvoir exiger du Bailleur qu'il poursuive d'abord le Locataire ou qu'il divise ses poursuites entre les cautions. »",
         "Mention à écrire en entier de la main de la Caution",
         ""
       ]);
@@ -427,6 +431,10 @@ describe("Acte de cautionnement (intégration Postgres réelle, modèle embarqu�
       const texte = await generer(caution.id);
       expect(texte).toContain(
         `23${NBSP}688,36 € (vingt-trois-mille-six-cent-quatre-vingt-huit euros et trente-six centimes)`
+      );
+      // Mention de l'article 8 : lettres puis chiffres, sans parenthèses.
+      expect(texte).toContain(
+        `dans la limite d'un montant en principal et accessoires de vingt-trois-mille-six-cent-quatre-vingt-huit euros et trente-six centimes, soit 23${NBSP}688,36 €.`
       );
       expect(texte).toContain("658,01 € (six-cent-cinquante-huit euros et un centime).");
     });

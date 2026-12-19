@@ -40,6 +40,9 @@ art. 22-1 et 8-1, VI ; Code civil, art. 2297 et 2302. Voir la synthèse dans
    2297 ? Le texte du modèle (« En me portant caution solidaire de …, je
    m'engage à payer au Bailleur… ») contient-il tout ce que l'article exige,
    dont la renonciation aux bénéfices de discussion et de division ?
+   **Tranchée par Jimmy le 2026-12-19 (décision 10)** : mention reprise au
+   plus près des mots de l'art. 2297, montant en toutes lettres puis en
+   chiffres sans parenthèses ; consigne corrigée en « ci-dessous ».
 
 4. **Colocation : identification du colocataire garanti (art. 8-1, VI).**
    Passage (art. 1, seulement en colocation) : « Conformément à l'article

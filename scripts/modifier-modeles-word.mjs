@@ -13,6 +13,7 @@
 //
 // Usage (racine du dépôt) : node scripts/modifier-modeles-word.mjs <point>
 //   point : bail-meuble-provisions | acte-signature | bail-visale | bail-nationalite
+//           | acte-mention
 // Un point déjà appliqué est signalé et ignoré (le texte « après » est
 // déjà présent) : relancer ne change rien.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -54,6 +55,33 @@ const POINTS = {
       {
         avant: "<w:t>Signature précédée de la mention « Lu et approuvé, bon pour caution solidaire ».</w:t>",
         apres: "<w:t>Signature :</w:t>"
+      }
+    ]
+  },
+  // Décision 10 (2026-12-19) : mention de l'article 8 de l'acte reprise au
+  // plus près des mots de l'art. 2297 du Code civil, montant en toutes
+  // lettres puis en chiffres, sans parenthèses ; coquille de la consigne
+  // (« ci-dessus » → « ci-dessous »).
+  "acte-mention": {
+    fichiers: ACTE,
+    remplacements: [
+      {
+        avant:
+          "<w:t xml:space=\"preserve\">La Caution recopie elle-même, en entier, dans le cadre ci-dessous, le modèle de mention ci-dessus.</w:t>",
+        apres:
+          "<w:t xml:space=\"preserve\">La Caution recopie elle-même, en entier, dans le cadre ci-dessous, le modèle de mention ci-dessous.</w:t>"
+      },
+      {
+        avant:
+          "<w:t xml:space=\"preserve\">« En me portant caution solidaire de {locataireNom}, je m'engage à payer au Bailleur, en cas de défaillance du Locataire, les sommes dues au titre du contrat de location désigné dans le présent acte, dans la limite du montant maximal de {plafondChiffres} € ({plafondLettres}), comprenant le principal et les accessoires.</w:t>",
+        apres:
+          "<w:t xml:space=\"preserve\">« En me portant caution solidaire de {locataireNom}, je m'engage, en qualité de caution, à payer au Bailleur ce que lui doit le Locataire au titre du contrat de location désigné dans le présent acte, en cas de défaillance de celui-ci, dans la limite d'un montant en principal et accessoires de {plafondLettres}, soit {plafondChiffres} €.</w:t>"
+      },
+      {
+        avant:
+          "<w:t xml:space=\"preserve\">Je reconnais que, compte tenu de la nature solidaire de mon engagement, je ne peux pas exiger du Bailleur qu'il poursuive d'abord le Locataire ni qu'il divise ses poursuites entre les différentes cautions éventuelles. »</w:t>",
+        apres:
+          "<w:t xml:space=\"preserve\">Je reconnais ne pouvoir exiger du Bailleur qu'il poursuive d'abord le Locataire ou qu'il divise ses poursuites entre les cautions. »</w:t>"
       }
     ]
   },

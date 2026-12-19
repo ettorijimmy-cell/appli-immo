@@ -3299,6 +3299,21 @@ texte avant / après affiché), modèle réel et fixture ensemble.
   (accord gardé ; refus : case, date invalide, future, avant la réception ;
   CHECK), e2e (formulaire, refus de l'API, historique).
 
+Suite (décisions 7 à 16 du 2026-12-19) :
+
+- **Décision 10, mention de l'article 8 de l'acte : fait.** Reprise au plus
+  près de l'art. 2297 : « En me portant caution solidaire de {locataire},
+  je m'engage, en qualité de caution, à payer au Bailleur ce que lui doit
+  le Locataire au titre du contrat de location désigné dans le présent
+  acte, en cas de défaillance de celui-ci, dans la limite d'un montant en
+  principal et accessoires de {lettres}, soit {chiffres} €. Je reconnais ne
+  pouvoir exiger du Bailleur qu'il poursuive d'abord le Locataire ou qu'il
+  divise ses poursuites entre les cautions. » ; consigne « ci-dessous ».
+  Modèle changé par le script (point `acte-mention`) ; la mention n'est
+  reproduite nulle part ailleurs (ni service, ni desktop). L'article sur
+  la solidarité (« les différentes cautions éventuelles ») n'est pas la
+  mention : inchangé. Tests : texte du modèle, rendu (dont centimes).
+
 ---
 
 ## Déploiement de l'étape 4
